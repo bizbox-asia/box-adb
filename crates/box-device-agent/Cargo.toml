@@ -1,0 +1,14 @@
+[package]
+name = "box-device-agent"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "box_device_agent"
+crate-type = ["cdylib"]
+
+[dependencies]
+box-device-proto = { path = "../box-device-proto" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

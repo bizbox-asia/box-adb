@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/box-device-proto",
+    "crates/box-adb",
+    "crates/box-device-client",
+    "crates/box-ui-tree",
+    "crates/box-device-agent",
+    "crates/box-device-cli",
+    "crates/box-mirror",
+    "crates/box-device-mcp",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"

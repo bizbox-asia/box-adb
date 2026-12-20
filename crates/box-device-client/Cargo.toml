@@ -1,0 +1,7 @@
+[package]
+name = "box-device-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+box-device-proto = { path = "../box-device-proto" }

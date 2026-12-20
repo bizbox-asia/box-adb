@@ -1,0 +1,6 @@
+[package]
+name = "box-adb"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

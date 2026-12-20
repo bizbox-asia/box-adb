@@ -1,0 +1,7 @@
+[package]
+name = "box-ui-tree"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+box-adb = { path = "../box-adb" }

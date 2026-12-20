@@ -1,0 +1,6 @@
+[package]
+name = "box-device-proto"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

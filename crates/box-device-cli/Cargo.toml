@@ -1,0 +1,10 @@
+[package]
+name = "box-device-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+box-adb = { path = "../box-adb" }
+box-device-client = { path = "../box-device-client" }
+box-device-proto = { path = "../box-device-proto" }
+box-ui-tree = { path = "../box-ui-tree" }
