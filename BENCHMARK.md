@@ -134,3 +134,53 @@ Các hệ số trên áp dụng cho từng hàm trên máy đo. Đường daemon
 - `read_video_packet` và `read_audio_packet` cấp phát payload trước khi kiểm tra giới hạn trong protocol decoder, đồng thời sao chép payload qua hai bộ đệm trung gian. Có thể kiểm tra cỡ trước khi cấp phát và chuyển quyền sở hữu payload tới packet. Với payload `n` byte, mục tiêu bỏ hai lần sao chép tổng cộng `2n` byte mỗi packet. [Mã đọc media](crates/box-mirror/src/main.rs#L232)
 - `vt_decoder_decode` dự trữ một khoảng cố định khi chuyển Annex-B sang AVCC. Dung lượng cần thiết phụ thuộc số NAL, theo `Σ(4 + số byte payload NAL)`. Cần tính kích thước trước hoặc tăng bộ đệm theo lượng thực cần ghi. [Mã chuyển Annex-B](crates/box-mirror/src/vt_decode.c#L172)
 - `scale_for_max_size` hứa giữ cạnh dài trong `max_size`, nhưng nhánh co ảnh ép mỗi cạnh ít nhất 16 px. Với giới hạn dưới 16 px, kết quả vi phạm hợp đồng hiện ghi trong docstring. Cần chốt giới hạn nhỏ nhất theo codec và kiểm tra giống nhau giữa Rust và Java. [Mã scale](crates/box-device-proto/src/lib.rs#L625)
+
+---
+
+## 5. Đợt 4 — CLI Matrix đầy đủ & Tối ưu `box-adb` v0.2.0 (2026-12-20)
+
+- **Thiết bị đo:** Google Pixel 5 (`08101FDD4000BP`, `redfin`, Android 14, USB) trên Intel macOS
+- **Agent nhúng:** `agent-id=f0c97a7124d08cf87613c4c6`
+- **Phương pháp:** Trung vị (median) 5–7 lần chạy wall-time sau 1–2 vòng làm nóng
+- **Sàn OS đo được trên máy host:** `/usr/bin/true` = **`47.11 ms`** (`min: 36.40 ms`, `max: 50.03 ms`)
+
+### 5.1. Toàn bộ CLI Matrix (`adb` | `scrcpy` | `box-adb` trước & sau tối ưu)
+
+| Tác vụ (`CLI_MATRIX`) | `adb` gốc (ms) | `scrcpy` (ms) | `box-adb` monolith cũ (ms) | **`box-adb` mới: zero-fork daemon (ms)** | Nhanh hơn `adb` | Nhanh hơn `box-adb` cũ |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `CLI --version` / `--box-version` | 334.0 | ❌ crash\* | 134.0 | **2.54** *(min 1.82)* | **131.5×** | **52.8×** |
+| `devices -l` / `devices` (RAM cache) | 384.8 | — | 148.8 | **2.78** *(min 2.29)* | **138.4×** | **53.5×** |
+| `status` (model + ver + IP) | 433.2 | — | 250.3 | — *(standalone)* | **1.7×** | — |
+| `dump-ui` | 4,074.3 | ❌ | 166.9 | **49.65** *(min 33.80; MCP: 16.70)* | **82.1×** *(MCP: 244×)* | **3.4×** |
+| `find-text` | — | ❌ | 166.7 | — | — | — |
+| `tap` (`InjectTouchFast`) | 383.7 | GUI | 150.5 | **3.80** *(min 2.70)* | **101.0×** | **39.6×** |
+| `swipe (100ms)` | 497.1 | GUI | 266.0 | — *(standalone)* | **1.9×** | — |
+| `key (0)` (`InjectKeyFast`) | 399.9 | GUI | 150.8 | **2.95** *(min 2.35)* | **135.6×** | **51.1×** |
+| `clipboard get` | ❌ | Sync GUI | 150.3 | **16.57** *(min 16.33)* | — | **9.1×** |
+| `screenshot` (agent trực tiếp) | 1,552.6 | ❌ | 249.3 | **135.77** *(min 117.80)* | **11.4×** | **1.8×** |
+| `screenshot` (SHM 720p cache `seq`) | 1,552.6 | ❌ | 249.3 | **2.11** *(min 1.92, max 2.35)* | **735.8×** | **118.2×** |
+| `apps` (`list -3`) | 406.2 | ❌ | 167.1 | — *(standalone)* | **2.4×** | — |
+| `shell` (`getprop`) | 366.1 | ❌ | 150.2 | — *(standalone)* | **2.4×** | — |
+| `logcat` (50 dòng) | 384.5 | ❌ | 182.9 | — *(standalone)* | **2.1×** | — |
+| `ls /sdcard` | 367.0 | ❌ | 133.1 | — *(standalone)* | **2.8×** | — |
+| `push` (100 KB) | 430.3 | Drag & drop | 149.8 | — *(standalone)* | **2.9×** | — |
+| `pull` (100 KB) | 369.4 | ❌ | 146.6 | — *(standalone)* | **2.5×** | — |
+| `forward --list` | 346.4 | Via `adb` | 103.4 | — *(standalone)* | **3.3×** | — |
+| `reverse --list` | 351.8 | Via `adb` | 116.8 | — *(standalone)* | **3.0×** | — |
+| `mirror --version` | — | ❌ crash\* | 114.1 | — | — | — |
+
+*\*`/usr/local/bin/scrcpy` (Homebrew) crash ngay khi khởi chạy (`rc = -6`) do thiếu `/usr/local/opt/ffmpeg/lib/libavformat.61.dylib`, trong khi `box-adb` / `box-mirror` không phụ thuộc FFmpeg ngoài.*
+
+### 5.2. So sánh 4 kiến trúc tối ưu (đo thực tế trên Pixel 5)
+
+| Kiến trúc | Spawn floor (`--version`) | `devices` | `tap` | `dump-ui` | `screenshot` |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Monolith `box-adb` (`4.5 MB`, 19 framework GUI/GPU) | 100.45 ms | 148.80 ms | 150.50 ms | 166.90 ms | 249.30 ms |
+| **Bước 2:** Tách `box-mirror` (`2.7 MB`, 0 framework GUI/GPU) | 99.57 ms *(thin C: 49.95 ms)* | 100.74 ms | 150.04 ms | 150.07 ms | — |
+| **Bước 1:** Zero-fork `eval "$(box-adb init zsh)"` + `box-adb daemon` | **2.54 ms** | **2.78 ms** | **3.80 ms** | **49.65 ms** | 135.77 ms (**2.11 ms** SHM) |
+| Persistent `box-adb mcp` (JSON-RPC stdio, 0 fork) | — | **1.40 ms** | **15.47 ms** *(sync)* | **16.70 ms** | 116.62 ms |
+
+### 5.3. Đặc tính binary & kiểm chứng sau tối ưu
+- **Binary CLI độc lập (`target/release/box-adb`):** giảm từ **`4.5 MB` → `2.7 MB`** (đã nhúng sẵn Android ARM64 agent `classes.dex` + `libbox_device_agent.so`, bật `[profile.release]` `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, `panic = "abort"`), **0 framework GUI/GPU/Audio** (`otool -L` chỉ còn `libSystem`, `libobjc`, `Foundation`, `IOKit`, `CoreFoundation`, `libiconv`).
+- **Direct USB (`nusb v0.2.9`, `--direct-usb devices`):** phát hiện trực tiếp `pixel5 08101FDD4000BP DirectUsb vid=18d1 pid=4ee7 product=Pixel 5` không qua ADB server `127.0.0.1:5037`.
+- **Test & Clippy:** `cargo test --workspace --locked` (**114 passed, 0 failed, 14 ignored = 128 tests**) và `cargo clippy --workspace --all-targets --locked` (**0 warning, 0 error** trên cả 8 crate).

@@ -76,28 +76,37 @@ package="box-adb-$version-$platform_name"
 mkdir -p "$work/$package"
 dest="$work/$package"
 exe=box-adb
-if [[ "$platform_name" == windows-* ]]; then exe=box-adb.exe; fi
+mirror_exe=box-mirror
+if [[ "$platform_name" == windows-* ]]; then
+    exe=box-adb.exe
+    mirror_exe=box-mirror.exe
+fi
 host_binaries=()
+mirror_binaries=()
 for target in "${targets[@]}"; do
     if [[ "$target" == "$build_host" && -z "${CARGO_BUILD_TARGET:-}" ]]; then
-        cargo build --locked --release -p box-device-cli --bin box-adb
+        cargo build --locked --release -p box-device-cli --bin box-adb -p box-mirror --bin box-mirror
         host_binaries+=("$CARGO_TARGET_DIR/release/$exe")
+        mirror_binaries+=("$CARGO_TARGET_DIR/release/$mirror_exe")
     else
-        cargo build --locked --release --target "$target" -p box-device-cli --bin box-adb
+        cargo build --locked --release --target "$target" -p box-device-cli --bin box-adb -p box-mirror --bin box-mirror
         host_binaries+=("$CARGO_TARGET_DIR/$target/release/$exe")
+        mirror_binaries+=("$CARGO_TARGET_DIR/$target/release/$mirror_exe")
     fi
 done
 if [[ "$release_target" == macos-universal ]]; then
     lipo -create "${host_binaries[@]}" -output "$dest/$exe"
+    lipo -create "${mirror_binaries[@]}" -output "$dest/$mirror_exe"
 else
     cp "${host_binaries[0]}" "$dest/$exe"
+    cp "${mirror_binaries[0]}" "$dest/$mirror_exe"
 fi
-chmod 0755 "$dest/$exe"
+chmod 0755 "$dest/$exe" "$dest/$mirror_exe"
 if [[ "$platform_name" == macos-* ]]; then
-    codesign --force --sign "${BOX_ADB_CODE_SIGN_IDENTITY:--}" "$dest/$exe"
-    codesign --verify --strict "$dest/$exe"
+    codesign --force --sign "${BOX_ADB_CODE_SIGN_IDENTITY:--}" "$dest/$exe" "$dest/$mirror_exe"
+    codesign --verify --strict "$dest/$exe" "$dest/$mirror_exe"
 fi
-cp LICENSE NOTICE README.md README.vi.md "$dest/"
+cp LICENSE NOTICE README.md README.vi.md CLI_MATRIX.md "$dest/"
 {
     printf 'box-adb %s\nHost: %s\nAgent: %s (Android ARM64)\n' "$version" "$release_target" "$agent_id"
     printf 'Git: %s\n' "$(git rev-parse HEAD)"

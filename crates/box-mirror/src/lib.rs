@@ -1,5 +1,7 @@
-//! Native macOS GUI mirror (`box-mirror`) using Apple VideoToolbox + minifb + box-adb.
+//! Cross-platform native GUI mirror (`box-mirror`) using Apple VideoToolbox (macOS) or
+//! static OpenH264 (Windows/Linux) + minifb + cpal + arboard + box-adb.
 
+pub mod gpu;
 mod keymap;
 #[cfg(test)]
 #[path = "../../../benchmarks/mirror.rs"]
@@ -12,7 +14,7 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
 use std::process;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -90,10 +92,136 @@ mod vt {
             unsafe { vt_decoder_free(self.raw) };
         }
     }
+
+    impl super::FrameDecoder for VideoDecoder {
+        fn configure(&mut self, sps_pps: &[u8]) -> Result<(), String> {
+            VideoDecoder::configure(self, sps_pps)
+                .map_err(|code| format!("videotoolbox configure error {code}"))
+        }
+
+        fn decode(&mut self, annexb: &[u8]) -> Result<Option<(usize, usize, Vec<u32>)>, String> {
+            VideoDecoder::decode(self, annexb)
+                .map_err(|code| format!("videotoolbox decode error {code}"))
+        }
+    }
+}
+
+trait FrameDecoder: Send {
+    fn configure(&mut self, sps_pps: &[u8]) -> Result<(), String>;
+    fn decode(&mut self, annexb: &[u8]) -> Result<Option<(usize, usize, Vec<u32>)>, String>;
+}
+
+#[cfg(not(target_os = "macos"))]
+mod sw {
+    use openh264::decoder::Decoder;
+    use openh264::formats::YUVSource;
+
+    pub struct OpenH264Decoder {
+        inner: Decoder,
+        rgb_scratch: Vec<u8>,
+    }
+
+    impl OpenH264Decoder {
+        pub fn new() -> Option<Self> {
+            let inner = Decoder::new().ok()?;
+            Some(Self {
+                inner,
+                rgb_scratch: Vec::new(),
+            })
+        }
+    }
+
+    impl super::FrameDecoder for OpenH264Decoder {
+        fn configure(&mut self, sps_pps: &[u8]) -> Result<(), String> {
+            let _ = self
+                .inner
+                .decode(sps_pps)
+                .map_err(|e| format!("openh264 configure failed: {e}"))?;
+            Ok(())
+        }
+
+        fn decode(&mut self, annexb: &[u8]) -> Result<Option<(usize, usize, Vec<u32>)>, String> {
+            let Some(yuv) = self
+                .inner
+                .decode(annexb)
+                .map_err(|e| format!("openh264 decode failed: {e}"))?
+            else {
+                return Ok(None);
+            };
+            let (w, h) = yuv.dimensions();
+            let rgb_len = w * h * 3;
+            if self.rgb_scratch.len() != rgb_len {
+                self.rgb_scratch.resize(rgb_len, 0);
+            }
+            yuv.write_rgb8(&mut self.rgb_scratch);
+            let pixels: Vec<u32> = self
+                .rgb_scratch
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|px| ((px[0] as u32) << 16) | ((px[1] as u32) << 8) | (px[2] as u32))
+                .collect();
+            Ok(Some((w, h, pixels)))
+        }
+    }
+}
+
+fn create_platform_decoder() -> Option<Box<dyn FrameDecoder>> {
+    #[cfg(target_os = "macos")]
+    {
+        vt::VideoDecoder::new().map(|d| Box::new(d) as Box<dyn FrameDecoder>)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        sw::OpenH264Decoder::new().map(|d| Box::new(d) as Box<dyn FrameDecoder>)
+    }
+}
+
+fn host_clipboard_get() -> Option<String> {
+    arboard::Clipboard::new().ok()?.get_text().ok()
+}
+
+fn host_clipboard_set(text: &str) {
+    if let Ok(mut cb) = arboard::Clipboard::new() {
+        let _ = cb.set_text(text.to_owned());
+    }
 }
 
 const BAR_HEIGHT: usize = 48;
+const META_SHIFT_ON: i32 = 0x1;
 const META_CTRL_ON: i32 = 0x1000;
+
+fn compute_key_metastate(ctrl_or_cmd: bool, shift: bool) -> i32 {
+    let mut meta = 0;
+    if ctrl_or_cmd {
+        meta |= META_CTRL_ON;
+    }
+    if shift {
+        meta |= META_SHIFT_ON;
+    }
+    meta
+}
+
+fn is_window_close_shortcut(cmd_held: bool, key: minifb::Key) -> bool {
+    cmd_held && matches!(key, minifb::Key::Q | minifb::Key::W)
+}
+
+fn is_window_close_shortcut_os(alt_held: bool, cmd_held: bool, key: minifb::Key) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = alt_held;
+        is_window_close_shortcut(cmd_held, key)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = cmd_held;
+        alt_held && key == minifb::Key::F4
+    }
+}
+
+fn should_repeat_key(alt_held: bool, cmd_or_ctrl_held: bool, _shift_held: bool) -> bool {
+    !alt_held && !cmd_or_ctrl_held
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum QuickAction {
@@ -110,7 +238,9 @@ enum ShortcutAction {
     Home,
     Back,
     AppSwitch,
+    Power,
     ExpandNotifications,
+    CollapseNotifications,
 }
 
 fn quick_bar_hit_test(nx: f32, ny: f32, total_h: usize) -> Option<QuickAction> {
@@ -129,8 +259,8 @@ fn quick_bar_hit_test(nx: f32, ny: f32, total_h: usize) -> Option<QuickAction> {
     }
 }
 
-fn match_shortcut(alt_held: bool, shift_held: bool, key_code: char) -> Option<ShortcutAction> {
-    if !alt_held {
+fn match_shortcut(mod_held: bool, shift_held: bool, key_code: char) -> Option<ShortcutAction> {
+    if !mod_held {
         return None;
     }
     match (key_code, shift_held) {
@@ -139,7 +269,9 @@ fn match_shortcut(alt_held: bool, shift_held: bool, key_code: char) -> Option<Sh
         ('h', _) => Some(ShortcutAction::Home),
         ('b', _) => Some(ShortcutAction::Back),
         ('s', _) => Some(ShortcutAction::AppSwitch),
-        ('n', _) => Some(ShortcutAction::ExpandNotifications),
+        ('p', _) => Some(ShortcutAction::Power),
+        ('n', false) => Some(ShortcutAction::ExpandNotifications),
+        ('n', true) => Some(ShortcutAction::CollapseNotifications),
         _ => None,
     }
 }
@@ -151,6 +283,7 @@ struct ClipboardLoopGuard {
     last_text: String,
 }
 
+#[allow(dead_code)]
 impl ClipboardLoopGuard {
     fn should_apply(&mut self, seq: u64, text: &str) -> bool {
         if seq == self.last_seq && text == self.last_text {
@@ -303,7 +436,6 @@ fn query_wm_size(adb: &AdbClient, serial: &str) -> (f32, f32) {
     (1080.0, 2340.0)
 }
 
-#[cfg(target_os = "macos")]
 fn map_minifb_key(k: minifb::Key) -> Option<i32> {
     use minifb::Key;
     match k {
@@ -321,66 +453,245 @@ fn map_minifb_key(k: minifb::Key) -> Option<i32> {
         Key::Tab => Some(61),
         Key::Enter => Some(66),
         Key::Backspace => Some(67),
+        Key::Delete => Some(112),
+        Key::Escape => Some(111),
         Key::Up => Some(19),
         Key::Down => Some(20),
         Key::Left => Some(21),
         Key::Right => Some(22),
+        Key::Comma => Some(55),
+        Key::Period => Some(56),
+        Key::Backquote => Some(68),
+        Key::Minus => Some(69),
+        Key::Equal => Some(70),
+        Key::LeftBracket => Some(71),
+        Key::RightBracket => Some(72),
+        Key::Backslash => Some(73),
+        Key::Semicolon => Some(74),
+        Key::Apostrophe => Some(75),
+        Key::Slash => Some(76),
         _ => None,
     }
 }
 
-#[cfg(target_os = "macos")]
 struct MirrorArgs {
     serial: Option<String>,
     screen_off: bool,
     stay_awake: bool,
+    show_touches: bool,
+    always_on_top: bool,
+    select_usb: bool,
+    select_tcpip: bool,
     no_audio: bool,
     max_size: u16,
+    max_fps: Option<usize>,
+    window_title: Option<String>,
     record_path: Option<String>,
     keymap_path: Option<String>,
 }
 
-#[cfg(target_os = "macos")]
-fn parse_args_from(args: &[String]) -> MirrorArgs {
+struct MirrorCleanupGuard {
+    adb: AdbClient,
+    serial: String,
+    restore_stay_awake: Option<Option<String>>,
+    restore_show_touches: Option<Option<String>>,
+    stop_flag: Arc<AtomicBool>,
+    video_join: Option<thread::JoinHandle<()>>,
+    kill_legacy_server: bool,
+}
+
+impl Drop for MirrorCleanupGuard {
+    fn drop(&mut self) {
+        self.stop_flag.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.video_join.take() {
+            let _ = handle.join();
+        }
+        let _ = fs::remove_file(box_device_proto::shm::shm_frame_path(&self.serial));
+        if let Some(prev_opt) = self.restore_show_touches.take() {
+            let val = prev_opt
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()))
+                .unwrap_or("0");
+            let _ = self
+                .adb
+                .shell(&self.serial, &format!("settings put system show_touches {val}"));
+        }
+        if let Some(prev_opt) = self.restore_stay_awake.take() {
+            let val = prev_opt
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()))
+                .unwrap_or("0");
+            let _ = self.adb.shell(
+                &self.serial,
+                &format!("settings put global stay_on_while_plugged_in {val}"),
+            );
+        }
+        if self.kill_legacy_server {
+            let _ = self
+                .adb
+                .shell(&self.serial, "pkill -f '[c]om.bizbox.boxagent.Server' || true");
+        }
+    }
+}
+
+fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
     let mut out = MirrorArgs {
         serial: None,
         screen_off: false,
         stay_awake: false,
+        show_touches: false,
+        always_on_top: false,
+        select_usb: false,
+        select_tcpip: false,
         no_audio: false,
         max_size: 1280,
+        max_fps: None,
+        window_title: None,
         record_path: None,
         keymap_path: None,
     };
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
-            "--screen-off" => out.screen_off = true,
-            "--stay-awake" => out.stay_awake = true,
-            "--no-audio" => out.no_audio = true,
-            "--serial" | "-s" if i + 1 < args.len() => {
-                out.serial = Some(args[i + 1].clone());
+        let cur = args[i].as_str();
+        match cur {
+            "--screen-off" | "--turn-screen-off" | "-S" => out.screen_off = true,
+            "--stay-awake" | "-w" => out.stay_awake = true,
+            "--show-touches" | "-t" => out.show_touches = true,
+            "--always-on-top" => out.always_on_top = true,
+            "--select-usb" | "-d" => out.select_usb = true,
+            "--select-tcpip" | "-e" => out.select_tcpip = true,
+            "--no-audio" | "--no-audio-playback" => out.no_audio = true,
+            "--no-playback" => {
+                eprintln!("box-mirror: warning: --no-playback (headless mode) is not yet supported");
+            }
+            "--serial" | "-s" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.serial = Some(val.clone());
                 i += 1;
             }
-            "--max-size" if i + 1 < args.len() => {
-                out.max_size = args[i + 1].parse().unwrap_or(1280);
+            "--max-size" | "-m" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.max_size = val
+                    .parse()
+                    .map_err(|_| format!("invalid value for {cur}: {val}"))?;
                 i += 1;
             }
-            "--record" if i + 1 < args.len() => {
-                out.record_path = Some(args[i + 1].clone());
+            "--max-fps" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.max_fps = Some(
+                    val.parse()
+                        .map_err(|_| format!("invalid value for {cur}: {val}"))?,
+                );
                 i += 1;
             }
-            "--keymap" if i + 1 < args.len() => {
-                out.keymap_path = Some(args[i + 1].clone());
+            "--window-title" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.window_title = Some(val.clone());
                 i += 1;
             }
-            _ => {}
+            "--record" | "-r" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.record_path = Some(val.clone());
+                i += 1;
+            }
+            "--keymap" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.keymap_path = Some(val.clone());
+                i += 1;
+            }
+            // Known scrcpy flags that take a value argument: consume their value so it cannot hijack `serial`.
+            flag @ ("-b" | "--video-bit-rate" | "--bit-rate" | "--port" | "--tcpip" | "--crop"
+            | "--orientation" | "--audio-source") => {
+                eprintln!("box-mirror: warning: {flag} is not yet supported");
+                if i + 1 < args.len() && !args[i + 1].starts_with('-') {
+                    i += 1;
+                }
+            }
+            s if s.starts_with("--video-bit-rate=")
+                || s.starts_with("--bit-rate=")
+                || s.starts_with("--port=")
+                || s.starts_with("--tcpip=")
+                || s.starts_with("--crop=")
+                || s.starts_with("--orientation=")
+                || s.starts_with("--audio-source=") =>
+            {
+                let flag = s.split('=').next().unwrap_or(s);
+                eprintln!("box-mirror: warning: {flag} is not yet supported");
+            }
+            s if s.starts_with("--serial=") => out.serial = Some(s["--serial=".len()..].to_owned()),
+            s if s.starts_with("--max-size=") => {
+                let raw = &s["--max-size=".len()..];
+                out.max_size = raw
+                    .parse()
+                    .map_err(|_| format!("invalid value for --max-size: {raw}"))?;
+            }
+            s if s.starts_with("--max-fps=") => {
+                let raw = &s["--max-fps=".len()..];
+                out.max_fps = Some(
+                    raw.parse()
+                        .map_err(|_| format!("invalid value for --max-fps: {raw}"))?,
+                );
+            }
+            s if s.starts_with("--window-title=") => {
+                out.window_title = Some(s["--window-title=".len()..].to_owned());
+            }
+            s if s.starts_with("--record=") => out.record_path = Some(s["--record=".len()..].to_owned()),
+            s if s.starts_with("--keymap=") => out.keymap_path = Some(s["--keymap=".len()..].to_owned()),
+            s if s.starts_with("-m") && s.len() > 2 => {
+                let raw = &s[2..];
+                out.max_size = raw
+                    .parse()
+                    .map_err(|_| format!("invalid value for -m: {raw}"))?;
+            }
+            s if s.starts_with("-s") && s.len() > 2 => {
+                out.serial = Some(s[2..].to_owned());
+            }
+            s if s.starts_with("-r") && s.len() > 2 => {
+                out.record_path = Some(s[2..].to_owned());
+            }
+            s if s.starts_with('-') && !s.starts_with("--") && s.len() > 2
+                && s[1..].chars().all(|c| matches!(c, 'S' | 'w' | 't' | 'd' | 'e')) =>
+            {
+                for c in s[1..].chars() {
+                    match c {
+                        'S' => out.screen_off = true,
+                        'w' => out.stay_awake = true,
+                        't' => out.show_touches = true,
+                        'd' => out.select_usb = true,
+                        'e' => out.select_tcpip = true,
+                        _ => {}
+                    }
+                }
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option: {other}"));
+            }
+            other if out.serial.is_none() => {
+                out.serial = Some(other.to_owned());
+            }
+            other => {
+                return Err(format!("unexpected argument: {other}"));
+            }
         }
         i += 1;
     }
-    out
+    Ok(out)
 }
 
-#[cfg(target_os = "macos")]
 fn start_legacy(
     adb: &AdbClient,
     serial: &str,
@@ -414,7 +725,7 @@ fn start_legacy(
         .acquire_forward(serial, Some(27184), "localabstract:pixel5_remote_vid")
         .map_err(|e| e.to_string())?;
     let aud_lease = if !opts.no_audio {
-        adb.acquire_forward(&serial, Some(27185), "localabstract:pixel5_remote_aud").ok()
+        adb.acquire_forward(serial, Some(27185), "localabstract:pixel5_remote_aud").ok()
     } else {
         None
     };
@@ -435,27 +746,52 @@ fn start_legacy(
     Ok((ctrl_lease, vid_lease, aud_lease))
 }
 
-#[cfg(target_os = "macos")]
 fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     use minifb::{Key, KeyRepeat, MouseButton, Window, WindowOptions};
 
     let adb = AdbClient::connect_default().map_err(|e| e.to_string())?;
     let aliases = load_aliases_checked(&default_alias_path()).map_err(|e| e.to_string())?;
-    let devices = adb.list_devices().map_err(|e| e.to_string())?;
-    let serial = resolve_target(&devices, &aliases, opts.serial.as_deref()).map_err(|e| e.to_string())?;
+    let mut devices = adb.list_devices().map_err(|e| e.to_string())?;
+    if opts.select_usb {
+        devices.retain(|d| !d.serial.contains(':'));
+    } else if opts.select_tcpip {
+        devices.retain(|d| d.serial.contains(':'));
+    }
+    let env_serial = env::var("ANDROID_SERIAL").ok().filter(|s| !s.is_empty());
+    let target = opts.serial.as_deref().or(env_serial.as_deref());
+    let serial = resolve_target(&devices, &aliases, target).map_err(|e| e.to_string())?;
 
-    let prev_stay_awake = if opts.stay_awake {
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let mut cleanup = MirrorCleanupGuard {
+        adb: adb.clone(),
+        serial: serial.clone(),
+        restore_stay_awake: None,
+        restore_show_touches: None,
+        stop_flag: Arc::clone(&stop_flag),
+        video_join: None,
+        kill_legacy_server: false,
+    };
+
+    if opts.stay_awake {
         let prev = adb.shell(&serial, "settings get global stay_on_while_plugged_in").ok();
         let _ = adb.shell(&serial, "settings put global stay_on_while_plugged_in 7");
-        prev
-    } else {
-        None
-    };
+        cleanup.restore_stay_awake = Some(prev);
+    }
+    if opts.show_touches {
+        let prev = adb.shell(&serial, "settings get system show_touches").ok();
+        let _ = adb.shell(&serial, "settings put system show_touches 1");
+        cleanup.restore_show_touches = Some(prev);
+    }
 
     let embedded = box_device_client::agent::embedded()
         .map(|agent| agent.start_mirror(&adb, &serial, !opts.no_audio, u32::from(opts.max_size)))
         .transpose()?;
-    let legacy = if embedded.is_none() { Some(start_legacy(&adb, &serial, &opts)?) } else { None };
+    let legacy = if embedded.is_none() {
+        cleanup.kill_legacy_server = true;
+        Some(start_legacy(&adb, &serial, &opts)?)
+    } else {
+        None
+    };
     let (ctrl_port, vid_port, aud_port) = match (&embedded, &legacy) {
         (Some(session), _) => (
             session.control_forward.port,
@@ -542,8 +878,10 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             while let Ok(pkt) = read_audio_packet(&mut aud_sock) {
                 let samples: Vec<i16> = pkt
                     .payload
-                    .chunks_exact(2)
-                    .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| i16::from_le_bytes(*c))
                     .collect();
                 if let Ok(mut g) = ring.lock() {
                     g.push_pcm(&samples);
@@ -552,22 +890,30 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         });
     }
 
-    let mut record_file = opts
-        .record_path
-        .as_deref()
-        .and_then(|p| File::create(p).ok());
+    let mut record_file = match opts.record_path.as_deref() {
+        Some(p) => {
+            if !p.ends_with(".h264") && !p.ends_with(".264") {
+                eprintln!(
+                    "box-mirror: warning: recording writes raw Annex-B H.264 stream (even to {p})"
+                );
+            }
+            Some(File::create(p).map_err(|e| format!("create record file {p}: {e}"))?)
+        }
+        None => None,
+    };
 
-    let shared_frame: Arc<Mutex<(usize, usize, Vec<u32>)>> = Arc::new(Mutex::new((720, 1560, vec![0u32; 720 * 1560])));
-    let shared_bg = Arc::clone(&shared_frame);
-    let frame_gen = Arc::new(AtomicU64::new(0));
-    let frame_gen_bg = Arc::clone(&frame_gen);
-    let stop_flag = Arc::new(AtomicBool::new(false));
+    let mailbox = Arc::new(gpu::LatestFrameMailbox::new());
+    let mailbox_bg = Arc::clone(&mailbox);
+    let shm_path_bg = box_device_proto::shm::shm_frame_path(&serial);
     let stop_bg = Arc::clone(&stop_flag);
     let _ = vid_sock.set_read_timeout(Some(Duration::from_secs(2)));
-    thread::spawn(move || {
-        let Some(mut dec) = vt::VideoDecoder::new() else {
+    cleanup.video_join = Some(thread::spawn(move || {
+        let Some(mut dec) = create_platform_decoder() else {
             return;
         };
+        let mut last_shm_write = std::time::Instant::now()
+            .checked_sub(Duration::from_secs(1))
+            .unwrap_or_else(std::time::Instant::now);
         let mut cur_sock = Some(vid_sock);
         while !stop_bg.load(Ordering::Relaxed) {
             if cur_sock.is_none() {
@@ -587,11 +933,21 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                     }
                     if pkt.is_config {
                         let _ = dec.configure(&pkt.payload);
-                    } else if let Ok(Some((w, h, buf))) = dec.decode(&pkt.payload)
-                        && let Ok(mut guard) = shared_bg.lock()
-                    {
-                        *guard = (w, h, buf);
-                        frame_gen_bg.fetch_add(1, Ordering::Release);
+                    } else if let Ok(Some((w, h, buf))) = dec.decode(&pkt.payload) {
+                        if last_shm_write.elapsed() >= Duration::from_millis(100) {
+                            let _ = box_device_proto::shm::write_shm_frame(
+                                &shm_path_bg,
+                                w as u32,
+                                h as u32,
+                                &buf,
+                            );
+                            last_shm_write = std::time::Instant::now();
+                        }
+                        mailbox_bg.publish(gpu::FrameSurface::CpuArgb {
+                            width: w,
+                            height: h,
+                            pixels: buf,
+                        });
                     }
                 }
                 Err(ref e)
@@ -604,21 +960,26 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                 }
             }
         }
-    });
+    }));
 
     let (phys_w, phys_h) = query_wm_size(&adb, &serial);
+    let title = opts
+        .window_title
+        .clone()
+        .unwrap_or_else(|| format!("{serial} (box-mirror: Back | Home | Screen-Off | Shot)"));
     let mut window = Window::new(
-        &format!("{serial} (box-mirror: Back | Home | Screen-Off | Shot)"),
+        &title,
         450,
         1005,
         WindowOptions {
             resize: true,
+            topmost: opts.always_on_top,
             scale_mode: minifb::ScaleMode::AspectRatioStretch,
             ..WindowOptions::default()
         },
     )
     .map_err(|e| e.to_string())?;
-    window.set_target_fps(60);
+    window.set_target_fps(opts.max_fps.unwrap_or(60).max(1));
 
     let mut keymap_state = match opts.keymap_path.as_deref() {
         Some(p) => {
@@ -634,33 +995,33 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let mut touch_active = false;
     let mut last_touch_pos = (0i32, 0i32);
     let mut pinch_start_y = 0.0f32;
+    let mut pinch_span = 180i32;
     let mut is_screen_off = opts.screen_off;
     let mut was_down = false;
+    let mut was_right_down = false;
+    let mut was_middle_down = false;
     let mut last_gen: u64 = u64::MAX;
     let mut last_screen_off = is_screen_off;
-    let mut render_buf: Vec<u32> = Vec::new();
+    let mut render_buf: Vec<u32> = vec![0u32; 720 * (1560 + BAR_HEIGHT)];
     let mut cur_vid_size = (720usize, 1560usize);
-    while window.is_open() && !window.is_key_down(Key::Escape) {
-        let cur_gen = frame_gen.load(Ordering::Acquire);
+    while window.is_open() {
+        let cur_gen = mailbox.generation();
         if cur_gen != last_gen || is_screen_off != last_screen_off {
-            let copied = if let Ok(guard) = shared_frame.lock() {
-                let (w, h, ref buf) = *guard;
-                if buf.len() == w * h {
-                    cur_vid_size = (w, h);
-                    render_buf.resize(w * (h + BAR_HEIGHT), 0);
-                    render_buf[..w * h].copy_from_slice(buf);
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-            if copied {
+            let mut updated = is_screen_off != last_screen_off && !render_buf.is_empty();
+            if let Some((gen_id, gpu::FrameSurface::CpuArgb { width: w, height: h, mut pixels })) =
+                mailbox.take_latest()
+                && pixels.len() == w * h
+            {
+                cur_vid_size = (w, h);
+                pixels.resize(w * (h + BAR_HEIGHT), 0);
+                render_buf = pixels;
+                last_gen = gen_id;
+                updated = true;
+            }
+            if updated {
                 let (w, h) = cur_vid_size;
                 draw_quick_bar(&mut render_buf, w, h, is_screen_off);
                 let _ = window.update_with_buffer(&render_buf, w, h + BAR_HEIGHT);
-                last_gen = cur_gen;
                 last_screen_off = is_screen_off;
             } else {
                 window.update();
@@ -677,12 +1038,15 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         };
 
         let is_down = window.get_mouse_down(MouseButton::Left);
+        let is_right_down = window.get_mouse_down(MouseButton::Right);
+        let is_middle_down = window.get_mouse_down(MouseButton::Middle);
         if let Some((mx, my)) = window.get_mouse_pos(minifb::MouseMode::Clamp) {
             let (win_w, win_h) = window.get_size();
             let nx = mx / win_w.max(1) as f32;
             let ny = my / win_h.max(1) as f32;
 
-            if let Some((sx, sy)) = window.get_scroll_wheel()
+            if quick_bar_hit_test(nx, ny, cur_vid_h + BAR_HEIGHT).is_none()
+                && let Some((sx, sy)) = window.get_scroll_wheel()
                 && (sx.abs() > 0.1 || sy.abs() > 0.1)
             {
                 let px = (nx * eff_w).clamp(0.0, eff_w - 1.0) as i32;
@@ -730,23 +1094,42 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                             let _ = ctrl.set_display_power(mode);
                         }
                         QuickAction::Screenshot => {
-                            if let Ok(png) = adb.exec_out(&serial, "screencap -p") {
-                                let _ = fs::write("screenshot.png", png);
-                            }
+                            let adb_bg = adb.clone();
+                            let serial_bg = serial.clone();
+                            thread::spawn(move || {
+                                if let Ok(png) = adb_bg.exec_out(&serial_bg, "screencap -p") {
+                                    let _ = fs::write("screenshot.png", png);
+                                }
+                            });
                         }
                     }
                 }
             } else {
                 let px = (nx * eff_w).clamp(0.0, eff_w - 1.0) as i32;
                 let py = ((ny / video_frac) * eff_h).clamp(0.0, eff_h - 1.0) as i32;
-                let alt_drag = window.is_key_down(Key::LeftAlt) || window.is_key_down(Key::RightAlt);
+                if is_right_down && !was_right_down {
+                    if is_screen_off {
+                        is_screen_off = false;
+                        let _ = ctrl.set_display_power(DisplayPowerMode::On);
+                    } else {
+                        let _ = ctrl.inject_key(4);
+                    }
+                }
+                if is_middle_down && !was_middle_down {
+                    let _ = ctrl.inject_key(3);
+                }
+                let alt_drag = window.is_key_down(Key::LeftAlt)
+                    || window.is_key_down(Key::RightAlt)
+                    || window.is_key_down(Key::LeftCtrl)
+                    || window.is_key_down(Key::RightCtrl);
                 if alt_drag && is_down {
                     let cx = (eff_w * 0.5) as i32;
                     let cy = (eff_h * 0.5) as i32;
                     if !pinch_active {
                         pinch_active = true;
                         pinch_start_y = my;
-                        let (p1, p2) = pinch_points(cx, cy, 180, eff_w as i32, eff_h as i32);
+                        pinch_span = 180;
+                        let (p1, p2) = pinch_points(cx, cy, pinch_span, eff_w as i32, eff_h as i32);
                         let _ = ctrl.send_pipelined(&ControlMsg::InjectTouchFast {
                             action: TouchAction::Down, pointer_id: 1, x: p1.0, y: p1.1,
                         });
@@ -755,8 +1138,8 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                         });
                         let _ = ctrl.flush();
                     } else {
-                        let span = (180 + (pinch_start_y - my) as i32).clamp(30, (eff_w.min(eff_h) * 0.45) as i32);
-                        let (p1, p2) = pinch_points(cx, cy, span, eff_w as i32, eff_h as i32);
+                        pinch_span = (180 + (pinch_start_y - my) as i32).clamp(30, (eff_w.min(eff_h) * 0.45) as i32);
+                        let (p1, p2) = pinch_points(cx, cy, pinch_span, eff_w as i32, eff_h as i32);
                         let _ = ctrl.send_pipelined(&ControlMsg::InjectTouchFast {
                             action: TouchAction::Move, pointer_id: 1, x: p1.0, y: p1.1,
                         });
@@ -769,7 +1152,7 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                     pinch_active = false;
                     let cx = (eff_w * 0.5) as i32;
                     let cy = (eff_h * 0.5) as i32;
-                    let (p1, p2) = pinch_points(cx, cy, 180, eff_w as i32, eff_h as i32);
+                    let (p1, p2) = pinch_points(cx, cy, pinch_span, eff_w as i32, eff_h as i32);
                     let _ = ctrl.send_pipelined(&ControlMsg::InjectTouchFast {
                         action: TouchAction::Up, pointer_id: 1, x: p1.0, y: p1.1,
                     });
@@ -810,8 +1193,11 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             }
         }
         was_down = is_down;
+        was_right_down = is_right_down;
+        was_middle_down = is_middle_down;
 
         let cmd_held = window.is_key_down(Key::LeftSuper) || window.is_key_down(Key::RightSuper);
+        let ctrl_held = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
         let alt_held = window.is_key_down(Key::LeftAlt) || window.is_key_down(Key::RightAlt);
         let shift_held = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
 
@@ -865,16 +1251,60 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             prev_keymap_chars = cur_chars;
         }
 
-        for k in window.get_keys_pressed(KeyRepeat::No) {
+        let repeat = if should_repeat_key(alt_held, cmd_held || ctrl_held, shift_held) {
+            KeyRepeat::Yes
+        } else {
+            KeyRepeat::No
+        };
+        let mut close_requested = false;
+        for k in window.get_keys_pressed(repeat) {
             if keymap_handled_keys.contains(&k) {
                 continue;
             }
+            if is_window_close_shortcut_os(alt_held, cmd_held, k) {
+                close_requested = true;
+                break;
+            }
+            let copy_mod = if cfg!(target_os = "macos") { cmd_held } else { ctrl_held };
+            // Clipboard paste: Cmd+V (macOS) / Ctrl+V (Win/Linux) or Alt/Option+V
+            if (copy_mod || alt_held) && k == Key::V {
+                if let Some(text) = host_clipboard_get() {
+                    let _ = ctrl.set_clipboard(&text, true);
+                }
+                continue;
+            }
+            // Clipboard copy/cut -> wait briefly so Android updates ClipboardManager before reading
+            if copy_mod && (k == Key::C || k == Key::X) {
+                let keycode = if k == Key::C { 31 } else { 52 };
+                let _ = ctrl.send_pipelined(&ControlMsg::InjectKeyMeta {
+                    keycode,
+                    metastate: META_CTRL_ON,
+                });
+                let _ = ctrl.flush();
+                thread::sleep(Duration::from_millis(120));
+                if let Ok(text) = ctrl.get_clipboard()
+                    && !text.is_empty()
+                {
+                    host_clipboard_set(&text);
+                }
+                continue;
+            }
+            // Option (Alt) = scrcpy device control shortcuts (never conflicts with Cmd+S/B/P/O/H/N in apps)
             if alt_held {
+                if k == Key::Up {
+                    let _ = ctrl.inject_key(24);
+                    continue;
+                }
+                if k == Key::Down {
+                    let _ = ctrl.inject_key(25);
+                    continue;
+                }
                 let sc = match k {
                     Key::O => match_shortcut(true, shift_held, 'o'),
                     Key::H => match_shortcut(true, shift_held, 'h'),
                     Key::B => match_shortcut(true, shift_held, 'b'),
                     Key::S => match_shortcut(true, shift_held, 's'),
+                    Key::P => match_shortcut(true, shift_held, 'p'),
                     Key::N => match_shortcut(true, shift_held, 'n'),
                     _ => None,
                 };
@@ -891,33 +1321,41 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                         ShortcutAction::Home => { let _ = ctrl.inject_key(3); }
                         ShortcutAction::Back => { let _ = ctrl.inject_key(4); }
                         ShortcutAction::AppSwitch => { let _ = ctrl.inject_key(187); }
+                        ShortcutAction::Power => { let _ = ctrl.inject_key(26); }
                         ShortcutAction::ExpandNotifications => {
-                            let _ = adb.shell(&serial, "cmd statusbar expand-notifications");
+                            let adb_bg = adb.clone();
+                            let serial_bg = serial.clone();
+                            thread::spawn(move || {
+                                let _ = adb_bg.shell(&serial_bg, "cmd statusbar expand-notifications");
+                            });
+                        }
+                        ShortcutAction::CollapseNotifications => {
+                            let adb_bg = adb.clone();
+                            let serial_bg = serial.clone();
+                            thread::spawn(move || {
+                                let _ = adb_bg.shell(&serial_bg, "cmd statusbar collapse");
+                            });
                         }
                     }
                     continue;
                 }
             }
 
-            if cmd_held && k == Key::V {
-                if let Ok(out) = process::Command::new("pbpaste").output()
-                    && let Ok(text) = String::from_utf8(out.stdout)
-                {
-                    let _ = ctrl.set_clipboard(&text, true);
-                }
-                continue;
-            }
             if let Some(code) = map_minifb_key(k) {
-                if cmd_held {
+                let meta = compute_key_metastate(cmd_held || ctrl_held, shift_held);
+                if meta != 0 {
                     let _ = ctrl.send_pipelined(&ControlMsg::InjectKeyMeta {
                         keycode: code,
-                        metastate: META_CTRL_ON,
+                        metastate: meta,
                     });
                 } else {
                     let _ = ctrl.send_pipelined(&ControlMsg::InjectKeyFast { keycode: code });
                 }
                 let _ = ctrl.flush();
             }
+        }
+        if close_requested {
+            break;
         }
     }
 
@@ -927,26 +1365,14 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         }
         let _ = ctrl.flush();
     }
-    if opts.screen_off {
+    if is_screen_off {
         let _ = ctrl.set_display_power(DisplayPowerMode::On);
     }
-    if let Some(prev) = prev_stay_awake {
-        let val = prev.trim();
-        if !val.is_empty() && val.chars().all(|c| c.is_ascii_digit()) {
-            let _ = adb.shell(&serial, &format!("settings put global stay_on_while_plugged_in {val}"));
-        } else {
-            let _ = adb.shell(&serial, "settings put global stay_on_while_plugged_in 0");
-        }
-    }
-    stop_flag.store(true, Ordering::Relaxed);
     let _ = ctrl.shutdown();
-    if legacy.is_some() {
-        let _ = adb.shell(&serial, "pkill -f '[c]om.bizbox.boxagent.Server' || true");
-    }
+    drop(cleanup);
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 fn minifb_key_char(k: minifb::Key) -> Option<char> {
     use minifb::Key;
     Some(match k {
@@ -965,18 +1391,30 @@ fn minifb_key_char(k: minifb::Key) -> Option<char> {
     })
 }
 
-#[cfg(target_os = "macos")]
-pub fn run(args: &[String]) -> Result<(), String> {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Usage: box-adb mirror [--serial SERIAL] [--screen-off] [--stay-awake] [--no-audio] [--max-size SIZE] [--record PATH] [--keymap PATH]");
+pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h")
+        || args.first().map(String::as_str) == Some("help")
+    {
+        println!(
+            "Usage: {prog} [-s|--serial SERIAL_OR_ALIAS] [-d|--select-usb] [-e|--select-tcpip] [-S|--turn-screen-off|--screen-off] [-w|--stay-awake] [-t|--show-touches] [--always-on-top] [--window-title TITLE] [--no-audio|--no-audio-playback] [-m|--max-size SIZE] [--max-fps FPS] [-r|--record PATH] [--keymap PATH] [SERIAL_OR_ALIAS]"
+        );
         return Ok(());
     }
-    run_gui(parse_args_from(args))
+    if args.iter().any(|arg| arg == "--version" || arg == "-v" || arg == "-V")
+        || args.first().map(String::as_str) == Some("version")
+    {
+        println!("{prog} {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    run_gui(parse_args_from(args)?)
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    run_with_prog("box-adb mirror", args)
 }
 
 pub fn run_legacy() {
-    #[cfg(target_os = "macos")]
-    if let Err(error) = run(&env::args().skip(1).collect::<Vec<_>>()) {
+    if let Err(error) = run_with_prog("box-mirror", &env::args().skip(1).collect::<Vec<_>>()) {
         eprintln!("Error: {error}");
         process::exit(1);
     }
@@ -996,11 +1434,162 @@ mod tests {
             "--no-audio".to_owned(),
             "--screen-off".to_owned(),
         ];
-        let parsed = parse_args_from(&args);
+        let parsed = parse_args_from(&args).unwrap();
         assert_eq!(parsed.serial.as_deref(), Some("08101FDD4000BP"));
         assert_eq!(parsed.keymap_path.as_deref(), Some("wasd.conf"));
         assert!(parsed.no_audio);
         assert!(parsed.screen_off);
+
+        let scrcpy_style = vec![
+            "-Sw".to_owned(),
+            "-m".to_owned(),
+            "1024".to_owned(),
+            "-r".to_owned(),
+            "out.h264".to_owned(),
+            "pixel5".to_owned(),
+        ];
+        let p2 = parse_args_from(&scrcpy_style).unwrap();
+        assert!(p2.screen_off && p2.stay_awake);
+        assert_eq!(p2.max_size, 1024);
+        assert_eq!(p2.record_path.as_deref(), Some("out.h264"));
+        assert_eq!(p2.serial.as_deref(), Some("pixel5"));
+    }
+
+    #[test]
+    fn issue_scrcpy_unknown_flag_values_do_not_hijack_serial() {
+        let with_bitrate = vec!["-b".to_owned(), "4M".to_owned()];
+        assert_ne!(
+            parse_args_from(&with_bitrate).unwrap().serial.as_deref(),
+            Some("4M"),
+            "-b 4M must not treat '4M' as device serial"
+        );
+
+        let with_fps = vec!["--max-fps".to_owned(), "30".to_owned()];
+        assert_ne!(
+            parse_args_from(&with_fps).unwrap().serial.as_deref(),
+            Some("30"),
+            "--max-fps 30 must not treat '30' as device serial"
+        );
+
+        let with_title = vec!["--window-title".to_owned(), "MyPhone".to_owned()];
+        assert_ne!(
+            parse_args_from(&with_title).unwrap().serial.as_deref(),
+            Some("MyPhone"),
+            "--window-title MyPhone must not treat 'MyPhone' as device serial"
+        );
+    }
+
+    #[test]
+    fn issue_scrcpy_attached_short_flags_and_audio_playback_semantics() {
+        let attached = vec!["-m1024".to_owned(), "-spixel5".to_owned()];
+        let parsed = parse_args_from(&attached).unwrap();
+        assert_eq!(parsed.max_size, 1024, "-m1024 should parse max_size=1024");
+        assert_eq!(
+            parsed.serial.as_deref(),
+            Some("pixel5"),
+            "-spixel5 should parse serial='pixel5'"
+        );
+
+        let no_audio_pb = vec!["--no-audio-playback".to_owned()];
+        assert!(
+            parse_args_from(&no_audio_pb).unwrap().no_audio,
+            "--no-audio-playback should disable audio playback"
+        );
+
+        let no_playback = vec!["--no-playback".to_owned()];
+        assert!(
+            !parse_args_from(&no_playback).unwrap().no_audio,
+            "--no-playback must not be conflated with --no-audio"
+        );
+    }
+
+    #[test]
+    fn pkg2_parse_args_rejects_unknown_flags_missing_values_and_invalid_numbers() {
+        assert!(
+            parse_args_from(&["--unknown-flag".to_owned(), "bar".to_owned()]).is_err(),
+            "unknown flags must return Err instead of letting values hijack serial"
+        );
+        assert!(
+            parse_args_from(&["--serial".to_owned()]).is_err(),
+            "missing value for --serial must return Err"
+        );
+        assert!(
+            parse_args_from(&["--max-size".to_owned(), "abc".to_owned()]).is_err(),
+            "non-numeric --max-size must return Err"
+        );
+        assert!(
+            parse_args_from(&["-mabc".to_owned()]).is_err(),
+            "non-numeric -mabc must return Err"
+        );
+        assert!(
+            parse_args_from(&["--max-fps=xyz".to_owned()]).is_err(),
+            "non-numeric --max-fps=xyz must return Err"
+        );
+    }
+
+    #[test]
+    fn pkg2_parse_args_accepts_known_unsupported_scrcpy_equals_flags() {
+        let args = vec![
+            "--video-bit-rate=8M".to_owned(),
+            "--tcpip=192.168.1.5".to_owned(),
+            "--port=27183".to_owned(),
+            "pixel5".to_owned(),
+        ];
+        let parsed = parse_args_from(&args).unwrap();
+        assert_eq!(parsed.serial.as_deref(), Some("pixel5"));
+    }
+
+    #[test]
+    fn pkg2_modifier_metastate_combines_ctrl_and_shift_bits() {
+        assert_eq!(compute_key_metastate(false, false), 0);
+        assert_eq!(compute_key_metastate(false, true), META_SHIFT_ON);
+        assert_eq!(compute_key_metastate(true, false), META_CTRL_ON);
+        assert_eq!(compute_key_metastate(true, true), META_CTRL_ON | META_SHIFT_ON);
+    }
+
+    #[test]
+    fn pkg2_cmd_q_and_cmd_w_trigger_clean_window_exit() {
+        use minifb::Key;
+        assert!(is_window_close_shortcut(true, Key::Q));
+        assert!(is_window_close_shortcut(true, Key::W));
+        assert!(!is_window_close_shortcut(false, Key::Q));
+        assert!(!is_window_close_shortcut(true, Key::C));
+    }
+
+    #[test]
+    fn pkg2_key_repeat_allowed_for_typing_but_not_shortcuts() {
+        assert!(should_repeat_key(false, false, false));
+        assert!(should_repeat_key(false, false, true)); // Shift+key typing repeats
+        assert!(!should_repeat_key(true, false, false)); // Option shortcut does not repeat
+        assert!(!should_repeat_key(false, true, false)); // Cmd/Ctrl shortcut does not repeat
+    }
+
+    #[test]
+    fn issue_scrcpy_escape_punctuation_and_delete_keycodes() {
+        use minifb::Key;
+        assert_eq!(
+            map_minifb_key(Key::Escape),
+            Some(111),
+            "Escape should map to KEYCODE_ESCAPE (111) instead of closing window"
+        );
+        assert_eq!(map_minifb_key(Key::Period), Some(56));
+        assert_eq!(map_minifb_key(Key::Comma), Some(55));
+        assert_eq!(map_minifb_key(Key::Minus), Some(69));
+        assert_eq!(map_minifb_key(Key::Equal), Some(70));
+        assert_eq!(map_minifb_key(Key::Slash), Some(76));
+        assert_eq!(map_minifb_key(Key::Delete), Some(112));
+    }
+
+    #[test]
+    fn issue_scrcpy_power_and_collapse_notifications_shortcuts() {
+        assert!(
+            match_shortcut(true, false, 'p').is_some(),
+            "MOD+p should trigger Power key shortcut"
+        );
+        assert!(
+            match_shortcut(true, true, 'n').is_some(),
+            "MOD+Shift+n should collapse notifications"
+        );
     }
 
     #[test]
@@ -1193,11 +1782,11 @@ tap=space,0.85,0.80
             if pkt.is_config {
                 dec.configure(&pkt.payload).unwrap();
                 configured = true;
-            } else if configured {
-                if let Some((w, h, buf)) = dec.decode(&pkt.payload).unwrap() {
-                    decoded_frame = Some((w, h, buf.len()));
-                    break;
-                }
+            } else if configured
+                && let Some((w, h, buf)) = dec.decode(&pkt.payload).unwrap()
+            {
+                decoded_frame = Some((w, h, buf.len()));
+                break;
             }
         }
         assert!(configured, "expected SPS/PPS config packet from Pixel 5");

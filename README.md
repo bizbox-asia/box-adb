@@ -4,7 +4,7 @@
 
 > Yes, the benchmark is unfair. So is waiting 3 seconds for a UI dump.
 
-`Rust · edition 2024` · `macOS + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `56 tests` · `483× best case`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `483× best case`
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -127,7 +127,7 @@ Each release archive contains one `box-adb` executable for its platform, with th
 ./box-adb mirror --serial pixel5
 ```
 
-Use `box-adb.exe` on Windows. Mirror is available on macOS. ADB commands retain Platform Tools syntax, output and exit status. Set `BOX_ADB_ADB_PATH` if the official ADB executable lives outside `PATH`. Connect an Android device with USB debugging enabled.
+Use `box-adb.exe` on Windows. Screen mirror works across macOS (VideoToolbox), Windows, and Linux (static OpenH264). ADB commands retain Platform Tools syntax, output, and exit status — and `-s <alias>` / `ANDROID_SERIAL=<alias>` resolve saved aliases automatically. For zero-friction migration, add `alias adb="box-adb"` and `alias scrcpy="box-adb mirror"` (or symlink `adb`/`scrcpy` to `box-adb`). Set `BOX_ADB_ADB_PATH` if the official ADB executable lives outside `PATH`. Connect an Android device with USB debugging enabled.
 
 The OpenCode installer accepts `BOX_ADB_INSTALL_BINARY=/path/to/box-adb ./install-opencode-mcp.sh`. It installs the unified binary and compatibility links for the old command names. Existing aliases stay in `~/.config/box-remote/devices.conf`.
 
@@ -172,6 +172,7 @@ Docs: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Documentation
 
+- [`CLI_MATRIX.md`](CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI matrix, OS support & migration guide
 - [`BENCHMARK.md`](BENCHMARK.md) — measured numbers and methods
 - [`DEVICES.md`](DEVICES.md) — supported devices, aliases and apps
 - [`ROADMAP_PLAN.md`](ROADMAP_PLAN.md) — feature roadmap

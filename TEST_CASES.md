@@ -311,7 +311,7 @@ Dùng mock ADB và listener riêng cho test tự động. Ca E2E dùng Pixel 5 v
 | `T16-17` | PASS test launcher cũ. Installer trong HOME tạm tạo đúng link. E2E nâng cấp gọi qua `box-device-cli` và alias cũ. |
 | `T16-18` | PASS test với ADB giả. Bảo toàn đối số có khoảng trắng, stdin, stdout nhị phân, stderr và exit code 73. Phát hiện alias trỏ vòng lại executable. |
 | `T16-19` | PASS đối chiếu stdout, stderr và exit code với Platform Tools trên Pixel 5. Shell thử trả mã 7 được giữ nguyên. |
-| `T16-20` | PASS checksum archive macOS Universal, Linux x86-64 và từng file trong gói. Agent ID `0155e77e4addf6737be011f5` khớp ở cả hai nền tảng. macOS chạy ngoài repo với HOME trống. |
+| `T16-20` | PASS checksum archive macOS Universal, Linux x86-64, Windows x86-64 và từng file trong gói. Agent ID `0155e77e4addf6737be011f5` khớp ở cả ba nền tảng. macOS chạy ngoài repo với HOME trống. Windows được kiểm tra cấu trúc PE và DLL import. |
 | `T16-21` | PASS mock forward `tcp:0` và test nhận diện daemon. Pixel 5 giữ forward đã có, dùng endpoint nhúng riêng và dọn forward thử khi MCP kết thúc. |
 | `T16-22` | PASS Pixel 5 Android 14. Cài sạch từ archive cuối, nhập UTF-8 và đọc snapshot đúng fixture qua `fast_socket`. |
 | `T16-23` | PASS Pixel 5 Android 14. Bàn giao UiAutomation theo alias, launcher CLI cũ nhập đúng UTF-8 và MCP mới đọc đúng snapshot. Ba file legacy host giữ nguyên từng byte. |

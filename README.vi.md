@@ -4,7 +4,7 @@
 
 > Đúng, benchmark không công bằng. Chờ 3 giây để dump UI cũng vậy.
 
-`Rust · edition 2024` · `macOS + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `56 test` · `483× trường hợp tốt nhất`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `128 test` · `483× trường hợp tốt nhất`
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -127,7 +127,7 @@ Mỗi archive chứa một executable `box-adb` theo nền tảng, với agent A
 ./box-adb mirror --serial pixel5
 ```
 
-Trên Windows dùng `box-adb.exe`. Mirror hỗ trợ macOS. Lệnh ADB giữ cú pháp, đầu ra và mã thoát của Platform Tools. Đặt `BOX_ADB_ADB_PATH` khi binary ADB chính thức nằm ngoài `PATH`. Kết nối thiết bị Android đã bật USB debugging.
+Trên Windows dùng `box-adb.exe`. Gương màn hình hỗ trợ cả macOS (VideoToolbox), Windows và Linux (OpenH264 nhúng tĩnh). Lệnh ADB giữ cú pháp, đầu ra và mã thoát của Platform Tools — đồng thời `-s <alias>` và `ANDROID_SERIAL=<alias>` tự động giải mã alias đã lưu. Để chuyển đổi không cần đổi lệnh, thêm `alias adb="box-adb"` và `alias scrcpy="box-adb mirror"` (hoặc tạo symlink `adb`/`scrcpy` trỏ tới `box-adb`). Đặt `BOX_ADB_ADB_PATH` khi binary ADB chính thức nằm ngoài `PATH`. Kết nối thiết bị Android đã bật USB debugging.
 
 Để cài OpenCode, chạy `BOX_ADB_INSTALL_BINARY=/đường/dẫn/box-adb ./install-opencode-mcp.sh`. Installer tạo đường dẫn tương thích cho các tên cũ. Alias giữ tại `~/.config/box-remote/devices.conf`.
 
@@ -172,6 +172,7 @@ Tài liệu: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Tài liệu
 
+- [`CLI_MATRIX.md`](CLI_MATRIX.md) — bảng lệnh `adb` | `scrcpy` | `box-adb`, hỗ trợ OS & hướng dẫn chuyển đổi
 - [`BENCHMARK.md`](BENCHMARK.md) — số đo và cách đo
 - [`DEVICES.md`](DEVICES.md) — thiết bị, alias và app hỗ trợ
 - [`ROADMAP_PLAN.md`](ROADMAP_PLAN.md) — lộ trình tính năng

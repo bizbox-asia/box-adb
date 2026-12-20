@@ -1,5 +1,7 @@
 //! Shared binary protocol between host (`adb-remote`) and Android (`device-server`).
 
+pub mod shm;
+
 use std::fmt;
 
 #[cfg(test)]

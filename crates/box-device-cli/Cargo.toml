@@ -10,6 +10,4 @@ box-device-client = { path = "../box-device-client" }
 box-device-proto = { path = "../box-device-proto" }
 box-device-mcp = { path = "../box-device-mcp" }
 box-ui-tree = { path = "../box-ui-tree" }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-box-mirror = { path = "../box-mirror" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }

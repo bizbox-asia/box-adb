@@ -1,4 +1,6 @@
-//! Pure-Rust ADB TCP client talking to ADB Server (`127.0.0.1:5037`).
+//! Pure-Rust ADB TCP client talking to ADB Server (`127.0.0.1:5037`) + direct USB (`nusb`) discovery.
+
+pub mod usb;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
@@ -442,6 +444,16 @@ pub fn parse_devices_l(output: &str) -> Vec<DeviceInfo> {
         .collect()
 }
 
+/// Options passed to `pm install` when installing an APK via [`AdbClient::install_apk_with_options`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct InstallOptions {
+    pub replace: bool,
+    pub allow_test: bool,
+    pub allow_downgrade: bool,
+    pub grant_permissions: bool,
+    pub forward_lock: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct AdbClient {
     addr: SocketAddr,
@@ -538,6 +550,21 @@ impl AdbClient {
 
     /// Forward `local` (e.g. `tcp:27183`) to `remote` (e.g. `localabstract:pixel5_remote_test`).
     pub fn forward(&self, serial: &str, local: &str, remote: &str) -> Result<(), AdbError> {
+        self.forward_inner(serial, local, remote, false)
+    }
+
+    /// Forward `local` to `remote` with `norebind` (`host-serial:<serial>:forward:norebind:<local>;<remote>`).
+    pub fn forward_norebind(&self, serial: &str, local: &str, remote: &str) -> Result<(), AdbError> {
+        self.forward_inner(serial, local, remote, true)
+    }
+
+    fn forward_inner(
+        &self,
+        serial: &str,
+        local: &str,
+        remote: &str,
+        norebind: bool,
+    ) -> Result<(), AdbError> {
         if [local, remote].iter().any(|s| {
             s.is_empty() || s.bytes().any(|b| b == b';' || b == 0 || b.is_ascii_control())
         }) {
@@ -546,9 +573,10 @@ impl AdbClient {
             ));
         }
         let mut stream = self.open_stream()?;
+        let prefix = if norebind { "forward:norebind:" } else { "forward:" };
         Self::send_cmd(
             &mut stream,
-            &format!("host-serial:{serial}:forward:{local};{remote}"),
+            &format!("host-serial:{serial}:{prefix}{local};{remote}"),
         )?;
         // ADB server sends an optional second OKAY/port frame for forward.
         let mut extra = [0u8; 4];
@@ -625,8 +653,6 @@ impl AdbClient {
         let mut stream = self.open_transport(serial)?;
         match Self::send_cmd(&mut stream, &format!("shell,v2,raw:{cmd}")) {
             Ok(()) => {
-                // Close remote stdin (kIdCloseStdin = 4) so stdin-reading commands don't hang.
-                let _ = stream.write_all(&[4, 0, 0, 0, 0]);
                 let mut stdout = Vec::new();
                 let mut stderr = Vec::new();
                 let mut exit_code = None;
@@ -744,6 +770,21 @@ impl AdbClient {
 
     /// Create a reverse port mapping (`reverse:forward:<remote>;<local>`).
     pub fn reverse(&self, serial: &str, remote: &str, local: &str) -> Result<(), AdbError> {
+        self.reverse_inner(serial, remote, local, false)
+    }
+
+    /// Create a reverse port mapping with `norebind` (`reverse:forward:norebind:<remote>;<local>`).
+    pub fn reverse_norebind(&self, serial: &str, remote: &str, local: &str) -> Result<(), AdbError> {
+        self.reverse_inner(serial, remote, local, true)
+    }
+
+    fn reverse_inner(
+        &self,
+        serial: &str,
+        remote: &str,
+        local: &str,
+        norebind: bool,
+    ) -> Result<(), AdbError> {
         if [remote, local].iter().any(|s| {
             s.is_empty()
                 || s.bytes()
@@ -754,7 +795,12 @@ impl AdbClient {
             ));
         }
         let mut stream = self.open_transport(serial)?;
-        Self::send_cmd(&mut stream, &format!("reverse:forward:{remote};{local}"))?;
+        let prefix = if norebind {
+            "reverse:forward:norebind:"
+        } else {
+            "reverse:forward:"
+        };
+        Self::send_cmd(&mut stream, &format!("{prefix}{remote};{local}"))?;
         let mut extra = [0u8; 4];
         if stream.read_exact(&mut extra).is_ok() && &extra == b"FAIL" {
             let msg = read_len_string(&mut stream)?;
@@ -813,12 +859,29 @@ impl AdbClient {
         })
     }
 
-    /// Push and install/update an APK (`pm install -r`), cleaning up the temporary APK.
+    /// Push and install/update an APK (`pm install`), cleaning up the temporary APK.
     pub fn install_apk(
         &self,
         serial: &str,
         local_apk: &Path,
         keep_data: bool,
+    ) -> Result<ShellResult, AdbError> {
+        self.install_apk_with_options(
+            serial,
+            local_apk,
+            InstallOptions {
+                replace: keep_data,
+                ..InstallOptions::default()
+            },
+        )
+    }
+
+    /// Push and install an APK with explicit `pm install` flags, cleaning up the temporary APK.
+    pub fn install_apk_with_options(
+        &self,
+        serial: &str,
+        local_apk: &Path,
+        options: InstallOptions,
     ) -> Result<ShellResult, AdbError> {
         static INSTALL_SEQ: AtomicUsize = AtomicUsize::new(0);
         if !local_apk.is_file() {
@@ -831,12 +894,28 @@ impl AdbClient {
         let seq = INSTALL_SEQ.fetch_add(1, Ordering::Relaxed);
         let remote_apk = format!("/data/local/tmp/_box_install_{}_{seq}.apk", std::process::id());
         self.sync_send(serial, &remote_apk, 0o644, 1_700_000_000, &data)?;
-        let _ = keep_data;
         let install_client = Self {
             addr: self.addr,
             timeout: self.timeout.max(Duration::from_secs(120)),
         };
-        let res = install_client.shell_v2(serial, &format!("pm install -r '{remote_apk}'"));
+        let mut cmd = String::from("pm install");
+        if options.replace {
+            cmd.push_str(" -r");
+        }
+        if options.allow_test {
+            cmd.push_str(" -t");
+        }
+        if options.allow_downgrade {
+            cmd.push_str(" -d");
+        }
+        if options.grant_permissions {
+            cmd.push_str(" -g");
+        }
+        if options.forward_lock {
+            cmd.push_str(" -l");
+        }
+        cmd.push_str(&format!(" '{remote_apk}'"));
+        let res = install_client.shell_v2(serial, &cmd);
         let _ = self.shell_v2(serial, &format!("rm -f '{remote_apk}'"));
         let out = res?;
         if out.exit_code.is_some_and(|c| c != 0)
@@ -1699,5 +1778,118 @@ ABC123                 unauthorized
         assert!(first.starts_with("line_"));
         log.stop();
         srv.join().unwrap();
+    }
+
+    #[test]
+    fn pkg1_forward_and_reverse_norebind_wire_protocol() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = thread::spawn(move || {
+            // 1. forward_norebind
+            let (mut s1, _) = listener.accept().unwrap();
+            let req1 = read_adb_req(&mut s1);
+            assert_eq!(req1, "host-serial:SER:forward:norebind:tcp:8080;tcp:8080");
+            s1.write_all(b"OKAY").unwrap();
+            s1.write_all(b"OKAY").unwrap();
+
+            // 2. reverse_norebind (open_transport + reverse:forward:norebind:...)
+            let (mut s2, _) = listener.accept().unwrap();
+            let tr = read_adb_req(&mut s2);
+            assert_eq!(tr, "host:transport:SER");
+            s2.write_all(b"OKAY").unwrap();
+            let req2 = read_adb_req(&mut s2);
+            assert_eq!(req2, "reverse:forward:norebind:tcp:9090;tcp:9090");
+            s2.write_all(b"OKAY").unwrap();
+            s2.write_all(b"OKAY").unwrap();
+        });
+
+        let client = AdbClient::new(addr).unwrap();
+        client
+            .forward_norebind("SER", "tcp:8080", "tcp:8080")
+            .unwrap();
+        client
+            .reverse_norebind("SER", "tcp:9090", "tcp:9090")
+            .unwrap();
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn pkg1_install_options_wire_pm_install_flags() {
+        let tmp_apk = std::env::temp_dir().join("box_adb_pkg1_install_test.apk");
+        std::fs::write(&tmp_apk, b"PK\x03\x04dummy").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = thread::spawn(move || {
+            let mut captured_cmds = Vec::new();
+            for _ in 0..2 {
+                // 1. sync_send: transport + sync: + SEND + DATA + DONE -> OKAY
+                let (mut s_sync, _) = listener.accept().unwrap();
+                let _ = read_adb_req(&mut s_sync);
+                s_sync.write_all(b"OKAY").unwrap();
+                let _ = read_adb_req(&mut s_sync);
+                s_sync.write_all(b"OKAY").unwrap();
+                let mut hdr = [0u8; 8];
+                loop {
+                    s_sync.read_exact(&mut hdr).unwrap();
+                    let tag = &hdr[0..4];
+                    let len = u32::from_le_bytes(hdr[4..8].try_into().unwrap()) as usize;
+                    if tag == b"DONE" {
+                        s_sync.write_all(b"OKAY\0\0\0\0").unwrap();
+                        break;
+                    }
+                    let mut body = vec![0u8; len];
+                    s_sync.read_exact(&mut body).unwrap();
+                }
+
+                // 2. shell_v2: pm install ...
+                let (mut s_inst, _) = listener.accept().unwrap();
+                let _ = read_adb_req(&mut s_inst);
+                s_inst.write_all(b"OKAY").unwrap();
+                let cmd = read_adb_req(&mut s_inst);
+                captured_cmds.push(cmd);
+                s_inst.write_all(b"OKAY").unwrap();
+                let out = b"Success\n";
+                s_inst.write_all(&[1]).unwrap();
+                s_inst.write_all(&(out.len() as u32).to_le_bytes()).unwrap();
+                s_inst.write_all(out).unwrap();
+                s_inst.write_all(&[3, 1, 0, 0, 0, 0]).unwrap();
+
+                // 3. shell_v2: rm -f ...
+                let (mut s_rm, _) = listener.accept().unwrap();
+                let _ = read_adb_req(&mut s_rm);
+                s_rm.write_all(b"OKAY").unwrap();
+                let _ = read_adb_req(&mut s_rm);
+                s_rm.write_all(b"OKAY").unwrap();
+                s_rm.write_all(&[3, 1, 0, 0, 0, 0]).unwrap();
+            }
+            captured_cmds
+        });
+
+        let client = AdbClient::new(addr).unwrap();
+        let all_opts = InstallOptions {
+            replace: true,
+            allow_test: true,
+            allow_downgrade: true,
+            grant_permissions: true,
+            forward_lock: true,
+        };
+        client
+            .install_apk_with_options("SER", &tmp_apk, all_opts)
+            .unwrap();
+        client.install_apk("SER", &tmp_apk, false).unwrap();
+        let _ = std::fs::remove_file(&tmp_apk);
+
+        let cmds = srv.join().unwrap();
+        assert!(
+            cmds[0].starts_with("shell,v2,raw:pm install -r -t -d -g -l '/data/local/tmp/"),
+            "expected all flags in pm install, got: {}",
+            cmds[0]
+        );
+        assert!(
+            cmds[1].starts_with("shell,v2,raw:pm install '/data/local/tmp/"),
+            "expected no -r when keep_data=false, got: {}",
+            cmds[1]
+        );
     }
 }

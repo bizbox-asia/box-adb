@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Mutex;
@@ -1906,10 +1906,7 @@ mod tests {
                 let req_c = Arc::clone(&req_bg);
                 let drop_c = Arc::clone(&drop_bg);
                 thread::spawn(move || {
-                    loop {
-                        let Ok(msg) = read_mock_frame_opt(&mut sock) else {
-                            break;
-                        };
+                    while let Ok(msg) = read_mock_frame_opt(&mut sock) {
                         if drop_c.swap(false, Ordering::SeqCst) {
                             break;
                         }

@@ -7,10 +7,16 @@ edition.workspace = true
 box-device-proto = { path = "../box-device-proto" }
 box-adb = { path = "../box-adb" }
 box-device-client = { path = "../box-device-client" }
-
-[target.'cfg(target_os = "macos")'.dependencies]
 minifb = "0.27"
 cpal = "0.15"
+arboard = "3.4"
+wgpu = "30"
+winit = "0.30"
+pollster = "0.4"
+gpu-video = "0.5"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+openh264 = "0.9"
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = "1.2"

@@ -3,4 +3,9 @@ name = "box-adb"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = ["direct-usb"]
+direct-usb = ["dep:nusb"]
+
 [dependencies]
+nusb = { version = "0.2", optional = true }

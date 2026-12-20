@@ -241,9 +241,11 @@ Việc nạp API quản lý màn hình trên Android 14+ tham chiếu cách tả
 
 | Task | Kết quả `0.2.0` |
 | --- | --- |
-| `I16-08` | PASS trên executable macOS Universal. Xác minh `device --version`, MCP initialize, mirror help và đường dẫn tương thích do installer tạo trong HOME thử nghiệm. Linux x86-64 qua smoke test CLI và MCP trong Debian. |
+| `I16-08` | PASS trên executable macOS Universal. Xác minh `device --version`, MCP initialize, mirror help và đường dẫn tương thích do installer tạo trong HOME thử nghiệm. Linux x86-64 qua smoke test CLI và MCP trong Debian. Windows đã build và kiểm tra PE x86-64, checksum và các DLL import. |
 | `I16-09` | PASS test adapter với stdin, stdout nhị phân, stderr, exit code và chặn vòng lặp. Đối chiếu với Platform Tools qua `version`, `devices -l` và `-s SERIAL shell` trên lần chạy Pixel 5. |
-| `I16-10` | PASS DEX/JNI ARM64 nhúng với ID `0155e77e4addf6737be011f5` trên macOS và Linux. Pixel 5 nhận đúng hai payload, kiểm tra quyền file và checksum. Forward thử được dọn, forward có sẵn giữ nguyên. |
+| `I16-10` | PASS DEX/JNI ARM64 nhúng với ID `0155e77e4addf6737be011f5` trên macOS, Linux và Windows. Pixel 5 nhận đúng hai payload, kiểm tra quyền file và checksum. Forward thử được dọn, forward có sẵn giữ nguyên. |
 | `I16-11` | PASS cài sạch và nâng cấp từ archive macOS Universal đã kiểm checksum, trên Pixel 5 Android 14. Cả hai ca xác nhận văn bản UTF-8, snapshot fixture và `fast_socket`. Nâng cấp giữ nguyên ba file legacy trên host thử. Fold 3 hoãn theo phạm vi xác nhận. |
 
 Workspace `cargo test --locked --workspace --no-fail-fast` đạt **62 pass, 0 fail, 14 ignored**. Build release dùng [script đóng gói](scripts/build-box-adb-release.sh). Các mục `I16-01` đến `I16-07` giữ nguyên kết quả lịch sử. macOS ký ad-hoc. Các bản build và kết quả hiện lưu cục bộ.
+
+Ma trận này ghi nhận các archive Phase 16 đã được kiểm tra. Refactor tiếp theo đưa `box-mirror` thành executable cùng gói với `box-adb` và có phạm vi nghiệm thu riêng.
