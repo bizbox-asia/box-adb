@@ -378,15 +378,9 @@ impl ControlMsg {
                 Ok(Self::SetDisplayPower(mode))
             }
             0x04 => {
-                if body.len() < 6 {
-                    return Err(ProtoError::Truncated);
-                }
+                let text_slice = read_prefixed_slice(body, 2)?;
                 let paste = body[1] != 0;
-                let text_len = read_u32(&body[2..6])? as usize;
-                if body.len() < 6 + text_len {
-                    return Err(ProtoError::Truncated);
-                }
-                let text = std::str::from_utf8(&body[6..6 + text_len])
+                let text = std::str::from_utf8(text_slice)
                     .map_err(|_| ProtoError::InvalidUtf8)?
                     .to_owned();
                 Ok(Self::SetClipboard { text, paste })
@@ -449,11 +443,7 @@ impl ControlMsg {
                 ),
             }),
             0x0A => {
-                let len = read_u32(&body[1..5])? as usize;
-                if body.len() < 5 + len {
-                    return Err(ProtoError::Truncated);
-                }
-                let s = std::str::from_utf8(&body[5..5 + len])
+                let s = std::str::from_utf8(read_prefixed_slice(body, 1)?)
                     .map_err(|_| ProtoError::InvalidUtf8)?
                     .to_owned();
                 Ok(Self::UiTreeData(s))
@@ -479,25 +469,15 @@ impl ControlMsg {
                 })
             }
             0x0D => {
-                if body.len() < 13 {
-                    return Err(ProtoError::Truncated);
-                }
+                let text_slice = read_prefixed_slice(body, 9)?;
                 let seq = read_u64(&body[1..9])?;
-                let len = read_u32(&body[9..13])? as usize;
-                if body.len() < 13 + len {
-                    return Err(ProtoError::Truncated);
-                }
-                let text = std::str::from_utf8(&body[13..13 + len])
+                let text = std::str::from_utf8(text_slice)
                     .map_err(|_| ProtoError::InvalidUtf8)?
                     .to_owned();
                 Ok(Self::DeviceClipboard { seq, text })
             }
             0x0E => {
-                let len = read_u32(&body[1..5])? as usize;
-                if body.len() < 5 + len {
-                    return Err(ProtoError::Truncated);
-                }
-                let query = std::str::from_utf8(&body[5..5 + len])
+                let query = std::str::from_utf8(read_prefixed_slice(body, 1)?)
                     .map_err(|_| ProtoError::InvalidUtf8)?
                     .to_owned();
                 Ok(Self::FindUiNode { query })
@@ -520,9 +500,7 @@ impl ControlMsg {
                 })
             }
             0x10 => {
-                if body.len() < 10 {
-                    return Err(ProtoError::Truncated);
-                }
+                let data_slice = read_prefixed_slice(body, 6)?;
                 let width = u16::from_be_bytes([body[1], body[2]]);
                 let height = u16::from_be_bytes([body[3], body[4]]);
                 let format = match body[5] {
@@ -531,15 +509,11 @@ impl ControlMsg {
                     2 => FrameFormat::Rgba,
                     other => return Err(ProtoError::UnknownTag(other)),
                 };
-                let len = read_u32(&body[6..10])? as usize;
-                if body.len() < 10 + len {
-                    return Err(ProtoError::Truncated);
-                }
                 Ok(Self::FrameData {
                     width,
                     height,
                     format,
-                    data: body[10..10 + len].to_vec(),
+                    data: data_slice.to_vec(),
                 })
             }
             0x11 => {
@@ -582,33 +556,19 @@ impl ControlMsg {
                 })
             }
             0x13 => {
-                let len = read_u32(&body[1..5])? as usize;
-                if body.len() < 5 + len {
-                    return Err(ProtoError::Truncated);
-                }
-                let cmd = std::str::from_utf8(&body[5..5 + len])
+                let cmd = std::str::from_utf8(read_prefixed_slice(body, 1)?)
                     .map_err(|_| ProtoError::InvalidUtf8)?
                     .to_owned();
                 Ok(Self::ExecShell { cmd })
             }
             0x14 => {
-                let len = read_u32(&body[1..5])? as usize;
-                if body.len() < 5 + len {
-                    return Err(ProtoError::Truncated);
-                }
-                let output = std::str::from_utf8(&body[5..5 + len])
+                let output = std::str::from_utf8(read_prefixed_slice(body, 1)?)
                     .map_err(|_| ProtoError::InvalidUtf8)?
                     .to_owned();
                 Ok(Self::ShellOutput { output })
             }
             0x15 => Ok(Self::GetUiTreeBin),
-            0x16 => {
-                let len = read_u32(&body[1..5])? as usize;
-                if body.len() < 5 + len {
-                    return Err(ProtoError::Truncated);
-                }
-                Ok(Self::UiTreeBin(body[5..5 + len].to_vec()))
-            }
+            0x16 => Ok(Self::UiTreeBin(read_prefixed_slice(body, 1)?.to_vec())),
             0x17 => Ok(Self::GetClipboard),
             0x18 => Ok(Self::GetUiSnapshot {
                 refresh: *body.get(1).ok_or(ProtoError::Truncated)? != 0,
@@ -650,6 +610,17 @@ fn read_u64(slice: &[u8]) -> Result<u64, ProtoError> {
         .try_into()
         .map_err(|_| ProtoError::Truncated)?;
     Ok(u64::from_be_bytes(arr))
+}
+
+fn read_prefixed_slice(body: &[u8], len_offset: usize) -> Result<&[u8], ProtoError> {
+    let len_end = len_offset.checked_add(4).ok_or(ProtoError::Truncated)?;
+    let len_bytes = body.get(len_offset..len_end).ok_or(ProtoError::Truncated)?;
+    let len = read_u32(len_bytes)? as usize;
+    if len > MAX_FRAME_SIZE {
+        return Err(ProtoError::Oversized(len));
+    }
+    let payload_end = len_end.checked_add(len).ok_or(ProtoError::Oversized(len))?;
+    body.get(len_end..payload_end).ok_or(ProtoError::Truncated)
 }
 
 /// Scale static image `(w, h)` so `max(w, h) <= max_size` (`0` = unlimited) and both edges >= 1 px.
@@ -1111,5 +1082,18 @@ mod tests {
         let (lw, lh) = scale_video_for_max_size(2340, 1080, 720).unwrap();
         assert_eq!((lw % 8, lh % 8), (0, 0));
         assert!(lw >= 16 && lh >= 16 && lw <= 720 && lh <= 720);
+    }
+
+    #[test]
+    fn high_fix_rejects_short_body_and_length_overflow_without_panic() {
+        for tag in [0x0Au8, 0x0E, 0x13, 0x14, 0x16] {
+            assert_eq!(
+                ControlMsg::decode_frame(&[b'P', b'5', b'R', b'M', 0, 0, 0, 1, tag]),
+                Err(ProtoError::Truncated)
+            );
+        }
+        // SetClipboard with inner len = 0xFFFF_FFFC (must not overflow on 32-bit or panic)
+        let frame = [b'P', b'5', b'R', b'M', 0, 0, 0, 6, 0x04, 0x00, 0xFF, 0xFF, 0xFF, 0xFC];
+        assert_eq!(ControlMsg::decode_frame(&frame), Err(ProtoError::Oversized(0xFFFF_FFFC)));
     }
 }

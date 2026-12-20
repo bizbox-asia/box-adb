@@ -195,7 +195,7 @@ Việc nạp API quản lý màn hình trên Android 14+ tham chiếu cách tả
 
 ---
 
-## Phase 16 — Hoàn thiện tầng ADB và quản lý thiết bị
+## Phase 16 — Hoàn thiện ADB và phát hành một executable `box-adb`
 
 **Nền hiện có** — `box-adb` đã có devices, shell/exec-out, forward/list/kill, pair/connect Wi-Fi và sync stat/send/list/recv. CLI đã có devices, alias và pair/connect. Pool MCP đã ràng buộc session theo serial trong mã nguồn. Các hạng mục mở rộng bên dưới đang chờ triển khai, chưa có bản deploy hoặc E2E tương ứng.
 
@@ -226,3 +226,24 @@ Việc nạp API quản lý màn hình trên Android 14+ tham chiếu cách tả
 - [x] **I16-07 — Reverse port theo quyền sở hữu** · P2
   - Thêm tạo/liệt kê/xóa reverse theo serial cho nhu cầu kết nối từ app thử nghiệm về dịch vụ trên host. Áp dụng cùng quy tắc nhận diện đích và cleanup của `I16-03`.
   - Chỉ xóa reverse thuộc phiên, kể cả khi có lỗi hoặc khi một trong hai thiết bị mất kết nối. Kiểm thử `T16-14`, `T16-15`.
+
+- [x] **I16-08 — Một executable `box-adb` cho mỗi nền tảng** · P0
+  - Dành lệnh cấp cao nhất cho cú pháp ADB. Tính năng Box chạy qua `device`, `mcp` và `mirror` (macOS). Tên CLI và MCP cũ có đường tương thích. Kiểm thử `T16-16`, `T16-17`.
+- [x] **I16-09 — Adapter tương thích Platform Tools** · P0
+  - Chuyển tiếp nguyên đối số, stream và mã thoát tới ADB chính thức. Phát hiện đường dẫn vòng lặp. Platform Tools tiếp tục quản lý ADB server. Kiểm thử `T16-18`, `T16-19`.
+- [x] **I16-10 — Nhúng cặp Android agent cùng bản build** · P0
+  - Build DEX và ARM64 JNI trước host. CLI, MCP và mirror sử dụng chung payload, định danh phiên bản theo nội dung và tránh chiếm forward của phiên khác. Kiểm thử `T16-20`, `T16-21`.
+  - `box-adb device upgrade-agent <serial_or_alias>` bàn giao UiAutomation trên đúng thiết bị đích. Mirror nhúng chạy trong phiên riêng, dành UiAutomation cho control agent.
+- [x] **I16-11 — Đóng gói release và nghiệm thu trên Pixel 5** · P0
+  - Kiểm thử cài sạch và nâng cấp từ executable trong archive. Xác minh alias còn nguyên, đúng agent mới và hành vi ADB cũ. Pixel 5 đã nghiệm thu theo phạm vi xác nhận. Hai ca Galaxy Z Fold 3 giữ trong danh sách kiểm thử. `T16-22` đến `T16-25`.
+
+### Kết quả release một executable
+
+| Task | Kết quả `0.2.0` |
+| --- | --- |
+| `I16-08` | PASS trên executable macOS Universal. Xác minh `device --version`, MCP initialize, mirror help và đường dẫn tương thích do installer tạo trong HOME thử nghiệm. Linux x86-64 qua smoke test CLI và MCP trong Debian. |
+| `I16-09` | PASS test adapter với stdin, stdout nhị phân, stderr, exit code và chặn vòng lặp. Đối chiếu với Platform Tools qua `version`, `devices -l` và `-s SERIAL shell` trên lần chạy Pixel 5. |
+| `I16-10` | PASS DEX/JNI ARM64 nhúng với ID `0155e77e4addf6737be011f5` trên macOS và Linux. Pixel 5 nhận đúng hai payload, kiểm tra quyền file và checksum. Forward thử được dọn, forward có sẵn giữ nguyên. |
+| `I16-11` | PASS cài sạch và nâng cấp từ archive macOS Universal đã kiểm checksum, trên Pixel 5 Android 14. Cả hai ca xác nhận văn bản UTF-8, snapshot fixture và `fast_socket`. Nâng cấp giữ nguyên ba file legacy trên host thử. Fold 3 hoãn theo phạm vi xác nhận. |
+
+Workspace `cargo test --locked --workspace --no-fail-fast` đạt **62 pass, 0 fail, 14 ignored**. Build release dùng [script đóng gói](scripts/build-box-adb-release.sh). Các mục `I16-01` đến `I16-07` giữ nguyên kết quả lịch sử. macOS ký ad-hoc. Các bản build và kết quả hiện lưu cục bộ.

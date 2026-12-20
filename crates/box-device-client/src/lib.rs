@@ -1,5 +1,7 @@
 //! Host-side client for communicating with `device-server` over forwarded TCP.
 
+pub mod agent;
+
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
@@ -30,6 +32,7 @@ impl From<ProtoError> for RemoteError {
 
 pub struct RemoteClient {
     stream: TcpStream,
+    poisoned: bool,
 }
 
 impl RemoteClient {
@@ -42,41 +45,77 @@ impl RemoteClient {
         let _ = stream.set_nodelay(true);
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-        Ok(Self { stream })
+        Ok(Self {
+            stream,
+            poisoned: false,
+        })
+    }
+
+    fn ensure_alive(&self) -> Result<(), RemoteError> {
+        if self.poisoned {
+            return Err(RemoteError::Io(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "control connection poisoned after I/O or protocol error",
+            )));
+        }
+        Ok(())
     }
 
     pub fn send(&mut self, msg: &ControlMsg) -> Result<ControlMsg, RemoteError> {
+        self.ensure_alive()?;
         let frame = msg.encode_frame()?;
-        self.stream.write_all(&frame)?;
-        self.stream.flush()?;
+        if let Err(e) = self.stream.write_all(&frame).and_then(|()| self.stream.flush()) {
+            self.poisoned = true;
+            return Err(e.into());
+        }
 
         let mut hdr = [0u8; 8];
-        self.stream.read_exact(&mut hdr)?;
+        if let Err(e) = self.stream.read_exact(&mut hdr) {
+            self.poisoned = true;
+            return Err(e.into());
+        }
         if hdr[0..4] != box_device_proto::MAGIC {
+            self.poisoned = true;
             return Err(RemoteError::Proto(ProtoError::InvalidMagic));
         }
         let body_len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
         if body_len == 0 {
+            self.poisoned = true;
             return Err(RemoteError::Proto(ProtoError::Truncated));
         }
         if body_len > MAX_FRAME_SIZE {
+            self.poisoned = true;
             return Err(RemoteError::Proto(ProtoError::Oversized(body_len)));
         }
         let mut full = Vec::with_capacity(8 + body_len);
         full.extend_from_slice(&hdr);
         let mut body = vec![0u8; body_len];
-        self.stream.read_exact(&mut body)?;
+        if let Err(e) = self.stream.read_exact(&mut body) {
+            self.poisoned = true;
+            return Err(e.into());
+        }
         full.extend_from_slice(&body);
-        match ControlMsg::decode_frame(&full)? {
-            ControlMsg::OperationError(error) => Err(RemoteError::Operation(error)),
-            reply => Ok(reply),
+        match ControlMsg::decode_frame(&full) {
+            Ok(ControlMsg::OperationError(error)) => Err(RemoteError::Operation(error)),
+            Ok(reply) => Ok(reply),
+            Err(e) => {
+                self.poisoned = true;
+                Err(e.into())
+            }
         }
     }
 
     pub fn ping(&mut self, seq: u64) -> Result<u64, RemoteError> {
         match self.send(&ControlMsg::Ping(seq))? {
-            ControlMsg::Pong(n) => Ok(n),
-            _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
+            ControlMsg::Pong(n) if n == seq => Ok(n),
+            ControlMsg::Pong(_) => {
+                self.poisoned = true;
+                Err(RemoteError::Operation("mismatched Pong sequence number".into()))
+            }
+            _ => {
+                self.poisoned = true;
+                Err(RemoteError::Proto(ProtoError::UnknownTag(0)))
+            }
         }
     }
 
@@ -100,12 +139,20 @@ impl RemoteClient {
             x,
             y,
         })?;
-        self.send(&ControlMsg::InjectTouch {
+        if let Err(err) = self.send(&ControlMsg::InjectTouch {
             action: TouchAction::Up,
             pointer_id: 1,
             x,
             y,
-        })?;
+        }) {
+            let _ = self.send_pipelined(&ControlMsg::InjectTouchFast {
+                action: TouchAction::Up,
+                pointer_id: 1,
+                x,
+                y,
+            });
+            return Err(err);
+        }
         Ok(())
     }
 
@@ -116,13 +163,33 @@ impl RemoteClient {
 
     /// Fire-and-forget pipelined write (no Pong wait); pair with `ping()` as a sync barrier.
     pub fn send_pipelined(&mut self, msg: &ControlMsg) -> Result<(), RemoteError> {
+        self.ensure_alive()?;
+        if !matches!(
+            msg,
+            ControlMsg::InjectTouchFast { .. }
+                | ControlMsg::InjectKeyFast { .. }
+                | ControlMsg::InjectScroll { .. }
+                | ControlMsg::InjectKeyMeta { .. }
+                | ControlMsg::InjectMouse { .. }
+        ) {
+            return Err(RemoteError::Operation(
+                "send_pipelined only supports fire-and-forget input messages".into(),
+            ));
+        }
         let frame = msg.encode_frame()?;
-        self.stream.write_all(&frame)?;
+        if let Err(e) = self.stream.write_all(&frame) {
+            self.poisoned = true;
+            return Err(e.into());
+        }
         Ok(())
     }
 
     pub fn flush(&mut self) -> Result<(), RemoteError> {
-        self.stream.flush()?;
+        self.ensure_alive()?;
+        if let Err(e) = self.stream.flush() {
+            self.poisoned = true;
+            return Err(e.into());
+        }
         Ok(())
     }
 
@@ -237,24 +304,48 @@ impl RemoteClient {
             x: from.0,
             y: from.1,
         })?;
-        for step in 1..=steps {
-            std::thread::sleep((duration * step / steps).saturating_sub(started.elapsed()));
-            let interpolate = |start: i32, end: i32| {
-                let delta = i64::from(end) - i64::from(start);
-                (i64::from(start) + delta * i64::from(step) / i64::from(steps)) as i32
-            };
-            if step == steps {
-                self.send(&ControlMsg::InjectTouch {
-                    action: TouchAction::Up, pointer_id: 1, x: to.0, y: to.1,
-                })?;
-            } else {
-                self.send_pipelined(&ControlMsg::InjectTouchFast {
-                    action: TouchAction::Move, pointer_id: 1,
-                    x: interpolate(from.0, to.0), y: interpolate(from.1, to.1),
-                })?;
+        let mut last_pos = from;
+        let result: Result<(), RemoteError> = (|| {
+            for step in 1..=steps {
+                let target_nanos = (duration.as_nanos() * u128::from(step)) / u128::from(steps);
+                let target = Duration::from_nanos(u64::try_from(target_nanos).unwrap_or(u64::MAX));
+                std::thread::sleep(target.saturating_sub(started.elapsed()));
+                let interpolate = |start: i32, end: i32| {
+                    let delta = i64::from(end) - i64::from(start);
+                    (i64::from(start) + delta * i64::from(step) / i64::from(steps)) as i32
+                };
+                if step == steps {
+                    self.send(&ControlMsg::InjectTouch {
+                        action: TouchAction::Up,
+                        pointer_id: 1,
+                        x: to.0,
+                        y: to.1,
+                    })?;
+                } else {
+                    let nx = interpolate(from.0, to.0);
+                    let ny = interpolate(from.1, to.1);
+                    last_pos = (nx, ny);
+                    self.send_pipelined(&ControlMsg::InjectTouchFast {
+                        action: TouchAction::Move,
+                        pointer_id: 1,
+                        x: nx,
+                        y: ny,
+                    })?;
+                    self.flush()?;
+                }
             }
+            Ok(())
+        })();
+        if result.is_err() && !self.poisoned {
+            let _ = self.send_pipelined(&ControlMsg::InjectTouchFast {
+                action: TouchAction::Up,
+                pointer_id: 1,
+                x: last_pos.0,
+                y: last_pos.1,
+            });
+            let _ = self.flush();
         }
-        Ok(())
+        result
     }
 
     pub fn exec_shell(&mut self, cmd: &str) -> Result<String, RemoteError> {

@@ -1,4 +1,4 @@
-package com.pixel5remote;
+package com.bizbox.boxagent;
 
 import android.app.UiAutomation;
 import android.content.ClipData;
@@ -108,8 +108,25 @@ public final class Server {
         String audSocket = args.length > 3 ? args[3] : "";
         final int maxSize = args.length > 4 ? Integer.parseInt(args[4]) : 1280;
 
+        // Android releases this lock when the owning process exits.
+        if (ctrlSocket.matches("box_adb_[0-9a-f]{24}_ctrl")) {
+            try (java.io.RandomAccessFile lockFile = new java.io.RandomAccessFile(
+                    "/data/local/tmp/" + ctrlSocket + ".lock", "rw");
+                 java.nio.channels.FileLock lock = lockFile.getChannel().tryLock()) {
+                if (lock != null) {
+                    run(libPath, ctrlSocket, vidSocket, audSocket, maxSize);
+                }
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Cannot lock agent " + ctrlSocket, e);
+            }
+            return;
+        }
+        run(libPath, ctrlSocket, vidSocket, audSocket, maxSize);
+    }
+
+    private static void run(String libPath, String ctrlSocket, String vidSocket, String audSocket, int maxSize) {
         prepareLooper();
-        initCaches();
+        initCaches(!ctrlSocket.startsWith("box_adb_m_"));
         System.load(libPath);
 
         if (!vidSocket.isEmpty()) {
@@ -150,7 +167,7 @@ public final class Server {
         }
     }
 
-    private static void initCaches() {
+    private static void initCaches(boolean useUiAutomation) {
         try {
             Class<?> sp = Class.forName("android.os.SystemProperties");
             sSysPropGet = sp.getMethod("get", String.class);
@@ -191,41 +208,50 @@ public final class Server {
             }
         } catch (Throwable ignored) {}
 
-        try {
-            HandlerThread ht = new HandlerThread("box-uiautomation");
-            ht.start();
-            Class<?> connCls = Class.forName("android.app.UiAutomationConnection");
-            Object conn = connCls.getDeclaredConstructor().newInstance();
-            Class<?> iface = Class.forName("android.app.IUiAutomationConnection");
-            Constructor<UiAutomation> ctor = UiAutomation.class.getDeclaredConstructor(Looper.class, iface);
-            ctor.setAccessible(true);
-            UiAutomation uia = ctor.newInstance(ht.getLooper(), conn);
-            Method connect = UiAutomation.class.getDeclaredMethod("connect");
-            connect.setAccessible(true);
-            connect.invoke(uia);
+        if (useUiAutomation) {
             try {
-                android.accessibilityservice.AccessibilityServiceInfo serviceInfo = uia.getServiceInfo();
-                if (serviceInfo != null) {
-                    serviceInfo.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
-                    uia.setServiceInfo(serviceInfo);
+                HandlerThread ht = new HandlerThread("box-uiautomation");
+                ht.start();
+                Class<?> connCls = Class.forName("android.app.UiAutomationConnection");
+                Object conn = connCls.getDeclaredConstructor().newInstance();
+                Class<?> iface = Class.forName("android.app.IUiAutomationConnection");
+                Constructor<UiAutomation> ctor = UiAutomation.class.getDeclaredConstructor(Looper.class, iface);
+                ctor.setAccessible(true);
+                UiAutomation uia = ctor.newInstance(ht.getLooper(), conn);
+                try {
+                    Method connectFlags = UiAutomation.class.getDeclaredMethod("connect", int.class);
+                    connectFlags.setAccessible(true);
+                    connectFlags.invoke(uia, 1); // FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+                } catch (NoSuchMethodException missing) {
+                    Method connect = UiAutomation.class.getDeclaredMethod("connect");
+                    connect.setAccessible(true);
+                    connect.invoke(uia);
                 }
-            } catch (Throwable ignored) {}
-            uia.setOnAccessibilityEventListener(new UiAutomation.OnAccessibilityEventListener() {
-                @Override
-                public void onAccessibilityEvent(AccessibilityEvent event) {
-                    int t = event.getEventType();
-                    if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                            || t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-                            || t == AccessibilityEvent.TYPE_VIEW_SCROLLED
-                            || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-                            || t == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-                        sUiDirty = true;
-                        sUiBinDirty = true;
+                try {
+                    android.accessibilityservice.AccessibilityServiceInfo serviceInfo = uia.getServiceInfo();
+                    if (serviceInfo != null) {
+                        serviceInfo.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                                | android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+                        uia.setServiceInfo(serviceInfo);
                     }
-                }
-            });
-            sUiAutomation = uia;
-        } catch (Throwable ignored) {}
+                } catch (Throwable ignored) {}
+                uia.setOnAccessibilityEventListener(new UiAutomation.OnAccessibilityEventListener() {
+                    @Override
+                    public void onAccessibilityEvent(AccessibilityEvent event) {
+                        int t = event.getEventType();
+                        if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                                || t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                                || t == AccessibilityEvent.TYPE_VIEW_SCROLLED
+                                || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                                || t == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+                            sUiDirty = true;
+                            sUiBinDirty = true;
+                        }
+                    }
+                });
+                sUiAutomation = uia;
+            } catch (Throwable ignored) {}
+        }
 
         // #1: Persistent /system/bin/sh worker
         try {
@@ -257,19 +283,37 @@ public final class Server {
         }
     }
 
+    private static int sFramePhysW = 0;
+    private static int sFramePhysH = 0;
+
     private static void ensureWarmFrameReader() {
         synchronized (sFrameLock) {
-            if (sFrameReader != null) return;
+            int[] phys = queryLogicalSize();
+            if (sFrameReader != null && phys[0] == sFramePhysW && phys[1] == sFramePhysH) {
+                return;
+            }
+            if (sFrameDisplay != null) {
+                try {
+                    Class<?> sc = Class.forName("android.view.SurfaceControl");
+                    sc.getMethod("destroyDisplay", IBinder.class).invoke(null, sFrameDisplay);
+                } catch (Throwable ignored) {}
+                sFrameDisplay = null;
+            }
+            if (sFrameReader != null) {
+                try { sFrameReader.close(); } catch (Throwable ignored) {}
+                sFrameReader = null;
+            }
+            HandlerThread ht = null;
+            ImageReader reader = null;
             try {
-                int[] phys = queryLogicalSize();
                 int[] scaled = scaleImageToMax(phys[0], phys[1], 720);
                 if (scaled == null) return;
                 final int fw = scaled[0];
                 final int fh = scaled[1];
-                HandlerThread ht = new HandlerThread("box-frame-reader");
+                ht = new HandlerThread("box-frame-reader");
                 ht.start();
                 Handler handler = new Handler(ht.getLooper());
-                ImageReader reader = ImageReader.newInstance(fw, fh, PixelFormat.RGBA_8888, 2);
+                reader = ImageReader.newInstance(fw, fh, PixelFormat.RGBA_8888, 2);
                 reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                     @Override
                     public void onImageAvailable(ImageReader r) {
@@ -301,25 +345,34 @@ public final class Server {
                         }
                     }
                 }, handler);
+                IBinder display = createVirtualDisplaySurface("box-fast-frame", phys[0], phys[1], fw, fh, reader.getSurface());
+                sFrameDisplay = display;
                 sFrameReader = reader;
-                sFrameDisplay = createVirtualDisplaySurface("box-fast-frame", phys[0], phys[1], fw, fh, reader.getSurface());
-            } catch (Throwable ignored) {}
+                sFramePhysW = phys[0];
+                sFramePhysH = phys[1];
+            } catch (Throwable ignored) {
+                if (reader != null) {
+                    try { reader.close(); } catch (Throwable ignored2) {}
+                }
+                if (ht != null) {
+                    try { ht.quitSafely(); } catch (Throwable ignored2) {}
+                }
+            }
         }
     }
 
-    /** #1: Fast shell execution (in-RAM getprop + echo fast-path + persistent sh pipe). */
+    /** #1: Fast shell execution (in-RAM simple getprop + persistent sh pipe). */
     public static String execShell(String cmd) {
         if (cmd == null) return "";
         String trimmed = cmd.trim();
         if (trimmed.startsWith("getprop ") && sSysPropGet != null) {
             String key = trimmed.substring(8).trim();
-            try {
-                Object val = sSysPropGet.invoke(null, key);
-                return (val != null ? val.toString() : "") + "\n";
-            } catch (Throwable ignored) {}
-        }
-        if (trimmed.startsWith("echo ")) {
-            return trimmed.substring(5) + "\n";
+            if (key.matches("[A-Za-z0-9_.-]+")) {
+                try {
+                    Object val = sSysPropGet.invoke(null, key);
+                    return (val != null ? val.toString() : "") + "\n";
+                } catch (Throwable ignored) {}
+            }
         }
         synchronized (sShellLock) {
             if (sShellIn == null || sShellOut == null) return "";
@@ -517,12 +570,13 @@ public final class Server {
                 byte[] buf = new byte[2048];
                 while (true) {
                     int n = rec.read(buf, 0, buf.length);
-                    if (n > 0) {
-                        byte[] slice = new byte[n];
-                        System.arraycopy(buf, 0, slice, 0, n);
-                        if (nativeSendAudioFrame(rate, 2, SystemClock.elapsedRealtimeNanos() / 1000L, slice) != 0) {
-                            break;
-                        }
+                    if (n <= 0) {
+                        break;
+                    }
+                    byte[] slice = new byte[n];
+                    System.arraycopy(buf, 0, slice, 0, n);
+                    if (nativeSendAudioFrame(rate, 2, SystemClock.elapsedRealtimeNanos() / 1000L, slice) != 0) {
+                        break;
                     }
                 }
             } catch (Throwable ignored) {
@@ -568,21 +622,15 @@ public final class Server {
             }
             long[] ids = (long[]) sGetPhysicalDisplayIds.invoke(null);
             if (ids == null || ids.length == 0) return false;
-            long id = ids[0];
-            if (ids.length > 1) {
-                Class<?> dmg = Class.forName("android.hardware.display.DisplayManagerGlobal");
-                Object instance = dmg.getMethod("getInstance").invoke(null);
-                Object info = dmg.getMethod("getDisplayInfo", int.class).invoke(instance, 0);
-                String uniqueId = (String) info.getClass().getField("uniqueId").get(info);
-                if (uniqueId == null || !uniqueId.startsWith("local:")) {
-                    throw new IllegalStateException("default display has no local physical ID");
+            boolean anyOk = false;
+            for (long id : ids) {
+                IBinder token = (IBinder) sGetPhysicalDisplayToken.invoke(null, id);
+                if (token != null) {
+                    sSetDisplayPowerMethod.invoke(null, token, mode);
+                    anyOk = true;
                 }
-                id = Long.parseUnsignedLong(uniqueId.substring("local:".length()));
             }
-            IBinder token = (IBinder) sGetPhysicalDisplayToken.invoke(null, id);
-            if (token == null) return false;
-            sSetDisplayPowerMethod.invoke(null, token, mode);
-            return true;
+            return anyOk;
         } catch (Throwable t) {
             System.err.println("box-device-agent: display power failed: " + t);
             if (t.getCause() != null) {
@@ -1015,6 +1063,9 @@ public final class Server {
     private static void writeStrBe(ByteArrayOutputStream baos, String s) {
         byte[] b = s.getBytes(StandardCharsets.UTF_8);
         int len = Math.min(b.length, 65535);
+        while (len > 0 && len < b.length && (b[len] & 0xC0) == 0x80) {
+            len--;
+        }
         baos.write((len >> 8) & 0xFF);
         baos.write(len & 0xFF);
         baos.write(b, 0, len);

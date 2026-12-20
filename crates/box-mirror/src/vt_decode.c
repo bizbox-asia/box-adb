@@ -35,29 +35,37 @@ static void vt_output_callback(
     }
 
     VtDecoder *dec = (VtDecoder *)decompressionOutputRefCon;
-    CVPixelBufferLockBaseAddress(imageBuffer, kCVPixelBufferLock_ReadOnly);
-
-    int w = (int)CVPixelBufferGetWidth(imageBuffer);
-    int h = (int)CVPixelBufferGetHeight(imageBuffer);
-    size_t bpr = CVPixelBufferGetBytesPerRow(imageBuffer);
-    const uint8_t *base = (const uint8_t *)CVPixelBufferGetBaseAddress(imageBuffer);
-
-    size_t needed = (size_t)w * (size_t)h;
-    if (needed > dec->out_cap) {
-        uint32_t *nb = (uint32_t *)realloc(dec->out_buf, needed * sizeof(uint32_t));
-        if (nb != NULL) {
-            dec->out_buf = nb;
-            dec->out_cap = needed;
-        }
+    if (CVPixelBufferLockBaseAddress(imageBuffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+        return;
     }
 
-    if (dec->out_buf != NULL && dec->out_cap >= needed) {
-        for (int y = 0; y < h; y++) {
-            memcpy(dec->out_buf + (size_t)y * (size_t)w, base + (size_t)y * bpr, (size_t)w * 4);
+    if (!CVPixelBufferIsPlanar(imageBuffer)) {
+        size_t w_sz = CVPixelBufferGetWidth(imageBuffer);
+        size_t h_sz = CVPixelBufferGetHeight(imageBuffer);
+        size_t bpr = CVPixelBufferGetBytesPerRow(imageBuffer);
+        const uint8_t *base = (const uint8_t *)CVPixelBufferGetBaseAddress(imageBuffer);
+
+        if (base != NULL && w_sz > 0 && h_sz > 0 && w_sz <= 16384 && h_sz <= 16384 && bpr >= w_sz * 4) {
+            size_t needed = w_sz * h_sz;
+            if (needed <= SIZE_MAX / sizeof(uint32_t) && needed > dec->out_cap) {
+                uint32_t *nb = (uint32_t *)realloc(dec->out_buf, needed * sizeof(uint32_t));
+                if (nb != NULL) {
+                    dec->out_buf = nb;
+                    dec->out_cap = needed;
+                }
+            }
+
+            if (dec->out_buf != NULL && dec->out_cap >= needed) {
+                int w = (int)w_sz;
+                int h = (int)h_sz;
+                for (int y = 0; y < h; y++) {
+                    memcpy(dec->out_buf + (size_t)y * w_sz, base + (size_t)y * bpr, w_sz * 4);
+                }
+                dec->width = w;
+                dec->height = h;
+                dec->has_frame = 1;
+            }
         }
-        dec->width = w;
-        dec->height = h;
-        dec->has_frame = 1;
     }
 
     CVPixelBufferUnlockBaseAddress(imageBuffer, kCVPixelBufferLock_ReadOnly);

@@ -8,10 +8,52 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_ADB_ADDR: &str = "127.0.0.1:5037";
 pub const SYNC_MAX_CHUNK: usize = 64 * 1024;
+
+fn validate_android_package(package: &str) -> Result<(), AdbError> {
+    let valid = !package.is_empty()
+        && package.len() <= 255
+        && package.contains('.')
+        && !package.starts_with('.')
+        && !package.ends_with('.')
+        && !package.contains("..")
+        && package
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_');
+    if !valid {
+        return Err(AdbError::BadStatus(format!(
+            "invalid Android package name: {package}"
+        )));
+    }
+    Ok(())
+}
+
+fn sanitize_logcat_filter(filter: &str) -> Result<String, AdbError> {
+    let trimmed = filter.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+    for tok in &tokens {
+        if tok.starts_with('-') {
+            return Err(AdbError::BadStatus(format!(
+                "logcat flags are not allowed in filter: {tok}"
+            )));
+        }
+        let valid = tok.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'*' | b'/')
+        });
+        if !valid {
+            return Err(AdbError::BadStatus(format!(
+                "unsafe characters in logcat filter: {tok}"
+            )));
+        }
+    }
+    Ok(tokens.join(" "))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForwardEntry {
@@ -116,7 +158,9 @@ impl fmt::Display for TargetError {
 impl std::error::Error for TargetError {}
 
 pub fn default_alias_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+    let home = std::env::var_os("HOME")
+        .or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None })
+        .unwrap_or_else(|| ".".into());
     PathBuf::from(home).join(".config/box-remote/devices.conf")
 }
 
@@ -261,11 +305,19 @@ impl LogcatStream {
     }
 
     pub fn recv_timeout(&self, timeout: Duration) -> Option<String> {
+        let deadline = Instant::now() + timeout;
         let (lock, cv) = &*self.queue;
         let mut q = lock.lock().ok()?;
-        if q.is_empty() && !self.stopped.load(Ordering::Acquire) {
-            let (guard, _) = cv.wait_timeout(q, timeout).ok()?;
+        while q.is_empty() && !self.stopped.load(Ordering::Acquire) {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let (guard, wait_res) = cv.wait_timeout(q, remaining).ok()?;
             q = guard;
+            if wait_res.timed_out() {
+                break;
+            }
         }
         q.pop_front()
     }
@@ -451,8 +503,8 @@ impl AdbClient {
     /// Run a command via `exec:` without a read timeout (for long-lived daemon processes).
     pub fn shell_long_lived(&self, serial: &str, cmd: &str) -> Result<Vec<u8>, AdbError> {
         let mut stream = self.open_transport(serial)?;
-        stream.set_read_timeout(None)?;
         Self::send_cmd(&mut stream, &format!("exec:{cmd}"))?;
+        stream.set_read_timeout(None)?;
         let mut buf = Vec::new();
         stream.read_to_end(&mut buf)?;
         Ok(buf)
@@ -550,6 +602,9 @@ impl AdbClient {
                     }
                     let id = hdr[0];
                     let len = u32::from_le_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+                    if len > 16 * 1024 * 1024 {
+                        return Err(AdbError::PayloadTooLarge(len));
+                    }
                     let mut payload = vec![0u8; len];
                     if len > 0 {
                         stream.read_exact(&mut payload)?;
@@ -623,8 +678,44 @@ impl AdbClient {
         })
     }
 
+    /// Allocate a fresh TCP port on the ADB server. Each caller owns its mapping.
+    pub fn acquire_fresh_forward(
+        &self,
+        serial: &str,
+        remote: &str,
+    ) -> Result<ForwardLease, AdbError> {
+        let mut stream = self.open_stream()?;
+        Self::send_cmd(
+            &mut stream,
+            &format!("host-serial:{serial}:forward:norebind:tcp:0;{remote}"),
+        )?;
+        read_status(&mut stream)?;
+        let assigned = read_len_string(&mut stream)?;
+        let port = assigned
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or_else(|| AdbError::BadStatus(format!("invalid forwarded port: {assigned}")))?;
+        Ok(ForwardLease {
+            adb: self.clone(),
+            serial: serial.to_owned(),
+            local: format!("tcp:{port}"),
+            port,
+            owned: true,
+        })
+    }
+
     /// Create a reverse port mapping (`reverse:forward:<remote>;<local>`).
     pub fn reverse(&self, serial: &str, remote: &str, local: &str) -> Result<(), AdbError> {
+        if [remote, local].iter().any(|s| {
+            s.is_empty()
+                || s.bytes()
+                    .any(|b| b == b';' || b == 0 || b.is_ascii_whitespace() || b.is_ascii_control())
+        }) {
+            return Err(AdbError::BadStatus(
+                "invalid reverse endpoint specification".to_owned(),
+            ));
+        }
         let mut stream = self.open_transport(serial)?;
         Self::send_cmd(&mut stream, &format!("reverse:forward:{remote};{local}"))?;
         let mut extra = [0u8; 4];
@@ -685,18 +776,30 @@ impl AdbClient {
         })
     }
 
-    /// Push and install/update an APK (`pm install -r [-d]`), cleaning up the temporary APK.
+    /// Push and install/update an APK (`pm install -r`), cleaning up the temporary APK.
     pub fn install_apk(
         &self,
         serial: &str,
         local_apk: &Path,
         keep_data: bool,
     ) -> Result<ShellResult, AdbError> {
+        static INSTALL_SEQ: AtomicUsize = AtomicUsize::new(0);
+        if !local_apk.is_file() {
+            return Err(AdbError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("not a regular file: {}", local_apk.display()),
+            )));
+        }
         let data = std::fs::read(local_apk)?;
-        let remote_apk = format!("/data/local/tmp/_box_install_{}.apk", std::process::id());
+        let seq = INSTALL_SEQ.fetch_add(1, Ordering::Relaxed);
+        let remote_apk = format!("/data/local/tmp/_box_install_{}_{seq}.apk", std::process::id());
         self.sync_send(serial, &remote_apk, 0o644, 1_700_000_000, &data)?;
-        let flags = if keep_data { "-r -d" } else { "-r" };
-        let res = self.shell_v2(serial, &format!("pm install {flags} '{remote_apk}'"));
+        let _ = keep_data;
+        let install_client = Self {
+            addr: self.addr,
+            timeout: self.timeout.max(Duration::from_secs(120)),
+        };
+        let res = install_client.shell_v2(serial, &format!("pm install -r '{remote_apk}'"));
         let _ = self.shell_v2(serial, &format!("rm -f '{remote_apk}'"));
         let out = res?;
         if out.exit_code.is_some_and(|c| c != 0)
@@ -724,6 +827,7 @@ impl AdbClient {
                 "uninstall of '{package}' on {serial} requires explicit confirmation"
             )));
         }
+        validate_android_package(package)?;
         let flag = if keep_data { "-k " } else { "" };
         let out = self.shell_v2(serial, &format!("pm uninstall {flag}{package}"))?;
         if out.exit_code.is_some_and(|c| c != 0)
@@ -741,19 +845,24 @@ impl AdbClient {
     /// Watch device list changes (`host:track-devices-l`) with a cancellable subscription handle.
     pub fn watch_devices(&self) -> Result<(mpsc::Receiver<Vec<DeviceInfo>>, DeviceWatcherHandle), AdbError> {
         let mut stream = self.open_stream()?;
-        stream.set_read_timeout(None)?;
         Self::send_cmd(&mut stream, "host:track-devices-l")?;
+        stream.set_read_timeout(Some(Duration::from_millis(250)))?;
         let stopper = stream.try_clone()?;
         let stopped = Arc::new(AtomicBool::new(false));
         let stopped_bg = Arc::clone(&stopped);
         let (tx, rx) = mpsc::channel();
         let join = thread::spawn(move || {
-            while !stopped_bg.load(Ordering::Relaxed) {
+            while !stopped_bg.load(Ordering::Acquire) {
                 match read_len_string(&mut stream) {
                     Ok(raw) => {
                         if tx.send(parse_devices_l(&raw)).is_err() {
                             break;
                         }
+                    }
+                    Err(AdbError::Io(ref e))
+                        if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) =>
+                    {
+                        continue;
                     }
                     Err(_) => break,
                 }
@@ -777,12 +886,15 @@ impl AdbClient {
         max_queue: usize,
     ) -> Result<LogcatStream, AdbError> {
         let mut stream = self.open_transport(serial)?;
-        stream.set_read_timeout(None)?;
         let cmd = match filter_spec {
-            Some(f) if !f.trim().is_empty() => format!("exec:logcat -v time {f}"),
+            Some(f) if !f.trim().is_empty() => {
+                let sanitized = sanitize_logcat_filter(f)?;
+                format!("exec:logcat -v time {sanitized}")
+            }
             _ => "exec:logcat -v time".to_owned(),
         };
         Self::send_cmd(&mut stream, &cmd)?;
+        stream.set_read_timeout(Some(Duration::from_millis(250)))?;
         let stopper = stream.try_clone()?;
         let stopped = Arc::new(AtomicBool::new(false));
         let stopped_bg = Arc::clone(&stopped);
@@ -794,19 +906,29 @@ impl AdbClient {
 
         let join = thread::spawn(move || {
             let mut reader = BufReader::new(stream);
-            let mut line = String::new();
-            while !stopped_bg.load(Ordering::Relaxed) {
-                line.clear();
-                match reader.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
+            let mut raw = Vec::with_capacity(512);
+            while !stopped_bg.load(Ordering::Acquire) {
+                raw.clear();
+                match reader.read_until(b'\n', &mut raw) {
+                    Ok(0) => break,
+                    Err(ref e)
+                        if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) =>
+                    {
+                        continue;
+                    }
+                    Err(_) => break,
                     Ok(_) => {
+                        if raw.len() > 64 * 1024 {
+                            raw.truncate(64 * 1024);
+                        }
+                        let text = String::from_utf8_lossy(&raw);
                         let (lock, cv) = &*queue_bg;
                         if let Ok(mut q) = lock.lock() {
                             if q.len() >= cap {
                                 q.pop_front();
                                 dropped_bg.fetch_add(1, Ordering::Relaxed);
                             }
-                            q.push_back(line.trim_end_matches(['\r', '\n']).to_owned());
+                            q.push_back(text.trim_end_matches(['\r', '\n']).to_owned());
                             cv.notify_one();
                         }
                     }
@@ -825,6 +947,26 @@ impl AdbClient {
         })
     }
 
+    /// Fetch the most recent `max_lines` from `logcat` (`logcat -v time -t <max_lines>`).
+    pub fn recent_logcat(
+        &self,
+        serial: &str,
+        filter_spec: Option<&str>,
+        max_lines: usize,
+    ) -> Result<Vec<String>, AdbError> {
+        let count = max_lines.clamp(1, 5000);
+        let cmd = match filter_spec {
+            Some(f) if !f.trim().is_empty() => {
+                let sanitized = sanitize_logcat_filter(f)?;
+                format!("logcat -v time -t {count} {sanitized}")
+            }
+            _ => format!("logcat -v time -t {count}"),
+        };
+        let bytes = self.exec_out(serial, &cmd)?;
+        let text = String::from_utf8_lossy(&bytes);
+        Ok(text.lines().map(str::to_owned).collect())
+    }
+
     /// List third-party installed packages on the device, sorted alphabetically.
     pub fn list_apps(&self, serial: &str) -> Result<Vec<String>, AdbError> {
         let out = self.shell(serial, "pm list packages -3")?;
@@ -838,6 +980,7 @@ impl AdbClient {
 
     /// Launch an app by package name via its LAUNCHER intent.
     pub fn launch_app(&self, serial: &str, package: &str) -> Result<String, AdbError> {
+        validate_android_package(package)?;
         self.shell(
             serial,
             &format!("monkey -p {package} -c android.intent.category.LAUNCHER 1"),
@@ -888,10 +1031,17 @@ impl AdbClient {
         mtime: u32,
         data: &[u8],
     ) -> Result<(), AdbError> {
+        if remote_path.is_empty() || remote_path.contains(['\0', ',']) {
+            return Err(AdbError::BadStatus(
+                "invalid remote path for sync_send".to_owned(),
+            ));
+        }
         let mut stream = self.open_transport(serial)?;
         Self::send_cmd(&mut stream, "sync:")?;
 
-        let spec = format!("{remote_path},{mode}");
+        // Ensure regular file bits (never S_IFLNK) while keeping caller permissions.
+        let safe_mode = mode & 0o777;
+        let spec = format!("{remote_path},{safe_mode}");
         let spec_bytes = spec.as_bytes();
         let mut hdr = Vec::with_capacity(8 + spec_bytes.len());
         hdr.extend_from_slice(b"SEND");
@@ -914,18 +1064,20 @@ impl AdbClient {
 
         let mut resp = [0u8; 8];
         stream.read_exact(&mut resp)?;
-        let msg_len = u32::from_le_bytes([resp[4], resp[5], resp[6], resp[7]]) as usize;
-        let mut msg_buf = vec![0u8; msg_len];
-        if msg_len > 0 {
-            stream.read_exact(&mut msg_buf)?;
-        }
         let _ = stream.write_all(b"QUIT\0\0\0\0");
 
         match &resp[0..4] {
             b"OKAY" => Ok(()),
-            b"FAIL" => Err(AdbError::DeviceFail(
-                String::from_utf8_lossy(&msg_buf).into_owned(),
-            )),
+            b"FAIL" => {
+                let msg_len = (u32::from_le_bytes([resp[4], resp[5], resp[6], resp[7]]) as usize).min(64 * 1024);
+                let mut msg_buf = vec![0u8; msg_len];
+                if msg_len > 0 {
+                    stream.read_exact(&mut msg_buf)?;
+                }
+                Err(AdbError::DeviceFail(
+                    String::from_utf8_lossy(&msg_buf).into_owned(),
+                ))
+            }
             other => Err(AdbError::BadStatus(
                 String::from_utf8_lossy(other).into_owned(),
             )),
@@ -956,9 +1108,12 @@ impl AdbClient {
                     let size = u32::from_le_bytes([meta[4], meta[5], meta[6], meta[7]]);
                     let mtime = u32::from_le_bytes([meta[8], meta[9], meta[10], meta[11]]);
                     let name_len = u32::from_le_bytes([meta[12], meta[13], meta[14], meta[15]]) as usize;
+                    if name_len > 4096 {
+                        return Err(AdbError::PayloadTooLarge(name_len));
+                    }
                     let mut name_buf = vec![0u8; name_len];
                     stream.read_exact(&mut name_buf)?;
-                    let name = String::from_utf8(name_buf).map_err(|_| AdbError::InvalidUtf8)?;
+                    let name = String::from_utf8_lossy(&name_buf).into_owned();
                     entries.push(DirEntry {
                         mode,
                         size,
@@ -975,6 +1130,9 @@ impl AdbClient {
                     let mut len_b = [0u8; 4];
                     stream.read_exact(&mut len_b)?;
                     let len = u32::from_le_bytes(len_b) as usize;
+                    if len > 64 * 1024 {
+                        return Err(AdbError::PayloadTooLarge(len));
+                    }
                     let mut msg = vec![0u8; len];
                     stream.read_exact(&mut msg)?;
                     return Err(AdbError::DeviceFail(
@@ -1011,12 +1169,18 @@ impl AdbClient {
             let len = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
             match &hdr[0..4] {
                 b"DATA" => {
+                    if len > SYNC_MAX_CHUNK {
+                        return Err(AdbError::PayloadTooLarge(len));
+                    }
                     let mut chunk = vec![0u8; len];
                     stream.read_exact(&mut chunk)?;
                     out.extend_from_slice(&chunk);
                 }
                 b"DONE" => break,
                 b"FAIL" => {
+                    if len > 64 * 1024 {
+                        return Err(AdbError::PayloadTooLarge(len));
+                    }
                     let mut msg = vec![0u8; len];
                     if len > 0 {
                         stream.read_exact(&mut msg)?;
@@ -1050,6 +1214,28 @@ mod tests {
         let mut buf = vec![0u8; len];
         stream.read_exact(&mut buf).unwrap();
         String::from_utf8(buf).unwrap()
+    }
+
+    #[test]
+    fn t16_21_fresh_forward_owns_only_the_adb_allocated_port() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut create, _) = listener.accept().unwrap();
+            assert_eq!(
+                read_adb_req(&mut create),
+                "host-serial:TEST:forward:norebind:tcp:0;localabstract:box_adb_test"
+            );
+            create.write_all(b"OKAYOKAY000549203").unwrap();
+            let (mut remove, _) = listener.accept().unwrap();
+            assert_eq!(read_adb_req(&mut remove), "host-serial:TEST:killforward:tcp:49203");
+            remove.write_all(b"OKAY").unwrap();
+        });
+        let adb = AdbClient::new(address).unwrap();
+        let lease = adb.acquire_fresh_forward("TEST", "localabstract:box_adb_test").unwrap();
+        assert_eq!(lease.port, 49203);
+        drop(lease);
+        server.join().unwrap();
     }
 
     #[test]
@@ -1437,6 +1623,17 @@ ABC123                 unauthorized
         let r2 = client.shell_v2("SER", "legacy").unwrap();
         assert_eq!((r2.stdout_lossy().as_str(), r2.exit_code), ("legacy_out", None));
         srv.join().unwrap();
+    }
+
+    #[test]
+    fn high_fix_validates_package_logcat_filter_and_reverse() {
+        let client = AdbClient::new("127.0.0.1:1").unwrap();
+        assert!(client.launch_app("SER", "com.foo;id").is_err());
+        assert!(client.uninstall_app("SER", "com.foo;id", false, true).is_err());
+        assert!(client.reverse("SER", "tcp:8080;evil", "tcp:8080").is_err());
+        assert!(sanitize_logcat_filter("*:E;rm -rf /").is_err());
+        assert!(sanitize_logcat_filter("-c").is_err());
+        assert_eq!(sanitize_logcat_filter("ActivityManager:I *:S").unwrap(), "ActivityManager:I *:S");
     }
 
     #[test]

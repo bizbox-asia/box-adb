@@ -1,5 +1,6 @@
 # Build & toolchains
 target/
+dist/
 .tools/
 **/*.rs.bk
 

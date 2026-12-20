@@ -11,8 +11,6 @@ import subprocess
 import tempfile
 import time
 
-from PIL import Image
-
 PACKAGE = "com.pixel5remote.phase15fixture"
 COMPONENT = PACKAGE + "/.FixtureActivity"
 TITLE = "BOX REMOTE FIXTURE ACTIVE"
@@ -24,10 +22,10 @@ class ToolError(RuntimeError):
 
 
 class Mcp:
-    def __init__(self, binary, **mode):
+    def __init__(self, binary, *, args=(), cwd=None, **mode):
         self.process = subprocess.Popen(
-            [str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            text=True, bufsize=1, env={**os.environ, **mode},
+            [str(binary), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            text=True, bufsize=1, env={**os.environ, **mode}, cwd=cwd,
         )
         self.id = 0
 
@@ -160,6 +158,8 @@ def run(adr, binary, apk, only):
             width, height = (int(n) for n in re.findall(r"(\d+)x(\d+)", viewport)[-1])
 
             def screenshot(use, expected):
+                from PIL import Image
+
                 observed = []
                 with tempfile.TemporaryDirectory() as tmp:
                     for limit in (0, 720):

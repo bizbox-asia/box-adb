@@ -4,4 +4,5 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+box-adb = { path = "../box-adb" }
 box-device-proto = { path = "../box-device-proto" }

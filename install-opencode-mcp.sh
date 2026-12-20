@@ -9,18 +9,32 @@ MCP_BIN="${BIN_DIR}/box-device-mcp"
 
 mkdir -p "${BIN_DIR}" "${BOX_CFG_DIR}"
 
-# 1. Install release binaries & Android agent artifacts if built in workspace
-for bin in box-device-cli box-device-mcp box-mirror; do
-  if [[ -x "${SCRIPT_DIR}/target/release/${bin}" ]]; then
-    cp "${SCRIPT_DIR}/target/release/${bin}" "${BIN_DIR}/${bin}"
-  fi
-done
+# Existing OpenCode configurations can keep the old MCP executable name.
+unified="${BOX_ADB_INSTALL_BINARY:-${SCRIPT_DIR}/target/release/box-adb}"
+if [[ -x "${unified}" ]] && "${unified}" agent-info >/dev/null 2>&1; then
+  staged="$(mktemp "${BIN_DIR}/.box-adb.XXXXXXXX")"
+  trap 'rm -f "${staged}"' EXIT
+  cp -p "${unified}" "${staged}"
+  mv -f "${staged}" "${BIN_DIR}/box-adb"
+  for bin in box-device-cli box-device-mcp box-mirror; do
+    ln -sfn box-adb "${BIN_DIR}/${bin}"
+  done
+elif [[ -n "${BOX_ADB_INSTALL_BINARY:-}" ]]; then
+  echo "Error: BOX_ADB_INSTALL_BINARY must point to a release box-adb with an embedded agent." >&2
+  exit 1
+else
+  for bin in box-device-cli box-device-mcp box-mirror; do
+    if [[ -x "${SCRIPT_DIR}/target/release/${bin}" && ! -L "${BIN_DIR}/${bin}" ]]; then
+      cp "${SCRIPT_DIR}/target/release/${bin}" "${BIN_DIR}/${bin}"
+    fi
+  done
 
-if [[ -f "${SCRIPT_DIR}/target/android-shim/classes.dex" ]]; then
-  cp "${SCRIPT_DIR}/target/android-shim/classes.dex" "${BOX_CFG_DIR}/classes.dex"
-fi
-if [[ -f "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_device_agent.so" ]]; then
-  cp "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_device_agent.so" "${BOX_CFG_DIR}/libbox_device_agent.so"
+  if [[ -f "${SCRIPT_DIR}/target/android-shim/classes.dex" ]]; then
+    cp "${SCRIPT_DIR}/target/android-shim/classes.dex" "${BOX_CFG_DIR}/classes.dex"
+  fi
+  if [[ -f "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_device_agent.so" ]]; then
+    cp "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_device_agent.so" "${BOX_CFG_DIR}/libbox_device_agent.so"
+  fi
 fi
 
 if [[ ! -x "${MCP_BIN}" ]]; then

@@ -86,11 +86,11 @@ dependencies = [
 
 [[package]]
 name = "box-adb"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "box-device-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "box-device-proto",
  "jni",
@@ -98,24 +98,27 @@ dependencies = [
 
 [[package]]
 name = "box-device-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "box-adb",
  "box-device-client",
+ "box-device-mcp",
  "box-device-proto",
+ "box-mirror",
  "box-ui-tree",
 ]
 
 [[package]]
 name = "box-device-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "box-adb",
  "box-device-proto",
 ]
 
 [[package]]
 name = "box-device-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "box-adb",
  "box-device-client",
@@ -129,11 +132,11 @@ dependencies = [
 
 [[package]]
 name = "box-device-proto"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "box-mirror"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "box-adb",
  "box-device-client",
@@ -145,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "box-ui-tree"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "box-adb",
 ]

@@ -26,14 +26,20 @@ impl Rect {
     }
 
     pub fn center(self) -> (i32, i32) {
-        ((self.left + self.right) / 2, (self.top + self.bottom) / 2)
+        let cx = (i64::from(self.left) + i64::from(self.right)) / 2;
+        let cy = (i64::from(self.top) + i64::from(self.bottom)) / 2;
+        (cx as i32, cy as i32)
     }
 
-    /// Return a deterministic jittered point within ±15% of center, clamped to `[left..=right, top..=bottom]`.
+    /// Return a deterministic jittered point within ±15% of center, clamped to bounds.
     pub fn jittered_point(self, seed: u64) -> (i32, i32) {
+        let min_x = self.left.min(self.right);
+        let max_x = self.left.max(self.right);
+        let min_y = self.top.min(self.bottom);
+        let max_y = self.top.max(self.bottom);
         let (cx, cy) = self.center();
-        let w = (self.right - self.left).max(0);
-        let h = (self.bottom - self.top).max(0);
+        let w = (i64::from(max_x) - i64::from(min_x)).max(0);
+        let h = (i64::from(max_y) - i64::from(min_y)).max(0);
         let max_dx = (w * 15) / 100;
         let max_dy = (h * 15) / 100;
 
@@ -44,18 +50,18 @@ impl Rect {
         x_rng ^= x_rng << 17;
 
         let dx = if max_dx > 0 {
-            ((x_rng % (2 * max_dx as u64 + 1)) as i32) - max_dx
+            ((x_rng % (2 * max_dx as u64 + 1)) as i64) - max_dx
         } else {
             0
         };
         let dy = if max_dy > 0 {
-            (((x_rng >> 16) % (2 * max_dy as u64 + 1)) as i32) - max_dy
+            (((x_rng >> 16) % (2 * max_dy as u64 + 1)) as i64) - max_dy
         } else {
             0
         };
 
-        let px = (cx + dx).clamp(self.left, self.right);
-        let py = (cy + dy).clamp(self.top, self.bottom);
+        let px = (i64::from(cx) + dx).clamp(i64::from(min_x), i64::from(max_x)) as i32;
+        let py = (i64::from(cy) + dy).clamp(i64::from(min_y), i64::from(max_y)) as i32;
         (px, py)
     }
 }
@@ -205,19 +211,65 @@ fn unescape_xml(s: &str) -> String {
     if !s.contains('&') {
         return s.to_owned();
     }
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        if let Some(semi) = after.find(';') {
+            let entity = &after[..semi];
+            let decoded = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
+                }
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                rest = &after[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Dump and parse the live UI tree from a connected Android device via `adb-proto`.
 pub fn dump_ui_via_adb(client: &AdbClient, serial: &str) -> Result<Vec<UiNode>, AdbError> {
-    let raw = client.shell(
+    static DUMP_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = DUMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let remote = format!("/data/local/tmp/_box_ui_{}_{seq}.xml", std::process::id());
+    let res = client.shell_v2(
         serial,
-        "uiautomator dump /sdcard/ui.xml >/dev/null && cat /sdcard/ui.xml",
-    )?;
+        &format!("uiautomator dump '{remote}' >/dev/null && cat '{remote}'"),
+    );
+    let _ = client.shell_v2(serial, &format!("rm -f '{remote}'"));
+    let out = res?;
+    if out.exit_code.is_some_and(|c| c != 0) {
+        return Err(AdbError::DeviceFail(format!(
+            "uiautomator dump failed: {}{}",
+            out.stdout_lossy().trim(),
+            out.stderr_lossy().trim()
+        )));
+    }
+    let raw = out.stdout_lossy();
+    if !raw.contains("<hierarchy") {
+        return Err(AdbError::DeviceFail(format!(
+            "uiautomator dump returned no hierarchy: {}",
+            raw.trim()
+        )));
+    }
     Ok(parse_ui_nodes(&raw))
 }
 
@@ -276,6 +328,18 @@ mod tests {
         assert_eq!(nodes.len(), 600);
         assert_eq!(nodes[0].text, "item & 0");
         assert_eq!(nodes[0].bounds, None);
+    }
+
+    #[test]
+    fn high_fix_inverted_bounds_and_xml_entities() {
+        let inverted = Rect::parse("[200,400][100,300]").unwrap();
+        let (x, y) = inverted.jittered_point(7);
+        assert!((100..=200).contains(&x) && (300..=400).contains(&y));
+
+        let xml = r#"<hierarchy><node text="Line1&#10;Line2 &amp;lt;tag&amp;gt; &#x1F600;" bounds="[0,0][10,10]" /></hierarchy>"#;
+        let nodes = parse_ui_nodes(xml);
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].text, "Line1\nLine2 &lt;tag&gt; 😀");
     }
 
     #[test]

@@ -273,7 +273,7 @@ Build fixture bằng `tests/phase14-15/build-fixture.sh`. Sau khi deploy agent v
 
 ## Phase 16 — Kiểm thử quản lý thiết bị và ADB
 
-Các ca dưới đây đang ở trạng thái **có spec**. Dùng mock ADB và listener riêng cho test tự động. Ca E2E dùng Pixel 5 và Galaxy Z Fold 3 hoặc thiết bị thử được chỉ định. Đối chiếu kết quả theo serial và giữ log cleanup khi phiên bị ngắt.
+Dùng mock ADB và listener riêng cho test tự động. Ca E2E dùng Pixel 5 và Galaxy Z Fold 3 hoặc thiết bị thử được chỉ định. Đối chiếu kết quả theo serial và giữ log cleanup khi phiên bị ngắt.
 
 | ID | Task | Loại | Thiết lập và thao tác | Kết quả kỳ vọng |
 |---|---|---|---|---|
@@ -292,3 +292,36 @@ Các ca dưới đây đang ở trạng thái **có spec**. Dùng mock ADB và l
 | `T16-13` | `I16-06` | E2E logcat | Ghi tag fixture khác nhau từ hai app thử trên hai máy; mở stream có lọc rồi dừng một phiên. | Mỗi stream chỉ trả log theo serial/bộ lọc. Phiên còn lại tiếp tục; phiên dừng đóng socket. |
 | `T16-14` | `I16-07` | Mock reverse | Mock tạo/list/xóa reverse trên hai serial, gồm một mapping đã tồn tại ngoài phiên. | Mapping thử gắn đúng serial. Cleanup không xóa mapping ngoài phiên và vẫn chạy khi phiên trả lỗi. |
 | `T16-15` | `I16-07` | E2E loopback | Mở dịch vụ thử trên loopback host. Kết nối từ app thử qua reverse theo từng serial, sau đó đóng phiên một máy. | Request nhận đúng dịch vụ. Cleanup chỉ gỡ mapping của máy đã đóng; mapping trên máy còn lại vẫn phục vụ. |
+| `T16-16` | `I16-08` | Smoke executable | Giải nén release, chạy trợ giúp và phiên bản của `device`, MCP initialize và lệnh mirror theo nền tảng. | Một executable khởi động đúng chế độ. MCP chỉ ghi JSON-RPC ra stdout. |
+| `T16-17` | `I16-08` | Tương thích Box | Gọi binary qua tên CLI và MCP cũ. Dùng alias đã lưu và so kết quả với lệnh con mới. | Cú pháp cũ, tên server MCP và file alias tiếp tục hoạt động. |
+| `T16-18` | `I16-09` | Test adapter | Dùng ADB giả để kiểm tra đối số có khoảng trắng, stdin, stdout nhị phân, stderr và mã thoát. Trỏ adapter về chính executable. | Bảo toàn đối số và kết quả. Vòng lặp bị chặn, lệnh được gọi đúng một lần. |
+| `T16-19` | `I16-09` | E2E ADB | So `devices -l`, `version` và `-s SERIAL shell` qua Platform Tools và qua `box-adb`. | Trạng thái, đầu ra và mã thoát khớp theo từng serial. |
+| `T16-20` | `I16-10` | Kiểm tra artifact | Kiểm checksum archive, định danh pair, class Java và symbol JNI. Chạy ngoài repo với HOME thử nghiệm. | Chỉ có một executable sản phẩm. DEX và JNI nhúng cùng build, không cần chép agent trên host. |
+| `T16-21` | `I16-10` | Phiên bản và ownership | Tạo phiên mới khi forward hoặc daemon bản cũ đang tồn tại. Đóng MCP và kiểm cổng thử, chạy lại ngoài CWD build. | Agent mới dùng endpoint riêng. Forward cũ còn nguyên. Forward mới dọn khi phiên kết thúc. |
+| `T16-22` | `I16-11` | Pixel 5 cài sạch | Dùng archive giải nén, HOME rỗng và endpoint agent mới. Nhập văn bản UTF-8 vào fixture rồi kiểm MCP fast socket. | Văn bản chính xác, đúng serial và payload mới. |
+| `T16-23` | `I16-11` | Pixel 5 nâng cấp | Làm ấm bản legacy, giữ file alias và agent host cũ. Chạy `device upgrade-agent` theo alias, nhập qua launcher cũ và đọc snapshot fixture bằng MCP mới. | Alias, file legacy và forward ngoài phiên còn nguyên. Agent nhúng giữ phiên UiAutomation và trả đúng cây UI của fixture. |
+| `T16-24` | `I16-11` | Fold 3 cài sạch | Lặp `T16-22` với serial Fold 3. | Kết quả và fast socket thuộc Fold 3. |
+| `T16-25` | `I16-11` | Fold 3 nâng cấp | Lặp `T16-23` với serial Fold 3. | Alias, file cũ và transport Fold 3 được xác minh. |
+
+### Kết quả bản `0.2.0`
+
+| Test | Kết quả |
+| --- | --- |
+| `T16-16` | PASS trên archive macOS Universal. Version `0.2.0`, MCP initialize trả JSON-RPC với tên server tương thích, mirror in đúng trợ giúp. Linux x86-64 chạy CLI và MCP thành công trong Debian. |
+| `T16-17` | PASS test launcher cũ. Installer trong HOME tạm tạo đúng link. E2E nâng cấp gọi qua `box-device-cli` và alias cũ. |
+| `T16-18` | PASS test với ADB giả. Bảo toàn đối số có khoảng trắng, stdin, stdout nhị phân, stderr và exit code 73. Phát hiện alias trỏ vòng lại executable. |
+| `T16-19` | PASS đối chiếu stdout, stderr và exit code với Platform Tools trên Pixel 5. Shell thử trả mã 7 được giữ nguyên. |
+| `T16-20` | PASS checksum archive macOS Universal, Linux x86-64 và từng file trong gói. Agent ID `0155e77e4addf6737be011f5` khớp ở cả hai nền tảng. macOS chạy ngoài repo với HOME trống. |
+| `T16-21` | PASS mock forward `tcp:0` và test nhận diện daemon. Pixel 5 giữ forward đã có, dùng endpoint nhúng riêng và dọn forward thử khi MCP kết thúc. |
+| `T16-22` | PASS Pixel 5 Android 14. Cài sạch từ archive cuối, nhập UTF-8 và đọc snapshot đúng fixture qua `fast_socket`. |
+| `T16-23` | PASS Pixel 5 Android 14. Bàn giao UiAutomation theo alias, launcher CLI cũ nhập đúng UTF-8 và MCP mới đọc đúng snapshot. Ba file legacy host giữ nguyên từng byte. |
+| `T16-24` | Hoãn theo phạm vi nghiệm thu Pixel 5. |
+| `T16-25` | Hoãn theo phạm vi nghiệm thu Pixel 5. |
+
+Lệnh tái chạy nhận binary giải nén, serial thực và APK fixture. Dùng `--case upgrade` để đối chiếu với bản legacy.
+
+```sh
+bash tests/phase14-15/build-fixture.sh
+python3 tests/phase16/run-release.py --binary /path/to/box-adb \
+  --serial SERIAL --apk target/phase14-15/fixture/fixture.apk --case clean
+```

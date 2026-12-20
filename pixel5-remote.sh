@@ -43,9 +43,14 @@ get_wifi_ip() {
 }
 
 require_cmd adb
-BOX_MIRROR="$SCRIPT_DIR/target/release/box-mirror"
-if [[ ! -x "$BOX_MIRROR" ]]; then
-  echo "Error: box-mirror not found at $BOX_MIRROR (build: cargo build --release -p box-mirror)." >&2
+if [[ -x "$SCRIPT_DIR/target/release/box-adb" ]]; then
+  BOX_MIRROR=("$SCRIPT_DIR/target/release/box-adb" mirror)
+elif command -v box-adb >/dev/null 2>&1; then
+  BOX_MIRROR=("$(command -v box-adb)" mirror)
+elif [[ -x "$SCRIPT_DIR/target/release/box-mirror" ]]; then
+  BOX_MIRROR=("$SCRIPT_DIR/target/release/box-mirror")
+else
+  echo "Error: install box-adb or run scripts/build-box-adb-release.sh." >&2
   exit 1
 fi
 
@@ -58,12 +63,12 @@ case "$mode" in
   usb)
     serial=$(find_usb_serial)
     echo "Connecting to Pixel 5 ($serial) over USB..."
-    exec "$BOX_MIRROR" --stay-awake --serial "$serial" "$@"
+    exec "${BOX_MIRROR[@]}" --stay-awake --serial "$serial" "$@"
     ;;
   screen-off|off)
     serial=$(find_usb_serial)
     echo "Connecting to Pixel 5 ($serial) over USB with physical screen OFF..."
-    exec "$BOX_MIRROR" --screen-off --stay-awake --serial "$serial" "$@"
+    exec "${BOX_MIRROR[@]}" --screen-off --stay-awake --serial "$serial" "$@"
     ;;
   wifi)
     serial=$(find_usb_serial)
@@ -77,7 +82,7 @@ case "$mode" in
     sleep 1
     echo "Connecting to $ip:$TCP_PORT..."
     adb connect "$ip:$TCP_PORT"
-    exec "$BOX_MIRROR" --stay-awake --screen-off --serial "$ip:$TCP_PORT" "$@"
+    exec "${BOX_MIRROR[@]}" --stay-awake --screen-off --serial "$ip:$TCP_PORT" "$@"
     ;;
   status)
     adb devices -l
@@ -107,6 +112,6 @@ EOF
     # Allow passing box-mirror flags directly without specifying a mode
     serial=$(find_usb_serial)
     echo "Connecting to Pixel 5 ($serial) over USB..."
-    exec "$BOX_MIRROR" --stay-awake --serial "$serial" "$mode" "$@"
+    exec "${BOX_MIRROR[@]}" --stay-awake --serial "$serial" "$mode" "$@"
     ;;
 esac

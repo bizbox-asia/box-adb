@@ -231,41 +231,61 @@ where
     S: Read + Write + Send + 'static,
     I: Iterator<Item = io::Result<S>> + Send + 'static,
 {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     type Req = (ControlMsg, Option<mpsc::SyncSender<Result<ControlMsg, String>>>);
-    let (tx, rx) = mpsc::channel::<Req>();
+    let (tx, rx) = mpsc::sync_channel::<Req>(256);
+    let active_clients = std::sync::Arc::new(AtomicUsize::new(0));
 
-    thread::spawn(move || {
+    let _ = thread::Builder::new().name("box-accept".into()).spawn(move || {
         for item in incoming {
             let Ok(mut sock) = item else {
                 continue;
             };
+            if active_clients.load(Ordering::Acquire) >= 32 {
+                continue;
+            }
+            active_clients.fetch_add(1, Ordering::AcqRel);
+            let active_bg = std::sync::Arc::clone(&active_clients);
             let tx_client = tx.clone();
-            thread::spawn(move || {
-                loop {
-                    let Ok(msg) = read_frame(&mut sock) else {
-                        break;
-                    };
-                    if needs_reply(&msg) {
-                        let (rtx, rrx) = mpsc::sync_channel(1);
-                        if tx_client.send((msg, Some(rtx))).is_err() {
-                            break;
+            if thread::Builder::new()
+                .name("box-client".into())
+                .spawn(move || {
+                    struct ClientGuard(std::sync::Arc<AtomicUsize>);
+                    impl Drop for ClientGuard {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::AcqRel);
                         }
-                        match rrx.recv() {
-                            Ok(Ok(reply)) => {
-                                if write_frame(&mut sock, &reply).is_err() {
-                                    break;
-                                }
-                                if matches!(reply, ControlMsg::Pong(u64::MAX)) {
-                                    break;
-                                }
-                            }
-                            _ => break,
-                        }
-                    } else if tx_client.send((msg, None)).is_err() {
-                        break;
                     }
-                }
-            });
+                    let _guard = ClientGuard(active_bg);
+                    loop {
+                        let Ok(msg) = read_frame(&mut sock) else {
+                            break;
+                        };
+                        if needs_reply(&msg) {
+                            let (rtx, rrx) = mpsc::sync_channel(1);
+                            if tx_client.send((msg, Some(rtx))).is_err() {
+                                break;
+                            }
+                            match rrx.recv() {
+                                Ok(Ok(reply)) => {
+                                    if write_frame(&mut sock, &reply).is_err() {
+                                        break;
+                                    }
+                                    if matches!(reply, ControlMsg::Pong(u64::MAX)) {
+                                        break;
+                                    }
+                                }
+                                _ => break,
+                            }
+                        } else if tx_client.try_send((msg, None)).is_err() {
+                            // Drop fire-and-forget input if handler queue is saturated.
+                        }
+                    }
+                })
+                .is_err()
+            {
+                active_clients.fetch_sub(1, Ordering::AcqRel);
+            }
         }
     });
 
@@ -595,71 +615,121 @@ mod android_bridge {
         UnixListener::bind_addr(&addr)
     }
 
+    fn verify_shell_peer(stream: &UnixStream) -> bool {
+        use std::os::unix::io::AsRawFd;
+        #[repr(C)]
+        struct Ucred {
+            pid: i32,
+            uid: u32,
+            gid: u32,
+        }
+        unsafe extern "C" {
+            fn getsockopt(
+                sockfd: i32,
+                level: i32,
+                optname: i32,
+                optval: *mut core::ffi::c_void,
+                optlen: *mut u32,
+            ) -> i32;
+        }
+        const SOL_SOCKET: i32 = 1;
+        const SO_PEERCRED: i32 = 17;
+        let mut cred = Ucred { pid: 0, uid: u32::MAX, gid: u32::MAX };
+        let mut len = core::mem::size_of::<Ucred>() as u32;
+        let rc = unsafe {
+            getsockopt(
+                stream.as_raw_fd(),
+                SOL_SOCKET,
+                SO_PEERCRED,
+                (&mut cred as *mut Ucred).cast(),
+                &mut len,
+            )
+        };
+        rc == 0 && (cred.uid == 0 || cred.uid == 2000)
+    }
+
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_pixel5remote_Server_nativeStartServer<'local>(
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeStartServer<'local>(
         mut env: JNIEnv<'local>,
         class: JClass<'local>,
         ctrl_socket: JString<'local>,
     ) -> jint {
-        let Ok(name_jstr) = env.get_string(&ctrl_socket) else {
-            return -1;
-        };
-        let name: String = name_jstr.into();
-        let Ok(mut handler) = JniHandler::new(env, class) else {
-            return -4;
-        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(name_jstr) = env.get_string(&ctrl_socket) else {
+                return -1;
+            };
+            let name: String = name_jstr.into();
+            let Ok(mut handler) = JniHandler::new(env, class) else {
+                return -4;
+            };
 
-        if let Some(port_str) = name.strip_prefix("tcp:") {
-            let Ok(listener) = TcpListener::bind(format!("0.0.0.0:{port_str}")) else {
+            if let Some(port_str) = name.strip_prefix("tcp:") {
+                let Ok(listener) = TcpListener::bind(format!("127.0.0.1:{port_str}")) else {
+                    return -2;
+                };
+                serve_incoming_multiplexed(
+                    std::iter::from_fn(move || {
+                        Some(listener.accept().map(|(s, _)| {
+                            let _ = s.set_nodelay(true);
+                            s
+                        }))
+                    }),
+                    &mut handler,
+                );
+                return 0;
+            }
+
+            let Ok(listener) = bind_abstract(&name) else {
                 return -2;
             };
+
             serve_incoming_multiplexed(
-                std::iter::from_fn(move || {
-                    Some(listener.accept().map(|(s, _)| {
-                        let _ = s.set_nodelay(true);
-                        s
-                    }))
+                std::iter::from_fn(move || loop {
+                    match listener.accept() {
+                        Ok((s, _)) if verify_shell_peer(&s) => return Some(Ok(s)),
+                        Ok(_) => continue,
+                        Err(e) => return Some(Err(e)),
+                    }
                 }),
                 &mut handler,
             );
-            return 0;
-        }
-
-        let Ok(listener) = bind_abstract(&name) else {
-            return -2;
-        };
-
-        serve_incoming_multiplexed(
-            std::iter::from_fn(move || Some(listener.accept().map(|(s, _)| s))),
-            &mut handler,
-        );
-        0
+            0
+        }))
+        .unwrap_or(-99)
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_pixel5remote_Server_nativeAcceptVideoClient<'local>(
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeAcceptVideoClient<'local>(
         mut env: JNIEnv<'local>,
         _class: JClass<'local>,
         vid_socket: JString<'local>,
     ) -> jint {
-        let Ok(name_jstr) = env.get_string(&vid_socket) else {
-            return -1;
-        };
-        let name: String = name_jstr.into();
-        let Ok(listener) = bind_abstract(&name) else {
-            return -2;
-        };
-        let Ok((stream, _)) = listener.accept() else {
-            return -3;
-        };
-        if let Ok(mut guard) = VIDEO_STREAM.lock() {
-            *guard = Some(stream);
-        }
-        0
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(name_jstr) = env.get_string(&vid_socket) else {
+                return -1;
+            };
+            let name: String = name_jstr.into();
+            let Ok(listener) = bind_abstract(&name) else {
+                return -2;
+            };
+            let stream = loop {
+                match listener.accept() {
+                    Ok((s, _)) if verify_shell_peer(&s) => break s,
+                    Ok(_) => continue,
+                    Err(_) => return -3,
+                }
+            };
+            let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+            if let Ok(mut guard) = VIDEO_STREAM.lock() {
+                *guard = Some(stream);
+            }
+            0
+        }))
+        .unwrap_or(-99)
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_pixel5remote_Server_nativeSendVideoFrame<'local>(
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeSendVideoFrame<'local>(
         env: JNIEnv<'local>,
         _class: JClass<'local>,
         width: jint,
@@ -669,54 +739,70 @@ mod android_bridge {
         is_keyframe: jboolean,
         data: JByteArray<'local>,
     ) -> jint {
-        let Ok(payload) = env.convert_byte_array(data) else {
-            return -1;
-        };
-        let pkt = VideoPacket {
-            width: width as u16,
-            height: height as u16,
-            pts_us: pts_us as u64,
-            is_config: is_config != 0,
-            is_keyframe: is_keyframe != 0,
-            payload,
-        };
-        let Ok(encoded) = pkt.encode() else {
-            return -2;
-        };
-        if let Ok(mut guard) = VIDEO_STREAM.lock()
-            && let Some(stream) = guard.as_mut()
-            && stream.write_all(&encoded).is_err()
-        {
-            *guard = None;
-            return -3;
-        }
-        0
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(payload) = env.convert_byte_array(data) else {
+                return -1;
+            };
+            let pkt = VideoPacket {
+                width: width as u16,
+                height: height as u16,
+                pts_us: pts_us as u64,
+                is_config: is_config != 0,
+                is_keyframe: is_keyframe != 0,
+                payload,
+            };
+            let Ok(encoded) = pkt.encode() else {
+                return -2;
+            };
+            match VIDEO_STREAM.lock() {
+                Ok(mut guard) => {
+                    if let Some(stream) = guard.as_mut()
+                        && stream.write_all(&encoded).is_ok()
+                    {
+                        0
+                    } else {
+                        *guard = None;
+                        -3
+                    }
+                }
+                Err(_) => -3,
+            }
+        }))
+        .unwrap_or(-99)
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_pixel5remote_Server_nativeAcceptAudioClient<'local>(
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeAcceptAudioClient<'local>(
         mut env: JNIEnv<'local>,
         _class: JClass<'local>,
         aud_socket: JString<'local>,
     ) -> jint {
-        let Ok(name_jstr) = env.get_string(&aud_socket) else {
-            return -1;
-        };
-        let name: String = name_jstr.into();
-        let Ok(listener) = bind_abstract(&name) else {
-            return -2;
-        };
-        let Ok((stream, _)) = listener.accept() else {
-            return -3;
-        };
-        if let Ok(mut guard) = AUDIO_STREAM.lock() {
-            *guard = Some(stream);
-        }
-        0
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(name_jstr) = env.get_string(&aud_socket) else {
+                return -1;
+            };
+            let name: String = name_jstr.into();
+            let Ok(listener) = bind_abstract(&name) else {
+                return -2;
+            };
+            let stream = loop {
+                match listener.accept() {
+                    Ok((s, _)) if verify_shell_peer(&s) => break s,
+                    Ok(_) => continue,
+                    Err(_) => return -3,
+                }
+            };
+            let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+            if let Ok(mut guard) = AUDIO_STREAM.lock() {
+                *guard = Some(stream);
+            }
+            0
+        }))
+        .unwrap_or(-99)
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_pixel5remote_Server_nativeSendAudioFrame<'local>(
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeSendAudioFrame<'local>(
         env: JNIEnv<'local>,
         _class: JClass<'local>,
         sample_rate: jint,
@@ -724,26 +810,34 @@ mod android_bridge {
         pts_us: jlong,
         data: JByteArray<'local>,
     ) -> jint {
-        let Ok(payload) = env.convert_byte_array(data) else {
-            return -1;
-        };
-        let pkt = AudioPacket {
-            sample_rate: sample_rate as u32,
-            channels: channels as u8,
-            pts_us: pts_us as u64,
-            payload,
-        };
-        let Ok(encoded) = pkt.encode() else {
-            return -2;
-        };
-        if let Ok(mut guard) = AUDIO_STREAM.lock()
-            && let Some(stream) = guard.as_mut()
-            && stream.write_all(&encoded).is_err()
-        {
-            *guard = None;
-            return -3;
-        }
-        0
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(payload) = env.convert_byte_array(data) else {
+                return -1;
+            };
+            let pkt = AudioPacket {
+                sample_rate: sample_rate as u32,
+                channels: channels as u8,
+                pts_us: pts_us as u64,
+                payload,
+            };
+            let Ok(encoded) = pkt.encode() else {
+                return -2;
+            };
+            match AUDIO_STREAM.lock() {
+                Ok(mut guard) => {
+                    if let Some(stream) = guard.as_mut()
+                        && stream.write_all(&encoded).is_ok()
+                    {
+                        0
+                    } else {
+                        *guard = None;
+                        -3
+                    }
+                }
+                Err(_) => -3,
+            }
+        }))
+        .unwrap_or(-99)
     }
 }
 
