@@ -220,6 +220,10 @@ fn box_help() {
            box-adb device <cmd> -h  Show per-subcommand usage\n  \
            box-adb daemon [start|stop|status]\n  \
                                     Run/manage resident zero-fork host daemon (RAM device cache + warm agent sockets)\n  \
+           box-adb record [start|stop|status|show|clear]\n  \
+                                    Record device action steps to JSONL for later replay\n  \
+           box-adb replay [file] [--exact|--semantic] [--dry-run]\n  \
+                                    Replay recorded steps, re-resolving tap targets by UI identity\n  \
            box-adb init <zsh|bash|powershell>\n  \
                                     Print zero-fork shell integration hook (eval \"$(box-adb init zsh)\")\n  \
            box-adb mcp              Run MCP stdio server (30 AI agent tools)\n  \
@@ -236,6 +240,134 @@ fn box_help() {
          All other commands pass through directly to Platform Tools adb.\n",
         env!("CARGO_PKG_VERSION")
     );
+}
+
+const RECORD_HELP: &str = "Usage: box-adb record <start [file|--file PATH]|stop|status|show [file] [--last N] [--raw]|clear [file]>\n\
+Record device action steps to JSONL so a workflow can be replayed or optimized later.\n\
+  start   Begin recording (default: ~/.config/box-remote/actions.jsonl)\n\
+  stop    Stop recording (the JSONL file is kept)\n\
+  status  Show whether recording is on, the file, step count and size\n\
+  show    Print recorded steps (or the raw JSONL with --raw)\n\
+  clear   Delete the recording file\n\
+Env: BOX_ADB_RECORD=1|0|<path> overrides the saved state for one command.";
+
+const REPLAY_HELP: &str = "Usage: box-adb replay [file] [--exact|--semantic] [--dry-run] [--keep-going] [--from N] [--to N] [--delay MS] [--quiet] [--json]\n\
+Re-run recorded device action steps.\n\
+  --semantic     Re-resolve recorded tap/long-press targets by UI identity (default)\n\
+  --exact        Reuse recorded coordinates verbatim\n\
+  --dry-run      Print the steps without touching the device\n\
+  --keep-going   Continue after a failing step\n\
+  --from/--to    Replay a 1-based step range\n\
+  --delay MS     Sleep between steps\n\
+  --json         Print a machine-readable summary";
+
+fn record_command(args: &[String]) -> Result<(), String> {
+    use box_device_cli::record;
+    let sub = args.first().map(String::as_str).unwrap_or("status");
+    match sub {
+        "start" => {
+            let mut file: Option<PathBuf> = None;
+            let mut index = 1;
+            while index < args.len() {
+                match args[index].as_str() {
+                    "--file" | "-f" => {
+                        file = Some(PathBuf::from(args.get(index + 1).ok_or("--file needs a path")?));
+                        index += 2;
+                    }
+                    other => {
+                        file = Some(PathBuf::from(other));
+                        index += 1;
+                    }
+                }
+            }
+            println!("{}", record::start(file.as_deref())?);
+        }
+        "stop" => println!("{}", record::stop()?),
+        "status" => println!("{}", record::status()?),
+        "clear" => {
+            let file = args.get(1).map(PathBuf::from);
+            println!("{}", record::clear(file.as_deref())?);
+        }
+        "show" => {
+            let mut file: Option<PathBuf> = None;
+            let mut last: Option<usize> = None;
+            let mut raw = false;
+            let mut index = 1;
+            while index < args.len() {
+                match args[index].as_str() {
+                    "--raw" => {
+                        raw = true;
+                        index += 1;
+                    }
+                    "--last" | "-n" => {
+                        last = Some(
+                            args.get(index + 1)
+                                .ok_or("--last needs a count")?
+                                .parse()
+                                .map_err(|_| "invalid --last count")?,
+                        );
+                        index += 2;
+                    }
+                    other => {
+                        file = Some(PathBuf::from(other));
+                        index += 1;
+                    }
+                }
+            }
+            let path = file
+                .or_else(record::record_path)
+                .ok_or("no recording file: pass a path or run `box-adb record start`")?;
+            if raw {
+                print!("{}", fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?);
+                return Ok(());
+            }
+            let steps = record::load_steps(&path)?;
+            let skip = last.map(|n| steps.len().saturating_sub(n)).unwrap_or(0);
+            for (index, step) in steps.iter().enumerate().skip(skip) {
+                let status = match step.ok {
+                    Some(true) => "ok",
+                    Some(false) => "err",
+                    None => "?",
+                };
+                let target = step
+                    .target
+                    .as_ref()
+                    .map(|target| format!(" target={}", target.label()))
+                    .unwrap_or_default();
+                println!(
+                    "#{}\t{status}\t{:.1} ms\t{}{}",
+                    index + 1,
+                    step.ms,
+                    step.argv.join(" "),
+                    target
+                );
+            }
+        }
+        "--help" | "-h" | "help" => println!("{RECORD_HELP}"),
+        other => return Err(format!("unknown record command {other:?}\n{RECORD_HELP}")),
+    }
+    Ok(())
+}
+
+fn replay_command(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        println!("{REPLAY_HELP}");
+        return Ok(());
+    }
+    let (path, options) = box_device_cli::record::parse_replay_options(args)?;
+    let path = path
+        .or_else(box_device_cli::record::record_path)
+        .ok_or("no recording file: pass a path or run `box-adb record start`")?;
+    let summary = box_device_cli::replay_actions(&path, &options)?;
+    if options.json {
+        println!("{}", summary.to_json());
+    } else if !options.quiet {
+        println!("{}", summary.human());
+    }
+    if summary.failed > 0 {
+        return Err(format!("{} step(s) failed", summary.failed));
+    }
+    Ok(())
 }
 
 fn run() -> Result<(), String> {
@@ -394,6 +526,14 @@ fn run() -> Result<(), String> {
                 }
                 Some(other) => Err(format!("usage: box-adb daemon [start|stop|status] (unknown: {other})")),
             }
+        }
+        Some("record") => {
+            let rest = arguments(args.split_off(1))?;
+            record_command(&rest)
+        }
+        Some("replay") => {
+            let rest = arguments(args.split_off(1))?;
+            replay_command(&rest)
         }
         Some("init") => {
             let shell = args.get(1).and_then(|a| a.to_str());

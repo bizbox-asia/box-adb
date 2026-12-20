@@ -11,3 +11,4 @@ box-device-proto = { path = "../box-device-proto" }
 box-device-mcp = { path = "../box-device-mcp" }
 box-ui-tree = { path = "../box-ui-tree" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+serde_json = "1"

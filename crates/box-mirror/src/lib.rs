@@ -338,7 +338,6 @@ pub fn pinch_points(cx: i32, cy: i32, half_span: i32, phys_w: i32, phys_h: i32) 
     ((p1x, p1y), (p2x, p2y))
 }
 
-#[cfg(target_os = "macos")]
 fn draw_quick_bar(buf: &mut [u32], width: usize, video_h: usize, screen_is_off: bool) {
     if width == 0 {
         return;

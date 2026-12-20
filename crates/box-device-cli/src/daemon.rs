@@ -362,7 +362,10 @@ fn dispatch_daemon_args(state: &DaemonState, cwd: &Path, raw_args: &[String]) ->
     }
     dev_args.extend_from_slice(&raw_args[idx..]);
 
-    match run_device_in_daemon(state, cwd, &dev_args) {
+    let result = crate::record::with_recording(&dev_args, || {
+        run_device_in_daemon(state, cwd, &dev_args)
+    });
+    match result {
         Ok(out) => CmdOutput::ok(out),
         Err(err) => CmdOutput::err(format!("box-adb: {err}\n")),
     }
@@ -375,6 +378,7 @@ fn run_device_in_daemon(
 ) -> Result<String, String> {
     let prog = "box-adb device";
     let mut global_target: Option<String> = None;
+    let mut direct_usb = false;
     let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
     let mut idx = 0usize;
     while idx < args.len() {
@@ -382,6 +386,11 @@ fn run_device_in_daemon(
         let is_pass_subcmd = rest_owned
             .first()
             .is_some_and(|c| matches!(c.as_str(), "shell" | "type"));
+        if !is_pass_subcmd && rest_owned.is_empty() && a == "--direct-usb" {
+            direct_usb = true;
+            idx += 1;
+            continue;
+        }
         if !is_pass_subcmd && (a == "-s" || a == "--serial") {
             let val = args
                 .get(idx + 1)
@@ -429,8 +438,63 @@ fn run_device_in_daemon(
     }
 
     let alias_path = default_alias_path();
-    let aliases = load_aliases_checked(&alias_path).map_err(|e| e.to_string())?;
+    let mut aliases = load_aliases_checked(&alias_path).map_err(|e| e.to_string())?;
     let mut out = String::new();
+
+    if cmd == "alias" {
+        let sub = args.get(1).map(String::as_str).unwrap_or("list");
+        match sub {
+            "set" => {
+                let name = args
+                    .get(2)
+                    .ok_or_else(|| format!("usage: {prog} alias set <name> <serial>"))?;
+                let serial = args
+                    .get(3)
+                    .ok_or_else(|| format!("usage: {prog} alias set <name> <serial>"))?;
+                aliases.insert(name.clone(), serial.clone());
+                crate::save_aliases(&alias_path, &aliases)?;
+                out.push_str(&format!("Saved alias {name} -> {serial}\n"));
+            }
+            "remove" | "rm" => {
+                let name = args
+                    .get(2)
+                    .ok_or_else(|| format!("usage: {prog} alias remove <name>"))?;
+                if aliases.remove(name).is_some() {
+                    crate::save_aliases(&alias_path, &aliases)?;
+                    out.push_str(&format!("Removed alias {name}\n"));
+                } else {
+                    return Err(format!("alias '{name}' not found"));
+                }
+            }
+            "list" => {
+                for (k, v) in &aliases {
+                    out.push_str(&format!("{k}\t{v}\n"));
+                }
+            }
+            _ => return Err(format!("usage: {prog} alias <set|remove|list>")),
+        }
+        return Ok(out);
+    }
+
+    if direct_usb && cmd == "devices" {
+        for d in box_adb::usb::list_usb_adb_devices().map_err(|e| e.to_string())? {
+            let serial = d.serial.as_deref().unwrap_or("-");
+            let alias = aliases
+                .iter()
+                .find(|(_, v)| v.as_str() == serial)
+                .map(|(k, _)| k.as_str())
+                .unwrap_or("-");
+            out.push_str(&format!(
+                "{}\t{}\tDirectUsb\tvid={:04x}\tpid={:04x}\tproduct={}\n",
+                alias,
+                serial,
+                d.vendor_id,
+                d.product_id,
+                d.product.as_deref().unwrap_or("-")
+            ));
+        }
+        return Ok(out);
+    }
 
     match cmd {
         "devices" => {
@@ -461,6 +525,12 @@ fn run_device_in_daemon(
                 .ok_or_else(|| format!("usage: {prog} tap <x> <y> [serial_or_alias]"))?;
             let serial =
                 state.pick_serial(args.get(3).map(String::as_str).or(global_target.as_deref()), &aliases)?;
+            if crate::record::is_active()
+                && let Ok(nodes) = state.fast_ui_nodes(&serial)
+                && let Some(target) = crate::record::target_at(&nodes, x, y)
+            {
+                crate::record::note_target(target);
+            }
             state.with_warm_remote(&serial, |remote| {
                 remote
                     .send_pipelined(&ControlMsg::InjectTouchFast {
@@ -540,6 +610,12 @@ fn run_device_in_daemon(
                 None => (600, args.get(3).map(String::as_str)),
             };
             let serial = state.pick_serial(explicit.or(global_target.as_deref()), &aliases)?;
+            if crate::record::is_active()
+                && let Ok(nodes) = state.fast_ui_nodes(&serial)
+                && let Some(target) = crate::record::target_at(&nodes, x, y)
+            {
+                crate::record::note_target(target);
+            }
             state.with_warm_remote(&serial, |remote| {
                 remote
                     .timed_swipe((x, y), (x, y), Duration::from_millis(dur_ms))
@@ -1070,6 +1146,72 @@ fn run_device_in_daemon(
                 .map_err(|e| e.to_string())?;
             out.push_str(res.stdout_lossy().trim());
             out.push('\n');
+        }
+        "pair" => {
+            let addr = args
+                .get(1)
+                .ok_or_else(|| format!("usage: {prog} pair <ip:port> <code>"))?;
+            let code = args
+                .get(2)
+                .ok_or_else(|| format!("usage: {prog} pair <ip:port> <code>"))?;
+            let resp = state.adb.pair(addr, code).map_err(|e| e.to_string())?;
+            out.push_str(&resp);
+            out.push('\n');
+        }
+        "connect" => {
+            let addr = args
+                .get(1)
+                .ok_or_else(|| format!("usage: {prog} connect <ip:port>"))?;
+            let resp = state.adb.connect_wireless(addr).map_err(|e| e.to_string())?;
+            out.push_str(&resp);
+            out.push('\n');
+        }
+        "disconnect" => {
+            let addr = args.get(1).map(String::as_str).unwrap_or("");
+            let resp = state
+                .adb
+                .disconnect_wireless(addr)
+                .map_err(|e| e.to_string())?;
+            out.push_str(&resp);
+            out.push('\n');
+        }
+        "kill-forward" => {
+            let local = args
+                .get(1)
+                .ok_or_else(|| format!("usage: {prog} kill-forward <local> [serial_or_alias]"))?;
+            let serial =
+                state.pick_serial(args.get(2).map(String::as_str).or(global_target.as_deref()), &aliases)?;
+            state
+                .adb
+                .kill_forward(&serial, local)
+                .map_err(|e| e.to_string())?;
+            out.push_str(&format!("Removed forward {local} on {serial}\n"));
+        }
+        "kill-reverse" => {
+            let remote = args
+                .get(1)
+                .ok_or_else(|| format!("usage: {prog} kill-reverse <remote> [serial_or_alias]"))?;
+            let serial =
+                state.pick_serial(args.get(2).map(String::as_str).or(global_target.as_deref()), &aliases)?;
+            state
+                .adb
+                .kill_reverse(&serial, remote)
+                .map_err(|e| e.to_string())?;
+            out.push_str(&format!("Removed reverse {remote} on {serial}\n"));
+        }
+        "upgrade-agent" => {
+            let target = args
+                .get(1)
+                .map(String::as_str)
+                .or(global_target.as_deref());
+            let serial = state.pick_serial(target, &aliases)?;
+            if let Ok(mut guard) = state.sessions.lock() {
+                guard.remove(&serial);
+            }
+            let agent = box_device_client::agent::embedded()
+                .ok_or("this build has no embedded Android agent")?;
+            agent.upgrade_control(&state.adb, &serial)?;
+            out.push_str(&format!("Agent {} ready on {serial}\n", agent.id));
         }
         _ => {
             return Err(format!(

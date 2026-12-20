@@ -1,6 +1,7 @@
 //! Pure-Rust host CLI (`box-device-cli`) with device aliases, wireless pairing, app launcher, and UI inspection.
 
 pub mod daemon;
+pub mod record;
 pub mod shm;
 
 use std::collections::BTreeMap;
@@ -19,7 +20,7 @@ use box_device_client::RemoteClient;
 use box_device_proto::{ControlMsg, DisplayPowerMode, FrameFormat};
 use box_ui_tree::{By, Rect, UiNode, dump_ui_via_adb, find_all};
 
-fn save_aliases(path: &Path, map: &BTreeMap<String, String>) -> Result<(), String> {
+pub(crate) fn save_aliases(path: &Path, map: &BTreeMap<String, String>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -174,6 +175,26 @@ fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
     Some(msg)
 }
 
+fn to_ui_nodes(nodes: Vec<box_device_proto::UiNodeBin>) -> Vec<UiNode> {
+    nodes
+        .into_iter()
+        .map(|n| UiNode {
+            resource_id: n.id,
+            text: n.text,
+            content_desc: n.desc,
+            class_name: String::new(),
+            clickable: n.clickable,
+            enabled: true,
+            bounds: Some(Rect {
+                left: n.bounds[0],
+                top: n.bounds[1],
+                right: n.bounds[2],
+                bottom: n.bounds[3],
+            }),
+        })
+        .collect()
+}
+
 fn fast_or_adb_ui_nodes(adb: &AdbClient, serial: &str) -> Result<Vec<UiNode>, String> {
     if let Ok((mut remote, _lease)) = connect_remote(adb, serial) {
         let bin_nodes = remote
@@ -181,26 +202,22 @@ fn fast_or_adb_ui_nodes(adb: &AdbClient, serial: &str) -> Result<Vec<UiNode>, St
             .map(|snap| snap.nodes)
             .or_else(|_| remote.get_ui_tree_bin());
         if let Ok(nodes) = bin_nodes {
-            return Ok(nodes
-                .into_iter()
-                .map(|n| UiNode {
-                    resource_id: n.id,
-                    text: n.text,
-                    content_desc: n.desc,
-                    class_name: String::new(),
-                    clickable: n.clickable,
-                    enabled: true,
-                    bounds: Some(Rect {
-                        left: n.bounds[0],
-                        top: n.bounds[1],
-                        right: n.bounds[2],
-                        bottom: n.bounds[3],
-                    }),
-                })
-                .collect());
+            return Ok(to_ui_nodes(nodes));
         }
     }
     dump_ui_via_adb(adb, serial).map_err(|e| e.to_string())
+}
+
+/// Record the UI element under a pointer point for the active action step.
+fn note_pointer_target(adb: &AdbClient, serial: &str, x: i32, y: i32) {
+    if !record::is_active() {
+        return;
+    }
+    if let Ok(nodes) = fast_or_adb_ui_nodes(adb, serial)
+        && let Some(target) = record::target_at(&nodes, x, y)
+    {
+        record::note_target(target);
+    }
 }
 
 #[cfg(test)]
@@ -213,6 +230,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
 }
 
 pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
+    record::with_recording(args, || run_with_prog_inner(prog, args))
+}
+
+fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
     let mut global_target: Option<String> = None;
     let mut direct_usb = false;
     let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
@@ -467,6 +488,7 @@ pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
             let x: i32 = args.get(1).and_then(|s| s.parse().ok()).ok_or_else(|| format!("usage: {prog} tap <x> <y> [serial_or_alias]"))?;
             let y: i32 = args.get(2).and_then(|s| s.parse().ok()).ok_or_else(|| format!("usage: {prog} tap <x> <y> [serial_or_alias]"))?;
             let serial = pick_serial(&client, args.get(3).map(String::as_str).or(global_target.as_deref()), &aliases)?;
+            note_pointer_target(&client, &serial, x, y);
             let (mut remote, _lease) = connect_remote(&client, &serial)?;
             remote.tap_fast(x, y).map_err(|e| format!("{e:?}"))?;
             println!("Tapped ({x}, {y}) on {serial}");
@@ -635,6 +657,7 @@ pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
                 args.get(3).map(String::as_str)
             };
             let serial = pick_serial(&client, serial_arg.or(global_target.as_deref()), &aliases)?;
+            note_pointer_target(&client, &serial, x, y);
             let (mut remote, _lease) = connect_remote(&client, &serial)?;
             remote.timed_swipe((x, y), (x, y), Duration::from_millis(dur_ms)).map_err(|e| format!("{e:?}"))?;
             println!("Long-pressed ({x}, {y}) for {dur_ms} ms on {serial}");
@@ -826,6 +849,75 @@ pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Re-run action steps recorded by [`record`], optionally re-resolving pointer
+/// targets by UI identity instead of raw coordinates.
+pub fn replay_actions(
+    path: &Path,
+    options: &record::ReplayOptions,
+) -> Result<record::ReplaySummary, String> {
+    let steps = record::load_steps(path)?;
+    let mut summary = record::ReplaySummary {
+        total: steps.len(),
+        ..Default::default()
+    };
+    let started = std::time::Instant::now();
+    let client = if options.semantic && !options.dry_run {
+        AdbClient::connect_default().ok()
+    } else {
+        None
+    };
+    let aliases = load_aliases_checked(&default_alias_path()).unwrap_or_default();
+    let last = options.to.unwrap_or(steps.len());
+    for (offset, step) in steps.iter().enumerate() {
+        let number = offset + 1;
+        if number < options.from || number > last {
+            summary.skipped += 1;
+            continue;
+        }
+        let mut argv = step.argv.clone();
+        if options.semantic
+            && !options.dry_run
+            && let Some(target) = &step.target
+        {
+            let resolved = client.as_ref().and_then(|client| {
+                let serial =
+                    pick_serial(client, record::explicit_target(&argv).as_deref(), &aliases).ok()?;
+                let nodes = fast_or_adb_ui_nodes(client, &serial).ok()?;
+                record::find_target(&nodes, target)
+            });
+            match resolved {
+                Some((x, y)) if record::rewrite_pointer(&mut argv, x, y) => {
+                    summary.semantic_hits += 1;
+                }
+                _ => summary.semantic_fallbacks += 1,
+            }
+        }
+        if options.dry_run {
+            println!("[{number}] {}", argv.join(" "));
+            summary.executed += 1;
+            continue;
+        }
+        let result = record::without_recording(|| run_with_prog_inner("box-adb device", &argv));
+        summary.executed += 1;
+        match result {
+            Ok(()) => summary.ok += 1,
+            Err(err) => {
+                summary.failed += 1;
+                eprintln!("[{number}] failed: {err}");
+                if !options.keep_going {
+                    summary.skipped += steps.len() - number;
+                    break;
+                }
+            }
+        }
+        if options.delay_ms > 0 {
+            thread::sleep(Duration::from_millis(options.delay_ms));
+        }
+    }
+    summary.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+    Ok(summary)
 }
 
 pub fn run_legacy() {

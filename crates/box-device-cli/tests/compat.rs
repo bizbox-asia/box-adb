@@ -595,6 +595,25 @@ fn opt_step1_daemon_loop_handles_ping_auth_version_devices_and_stop() {
     assert_eq!(code, 0);
     assert!(devs.contains("MOCKSER99"), "got: {devs:?}");
 
+    // 3b. Daemon handles `device alias list` and `device --direct-usb devices`.
+    let (_, alias_err, alias_code) = box_device_cli::daemon::send_daemon_command(
+        port,
+        &token,
+        ".",
+        &["device", "alias", "list"],
+    )
+    .unwrap();
+    assert_eq!(alias_code, 0, "daemon alias list failed: {alias_err}");
+
+    let (_, usb_err, usb_code) = box_device_cli::daemon::send_daemon_command(
+        port,
+        &token,
+        ".",
+        &["device", "--direct-usb", "devices"],
+    )
+    .unwrap();
+    assert_eq!(usb_code, 0, "daemon --direct-usb devices failed: {usb_err}");
+
     // 4. Clean shutdown via __STOP__.
     let (stopped, _, code) =
         box_device_cli::daemon::send_daemon_command(port, &token, ".", &["__STOP__"]).unwrap();
