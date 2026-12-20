@@ -14,5 +14,7 @@ social-activity-log.md
 screenshot.jpg
 *.jpg
 *.png
+!pr-images/
+!pr-images/*.png
 *.apk
 *.log
