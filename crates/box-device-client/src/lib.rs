@@ -2,6 +2,7 @@
 
 pub mod agent;
 
+use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
@@ -17,6 +18,18 @@ pub enum RemoteError {
     Proto(ProtoError),
     Operation(String),
 }
+
+impl fmt::Display for RemoteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "I/O error: {e}"),
+            Self::Proto(e) => write!(f, "protocol error: {e}"),
+            Self::Operation(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+impl std::error::Error for RemoteError {}
 
 impl From<io::Error> for RemoteError {
     fn from(e: io::Error) -> Self {
@@ -37,14 +50,23 @@ pub struct RemoteClient {
 
 impl RemoteClient {
     pub fn connect(addr: impl ToSocketAddrs) -> Result<Self, RemoteError> {
-        let resolved: SocketAddr = addr
-            .to_socket_addrs()?
+        Self::connect_with_timeout(addr, Duration::from_secs(5))
+    }
+
+    pub fn connect_with_timeout(
+        addr: impl ToSocketAddrs,
+        timeout: Duration,
+    ) -> Result<Self, RemoteError> {
+        let mut addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
+        addrs.sort_by_key(|a| if a.is_ipv4() { 0 } else { 1 });
+        let resolved = addrs
+            .into_iter()
             .next()
             .ok_or_else(|| io::Error::new(io::ErrorKind::AddrNotAvailable, "no address"))?;
-        let stream = TcpStream::connect_timeout(&resolved, Duration::from_secs(5))?;
+        let stream = TcpStream::connect_timeout(&resolved, timeout)?;
         let _ = stream.set_nodelay(true);
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        stream.set_read_timeout(Some(timeout))?;
+        stream.set_write_timeout(Some(timeout))?;
         Ok(Self {
             stream,
             poisoned: false,
@@ -87,14 +109,12 @@ impl RemoteClient {
             self.poisoned = true;
             return Err(RemoteError::Proto(ProtoError::Oversized(body_len)));
         }
-        let mut full = Vec::with_capacity(8 + body_len);
-        full.extend_from_slice(&hdr);
-        let mut body = vec![0u8; body_len];
-        if let Err(e) = self.stream.read_exact(&mut body) {
+        let mut full = vec![0u8; 8 + body_len];
+        full[0..8].copy_from_slice(&hdr);
+        if let Err(e) = self.stream.read_exact(&mut full[8..]) {
             self.poisoned = true;
             return Err(e.into());
         }
-        full.extend_from_slice(&body);
         match ControlMsg::decode_frame(&full) {
             Ok(ControlMsg::OperationError(error)) => Err(RemoteError::Operation(error)),
             Ok(reply) => Ok(reply),
@@ -243,9 +263,8 @@ impl RemoteClient {
             y: y1,
         })?;
         for i in 1..steps {
-            let t = i as f32 / steps as f32;
-            let x = x1 + ((x2 - x1) as f32 * t) as i32;
-            let y = y1 + ((y2 - y1) as f32 * t) as i32;
+            let x = (i64::from(x1) + (i64::from(x2) - i64::from(x1)) * (i as i64) / (steps as i64)) as i32;
+            let y = (i64::from(y1) + (i64::from(y2) - i64::from(y1)) * (i as i64) / (steps as i64)) as i32;
             self.send_pipelined(&ControlMsg::InjectTouchFast {
                 action: TouchAction::Move,
                 pointer_id: 1,
@@ -367,7 +386,7 @@ impl RemoteClient {
     pub fn get_ui_snapshot(&mut self, refresh: bool) -> Result<UiSnapshot, RemoteError> {
         match self.send(&ControlMsg::GetUiSnapshot { refresh })? {
             ControlMsg::UiSnapshot(data) => Ok(decode_ui_snapshot(&data)?),
-            _ => Err(RemoteError::Operation("Android agent does not support snapshots".into())),
+            _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
         }
     }
 

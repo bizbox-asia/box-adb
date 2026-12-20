@@ -452,9 +452,34 @@ fn snapshot_nodes(nodes: Vec<box_device_proto::UiNodeBin>) -> Vec<Value> {
 
 fn validate_no_shell_meta(s: &str, field: &str) -> Result<(), String> {
     if s.chars()
-        .any(|c| matches!(c, ';' | '|' | '&' | '>' | '<' | '$' | '`' | '\n' | '\r'))
+        .any(|c| matches!(c, ';' | '|' | '&' | '>' | '<' | '$' | '`' | '\n' | '\r' | '\0'))
     {
         return Err(format!("unsafe shell characters in '{field}'"));
+    }
+    Ok(())
+}
+
+fn validate_intent_data(s: &str) -> Result<(), String> {
+    if s.chars()
+        .any(|c| matches!(c, ';' | '|' | '>' | '<' | '`' | '\n' | '\r' | '\0'))
+    {
+        return Err("unsafe shell characters in 'data'".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_component_name(comp: &str) -> Result<(), String> {
+    let Some((pkg, cls)) = comp.split_once('/') else {
+        return Err(format!("invalid component '{comp}'; expected <package>/<class>"));
+    };
+    validate_package_name(pkg)?;
+    let valid_cls = !cls.is_empty()
+        && !cls.contains("..")
+        && cls
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'));
+    if !valid_cls {
+        return Err(format!("invalid component class in '{comp}'"));
     }
     Ok(())
 }
@@ -476,11 +501,11 @@ pub fn build_intent_cmd(args: &Value) -> Result<String, String> {
     }
     let mut cmd = format!("am start -W -a {}", sh_quote(action));
     if let Some(data) = args.get("data").and_then(Value::as_str) {
-        validate_no_shell_meta(data, "data")?;
+        validate_intent_data(data)?;
         cmd.push_str(&format!(" -d {}", sh_quote(data)));
     }
     if let Some(comp) = args.get("component").and_then(Value::as_str) {
-        validate_no_shell_meta(comp, "component")?;
+        validate_component_name(comp)?;
         cmd.push_str(&format!(" -n {}", sh_quote(comp)));
     }
     if let Some(extras) = args.get("extras") {
@@ -523,11 +548,21 @@ pub fn validate_readonly_shell(cmd: &str) -> Result<String, String> {
     validate_no_shell_meta(trimmed, "cmd")?;
     let args = shlex::split(trimmed).ok_or("invalid shell arguments")?;
     let tokens: Vec<&str> = args.iter().map(String::as_str).collect();
-    let allowed = matches!(tokens.as_slice(),
-        ["wm", "size" | "density"] | ["getprop"] | ["getprop", _] | ["uname", ..]
-        | ["dumpsys", "account" | "window", ..] | ["pm", "list", "packages", ..]
-        | ["settings", "get", "global" | "secure" | "system", _] | ["content", "query", ..]
-        | ["pidof" | "pgrep", ..]);
+    let allowed = match tokens.as_slice() {
+        ["wm", "size" | "density"]
+        | ["getprop"]
+        | ["getprop", _]
+        | ["uname", ..]
+        | ["dumpsys", "account"]
+        | ["dumpsys", "window"]
+        | ["dumpsys", "window", "displays" | "windows" | "policy" | "tokens" | "animator" | "lastanr"]
+        | ["pm", "list", "packages", ..]
+        | ["settings", "get", "global" | "secure" | "system", _]
+        | ["pidof", _] => true,
+        ["pgrep", arg] => !arg.starts_with('-'),
+        ["content", "query", "--uri", uri] => uri.starts_with("content://"),
+        _ => false,
+    };
     if !allowed || args.iter().any(|token| token.contains('\0')) {
         return Err("command not in read-only whitelist".into());
     }
@@ -1006,7 +1041,11 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             validate_package_name(pkg)?;
             let serial = pick_serial(&client, serial_opt)?;
             let out = client.launch_app(&serial, pkg).map_err(|e| e.to_string())?;
-            Ok(json!({ "launched": pkg, "output": out.trim() }))
+            let trimmed = out.trim();
+            if trimmed.contains("No activities found") || trimmed.contains("monkey aborted") {
+                return Err(format!("failed to launch {pkg}: {trimmed}"));
+            }
+            Ok(json!({ "launched": pkg, "output": trimmed }))
         }
         "box_ui_snapshot" => {
             let refresh = args.get("refresh").and_then(Value::as_bool).unwrap_or(false);
@@ -1052,11 +1091,15 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             Ok(json!({ "matches": out }))
         }
         "box_ui_tap" => {
+            static TAP_SEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let seed = TAP_SEED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let (tx, ty) = if let (Some(x), Some(y)) = (
                 args.get("x").and_then(Value::as_i64),
                 args.get("y").and_then(Value::as_i64),
             ) {
-                (x as i32, y as i32)
+                let x = i32::try_from(x).ok().filter(|&v| v >= 0).ok_or("invalid 'x' coordinate")?;
+                let y = i32::try_from(y).ok().filter(|&v| v >= 0).ok_or("invalid 'y' coordinate")?;
+                (x, y)
             } else {
                 let (pred_query, pred) = if let Some(id) = args.get("id_suffix").and_then(Value::as_str) {
                     (id, By::IdSuffix(id))
@@ -1073,11 +1116,11 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                     if let Some(m) = find_first(&nodes, &pred)
                         && let Some(b) = m.bounds
                     {
-                        return Ok(Some(b.jittered_point(1)));
+                        return Ok(Some(b.jittered_point(seed)));
                     }
                     let all_raw = r.get_ui_tree().map_err(|e| format!("{e:?}"))?;
                     let all_nodes = parse_agent_ui_json(&all_raw)?;
-                    Ok(find_first(&all_nodes, &pred).and_then(|n| n.bounds.map(|b| b.jittered_point(1))))
+                    Ok(find_first(&all_nodes, &pred).and_then(|n| n.bounds.map(|b| b.jittered_point(seed))))
                 });
                 match fast_hit {
                     Ok(Some(pt)) => pt,
@@ -1172,7 +1215,13 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             Ok(json!({ "long_pressed": point, "duration_ms": ms, "transport": transport }))
         }
         "box_screenshot" => {
-            let path = Path::new(args.get("save_path").and_then(Value::as_str).unwrap_or("screenshot.jpg"));
+            let default_path = std::env::temp_dir().join("box-screenshot.jpg");
+            let path_buf = args
+                .get("save_path")
+                .and_then(Value::as_str)
+                .map(std::path::PathBuf::from)
+                .unwrap_or(default_path);
+            let path = path_buf.as_path();
             let max_size = match args.get("max_size") {
                 None => 0,
                 Some(value) => value.as_u64().and_then(|n| u16::try_from(n).ok()).ok_or("invalid max_size")?,
@@ -1279,17 +1328,13 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             }
             let stay_awake = args.get("stay_awake").and_then(Value::as_bool);
             let unlock = args.get("unlock").and_then(Value::as_bool).unwrap_or(false);
-            if unlock && state != Some("wake") {
-                return Err("unlock is only supported with state=wake".into());
-            }
             let adb = AdbClient::connect_default().map_err(|e| e.to_string())?;
             let serial = pick_serial(&adb, serial_opt)?;
             let transport = if let Some(state) = state {
                 if state == "wake" || std::env::var_os("BOX_REMOTE_ADB_ONLY").is_some() {
                     operations::change_screen(&adb, &serial, state)?;
                     "adb"
-                } else {
-                    let display_id = operations::physical_display_id(&adb, &serial)?;
+                } else if let Ok(display_id) = operations::physical_display_id(&adb, &serial) {
                     let enabled = state == "on";
                     let mode = if enabled { box_device_proto::DisplayPowerMode::On } else { box_device_proto::DisplayPowerMode::Off };
                     if with_agent_action(&serial, |remote| remote.set_display_power(mode))?.is_some() {
@@ -1299,6 +1344,9 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                         operations::change_screen(&adb, &serial, state)?;
                         "adb"
                     }
+                } else {
+                    operations::change_screen(&adb, &serial, state)?;
+                    "adb"
                 }
             } else { "adb" };
             if unlock {
@@ -1337,6 +1385,9 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                     return Ok(json!({ "set": txt.chars().count(), "paste": paste, "transport": "fast_socket" }));
                 }
             }
+            if !want_get {
+                return Err("provide 'set' or set 'get: true' to read clipboard".to_owned());
+            }
             let text = with_cached_remote(serial_opt, |r| {
                 r.get_clipboard().map_err(|e| format!("{e:?}"))
             })?;
@@ -1372,13 +1423,21 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let code = args.get("pairing_code").and_then(Value::as_str).ok_or("missing 'pairing_code'")?;
             let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
             let out = client.pair(addr, code).map_err(|e| e.to_string())?;
-            Ok(json!({ "addr": addr, "output": out.trim() }))
+            let trimmed = out.trim();
+            if trimmed.starts_with("Failed") || trimmed.contains("error") {
+                return Err(format!("pairing failed: {trimmed}"));
+            }
+            Ok(json!({ "addr": addr, "output": trimmed }))
         }
         "box_device_connect" => {
             let addr = args.get("addr").and_then(Value::as_str).ok_or("missing 'addr'")?;
             let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
             let out = client.connect_wireless(addr).map_err(|e| e.to_string())?;
-            Ok(json!({ "addr": addr, "output": out.trim() }))
+            let trimmed = out.trim();
+            if trimmed.starts_with("cannot connect") || trimmed.starts_with("failed") {
+                return Err(format!("connect failed: {trimmed}"));
+            }
+            Ok(json!({ "addr": addr, "output": trimmed }))
         }
         "box_device_disconnect" => {
             let addr = args.get("addr").and_then(Value::as_str).ok_or("missing 'addr'")?;
@@ -1482,8 +1541,24 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
 }
 
 pub fn handle_json_rpc(req: &Value) -> Option<Value> {
-    let id = req.get("id").cloned()?;
-    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let Some(obj) = req.as_object() else {
+        return Some(json!({
+            "jsonrpc": "2.0",
+            "id": Value::Null,
+            "error": { "code": -32600, "message": "invalid request" }
+        }));
+    };
+    let id = match obj.get("id") {
+        Some(v) if !v.is_null() => v.clone(),
+        _ => return None,
+    };
+    let Some(method) = obj.get("method").and_then(Value::as_str) else {
+        return Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": -32600, "message": "invalid request: missing string 'method'" }
+        }));
+    };
 
     let result = match method {
         "initialize" => Ok(json!({
@@ -1491,9 +1566,10 @@ pub fn handle_json_rpc(req: &Value) -> Option<Value> {
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "box-device-mcp", "version": env!("CARGO_PKG_VERSION") }
         })),
+        "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_definitions() })),
         "tools/call" => {
-            let params = req.get("params").cloned().unwrap_or(Value::Null);
+            let params = obj.get("params").cloned().unwrap_or(Value::Null);
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             match call_tool(name, &args) {
@@ -1519,6 +1595,21 @@ pub fn handle_json_rpc(req: &Value) -> Option<Value> {
     }
 }
 
+fn dispatch_json_payload(raw: &str) -> Option<Value> {
+    match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Array(items)) => {
+            let responses: Vec<Value> = items.iter().filter_map(handle_json_rpc).collect();
+            (!responses.is_empty()).then_some(Value::Array(responses))
+        }
+        Ok(val) => handle_json_rpc(&val),
+        Err(err) => Some(json!({
+            "jsonrpc": "2.0",
+            "id": Value::Null,
+            "error": { "code": -32700, "message": format!("parse error: {err}") }
+        })),
+    }
+}
+
 pub fn run_stdio() {
     if let Err(error) = ctrlc::set_handler(|| {
         operations::restore_stay_awake();
@@ -1530,15 +1621,49 @@ pub fn run_stdio() {
         eprintln!("could not register MCP shutdown handler: {error}");
     }
     let stdin = io::stdin();
+    let mut reader = io::BufReader::new(stdin.lock());
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines().map_while(Result::ok) {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let Ok(n) = io::BufRead::read_line(&mut reader, &mut line) else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        if let Ok(req) = serde_json::from_str::<Value>(trimmed)
-            && let Some(resp) = handle_json_rpc(&req)
+        let payload = if let Some(len_str) = trimmed
+            .strip_prefix("Content-Length:")
+            .or_else(|| trimmed.strip_prefix("content-length:"))
         {
+            let Ok(content_len) = len_str.trim().parse::<usize>() else {
+                continue;
+            };
+            loop {
+                line.clear();
+                match io::BufRead::read_line(&mut reader, &mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) if line.trim().is_empty() => break,
+                    Ok(_) => {}
+                }
+            }
+            if content_len > 16 * 1024 * 1024 {
+                continue;
+            }
+            let mut buf = vec![0u8; content_len];
+            if io::Read::read_exact(&mut reader, &mut buf).is_err() {
+                break;
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        } else {
+            trimmed.to_owned()
+        };
+
+        if let Some(resp) = dispatch_json_payload(&payload) {
             let _ = writeln!(stdout, "{resp}");
             let _ = stdout.flush();
         }

@@ -60,34 +60,52 @@ EOF
 else
   cp "${OPENCODE_CFG}" "${OPENCODE_CFG}.bak-$(date +%Y%m%d-%H%M%S)"
   python3 - "${OPENCODE_CFG}" "${MCP_BIN}" <<'PY'
-import re, sys
+import json, re, sys
 
 cfg_path, mcp_bin = sys.argv[1], sys.argv[2]
-text = open(cfg_path, "r", encoding="utf-8").read()
+raw = open(cfg_path, "r", encoding="utf-8").read()
 
-entry = (
-    '    "box-device": {\n'
-    '      "type": "local",\n'
-    f'      "command": ["{mcp_bin}"],\n'
-    '      "enabled": true\n'
-    '    }'
-)
+# Strip // line comments and /* */ block comments outside strings, plus trailing commas.
+def strip_jsonc(s: str) -> str:
+    out, i, n, in_str, esc = [], 0, len(s), False, False
+    while i < n:
+        c = s[i]
+        if in_str:
+            out.append(c)
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                in_str = False
+            i += 1
+        elif c == '"':
+            in_str = True
+            out.append(c)
+            i += 1
+        elif s.startswith("//", i):
+            while i < n and s[i] != "\n":
+                i += 1
+        elif s.startswith("/*", i):
+            end = s.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+        else:
+            out.append(c)
+            i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
 
-if re.search(r'"box-device"\s*:', text):
+data = json.loads(strip_jsonc(raw))
+mcp = data.setdefault("mcp", {})
+if "box-device" in mcp:
     print("box-device already configured in", cfg_path)
     sys.exit(0)
 
-m = re.search(r'"mcp"\s*:\s*\{', text)
-if m:
-    pos = m.end()
-    new_text = text[:pos] + "\n" + entry + "," + text[pos:]
-else:
-    idx = text.rfind("}")
-    if idx == -1:
-        raise SystemExit("Invalid opencode.jsonc")
-    new_text = text[:idx].rstrip() + ',\n  "mcp": {\n' + entry + '\n  }\n}\n'
-
-open(cfg_path, "w", encoding="utf-8").write(new_text)
+mcp["box-device"] = {
+    "type": "local",
+    "command": [mcp_bin],
+    "enabled": True,
+}
+open(cfg_path, "w", encoding="utf-8").write(json.dumps(data, indent=2) + "\n")
 print("Added box-device MCP to", cfg_path)
 PY
 fi

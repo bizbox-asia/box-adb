@@ -377,7 +377,7 @@ public final class Server {
         synchronized (sShellLock) {
             if (sShellIn == null || sShellOut == null) return "";
             try {
-                final String sentinel = "__BOX_SH_DONE_9F3A__";
+                final String sentinel = "__BOX_SH_DONE_" + Long.toHexString(System.nanoTime()) + "__";
                 sShellIn.write(trimmed);
                 sShellIn.newLine();
                 sShellIn.write("echo " + sentinel);
@@ -707,7 +707,7 @@ public final class Server {
                         idx = sActivePointers++;
                         sPointerIds[idx] = pointerId;
                     }
-                    sTouchProps[idx].id = (int) pointerId;
+                    sTouchProps[idx].id = (int) (pointerId & 31);
                     sTouchProps[idx].toolType = MotionEvent.TOOL_TYPE_FINGER;
                     sTouchCoords[idx].x = x;
                     sTouchCoords[idx].y = y;
@@ -756,6 +756,8 @@ public final class Server {
                         sTouchProps[i].id = sTouchProps[i + 1].id;
                         sTouchCoords[i].x = sTouchCoords[i + 1].x;
                         sTouchCoords[i].y = sTouchCoords[i + 1].y;
+                        sTouchCoords[i].pressure = sTouchCoords[i + 1].pressure;
+                        sTouchCoords[i].size = sTouchCoords[i + 1].size;
                     }
                     sActivePointers--;
                     return ok;
@@ -897,18 +899,23 @@ public final class Server {
         }
     }
 
+    private static final MotionEvent.PointerProperties[] sScrollProps = { new MotionEvent.PointerProperties() };
+    private static final MotionEvent.PointerCoords[] sScrollCoords = { new MotionEvent.PointerCoords() };
+
     public static boolean injectScroll(int x, int y, int hscroll, int vscroll) {
         try {
             long now = SystemClock.uptimeMillis();
-            synchronized (sTouchProps) {
-                sTouchProps[0].id = 0;
-                sTouchProps[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
-                sTouchCoords[0].x = x;
-                sTouchCoords[0].y = y;
-                sTouchCoords[0].setAxisValue(MotionEvent.AXIS_HSCROLL, hscroll);
-                sTouchCoords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, vscroll);
+            synchronized (sScrollProps) {
+                sScrollProps[0].clear();
+                sScrollProps[0].id = 0;
+                sScrollProps[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
+                sScrollCoords[0].clear();
+                sScrollCoords[0].x = x;
+                sScrollCoords[0].y = y;
+                sScrollCoords[0].setAxisValue(MotionEvent.AXIS_HSCROLL, hscroll);
+                sScrollCoords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, vscroll);
                 MotionEvent event = MotionEvent.obtain(
-                    now, now, MotionEvent.ACTION_SCROLL, 1, sTouchProps, sTouchCoords,
+                    now, now, MotionEvent.ACTION_SCROLL, 1, sScrollProps, sScrollCoords,
                     0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
                 );
                 boolean ok = injectInputEvent(event);

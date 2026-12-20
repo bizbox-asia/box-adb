@@ -360,6 +360,9 @@ pub fn encode_frame(payload: &str) -> Result<Vec<u8>, AdbError> {
 
 /// Decode a 4-byte ASCII hex length header.
 pub fn parse_hex_len(hdr: [u8; 4]) -> Result<usize, AdbError> {
+    if !hdr.iter().all(u8::is_ascii_hexdigit) {
+        return Err(AdbError::InvalidHexLength(hdr));
+    }
     let s = std::str::from_utf8(&hdr).map_err(|_| AdbError::InvalidHexLength(hdr))?;
     usize::from_str_radix(s, 16).map_err(|_| AdbError::InvalidHexLength(hdr))
 }
@@ -419,10 +422,10 @@ pub fn parse_devices_l(output: &str) -> Vec<DeviceInfo> {
                     }
                 }
             }
-            let transport = if serial.contains(':') {
-                "wifi".to_owned()
-            } else if has_usb {
+            let transport = if has_usb {
                 "usb".to_owned()
+            } else if serial.contains(':') || serial.contains("_adb-tls-connect._tcp") {
+                "wifi".to_owned()
             } else {
                 "unknown".to_owned()
             };
@@ -447,12 +450,26 @@ pub struct AdbClient {
 
 impl AdbClient {
     pub fn connect_default() -> Result<Self, AdbError> {
+        if let Ok(sock) = std::env::var("ADB_SERVER_SOCKET")
+            && let Some(addr) = sock.strip_prefix("tcp:")
+            && let Ok(client) = Self::new(addr)
+        {
+            return Ok(client);
+        }
+        if let Ok(port) = std::env::var("ANDROID_ADB_SERVER_PORT")
+            && let Ok(p) = port.trim().parse::<u16>()
+        {
+            return Self::new(("127.0.0.1", p));
+        }
         Self::new(DEFAULT_ADB_ADDR)
     }
 
     pub fn new(addr: impl ToSocketAddrs) -> Result<Self, AdbError> {
-        let resolved = addr
-            .to_socket_addrs()?
+        let mut addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
+        // Prefer IPv4 loopback before IPv6 when resolving e.g. "localhost:5037".
+        addrs.sort_by_key(|a| if a.is_ipv4() { 0 } else { 1 });
+        let resolved = addrs
+            .into_iter()
             .next()
             .ok_or_else(|| io::Error::new(io::ErrorKind::AddrNotAvailable, "no socket addr"))?;
         Ok(Self {
@@ -521,6 +538,13 @@ impl AdbClient {
 
     /// Forward `local` (e.g. `tcp:27183`) to `remote` (e.g. `localabstract:pixel5_remote_test`).
     pub fn forward(&self, serial: &str, local: &str, remote: &str) -> Result<(), AdbError> {
+        if [local, remote].iter().any(|s| {
+            s.is_empty() || s.bytes().any(|b| b == b';' || b == 0 || b.is_ascii_control())
+        }) {
+            return Err(AdbError::BadStatus(
+                "invalid forward endpoint specification".to_owned(),
+            ));
+        }
         let mut stream = self.open_stream()?;
         Self::send_cmd(
             &mut stream,
@@ -528,9 +552,12 @@ impl AdbClient {
         )?;
         // ADB server sends an optional second OKAY/port frame for forward.
         let mut extra = [0u8; 4];
-        if stream.read_exact(&mut extra).is_ok() && &extra == b"FAIL" {
-            let msg = read_len_string(&mut stream)?;
-            return Err(AdbError::DeviceFail(msg));
+        match stream.read_exact(&mut extra) {
+            Ok(()) if &extra == b"FAIL" => {
+                let msg = read_len_string(&mut stream)?;
+                return Err(AdbError::DeviceFail(msg));
+            }
+            Ok(()) | Err(_) => {}
         }
         Ok(())
     }
@@ -565,7 +592,15 @@ impl AdbClient {
 
     /// Pair with an Android 11+ device over Wireless Debugging (`host:pair:<code>:<addr>`).
     pub fn pair(&self, addr: &str, pairing_code: &str) -> Result<String, AdbError> {
+        if pairing_code.is_empty()
+            || pairing_code.contains([':', '\0'])
+            || pairing_code.chars().any(char::is_whitespace)
+        {
+            return Err(AdbError::BadStatus("invalid pairing code".to_owned()));
+        }
         let mut stream = self.open_stream()?;
+        let pair_timeout = self.timeout.max(Duration::from_secs(30));
+        let _ = stream.set_read_timeout(Some(pair_timeout));
         Self::send_cmd(&mut stream, &format!("host:pair:{pairing_code}:{addr}"))?;
         read_len_string(&mut stream)
     }
@@ -590,6 +625,8 @@ impl AdbClient {
         let mut stream = self.open_transport(serial)?;
         match Self::send_cmd(&mut stream, &format!("shell,v2,raw:{cmd}")) {
             Ok(()) => {
+                // Close remote stdin (kIdCloseStdin = 4) so stdin-reading commands don't hang.
+                let _ = stream.write_all(&[4, 0, 0, 0, 0]);
                 let mut stdout = Vec::new();
                 let mut stderr = Vec::new();
                 let mut exit_code = None;

@@ -32,6 +32,7 @@ mod vt {
     #[repr(C)]
     pub struct VtDecoder(c_void);
 
+    #[allow(dead_code)]
     unsafe extern "C" {
         pub fn vt_decoder_new() -> *mut VtDecoder;
         pub fn vt_decoder_free(dec: *mut VtDecoder);
@@ -143,6 +144,7 @@ fn match_shortcut(alt_held: bool, shift_held: bool, key_code: char) -> Option<Sh
     }
 }
 
+#[allow(dead_code)]
 #[derive(Default)]
 struct ClipboardLoopGuard {
     last_seq: u64,
@@ -517,12 +519,16 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                 dev.build_output_stream(
                     &cfg,
                     move |data: &mut [f32], _| {
-                        let mut tmp = vec![0i16; data.len()];
-                        if let Ok(mut g) = ring_cb.lock() {
-                            g.pop_into(&mut tmp);
+                        let mut scratch = [0i16; 4096];
+                        let n = data.len().min(scratch.len());
+                        if let Ok(mut g) = ring_cb.try_lock() {
+                            g.pop_into(&mut scratch[..n]);
                         }
-                        for (dst, src) in data.iter_mut().zip(tmp.iter()) {
+                        for (dst, src) in data[..n].iter_mut().zip(scratch[..n].iter()) {
                             *dst = f32::from(*src) / 32768.0;
+                        }
+                        for dst in &mut data[n..] {
+                            *dst = 0.0;
                         }
                     },
                     |_| {},
@@ -614,12 +620,15 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     window.set_target_fps(60);
 
-    let mut keymap_state = opts
-        .keymap_path
-        .as_deref()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .and_then(|s| keymap::KeymapProfile::parse(&s).ok())
-        .map(keymap::KeymapState::new);
+    let mut keymap_state = match opts.keymap_path.as_deref() {
+        Some(p) => {
+            let src = fs::read_to_string(p).map_err(|e| format!("read keymap {p}: {e}"))?;
+            let prof = keymap::KeymapProfile::parse(&src)
+                .map_err(|e| format!("parse keymap {p}: {e}"))?;
+            Some(keymap::KeymapState::new(prof))
+        }
+        None => None,
+    };
     let mut prev_keymap_chars: Vec<char> = Vec::new();
     let mut pinch_active = false;
     let mut touch_active = false;
@@ -912,12 +921,18 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         }
     }
 
+    if let Some(ref mut km) = keymap_state {
+        for m in km.release_all() {
+            let _ = ctrl.send_pipelined(&m);
+        }
+        let _ = ctrl.flush();
+    }
     if opts.screen_off {
         let _ = ctrl.set_display_power(DisplayPowerMode::On);
     }
     if let Some(prev) = prev_stay_awake {
         let val = prev.trim();
-        if !val.is_empty() && val != "null" {
+        if !val.is_empty() && val.chars().all(|c| c.is_ascii_digit()) {
             let _ = adb.shell(&serial, &format!("settings put global stay_on_while_plugged_in {val}"));
         } else {
             let _ = adb.shell(&serial, "settings put global stay_on_while_plugged_in 0");

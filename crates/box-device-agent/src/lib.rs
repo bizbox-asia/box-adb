@@ -257,10 +257,7 @@ where
                         }
                     }
                     let _guard = ClientGuard(active_bg);
-                    loop {
-                        let Ok(msg) = read_frame(&mut sock) else {
-                            break;
-                        };
+                    while let Ok(msg) = read_frame(&mut sock) {
                         if needs_reply(&msg) {
                             let (rtx, rrx) = mpsc::sync_channel(1);
                             if tx_client.send((msg, Some(rtx))).is_err() {
@@ -367,6 +364,27 @@ mod android_bridge {
             let m_get_frame = env.get_static_method_id(&class, "getFrame", "(III)[B").map_err(|e| e.to_string())?;
             Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_ui, m_ui_bin, m_ui_snapshot, m_get_clip, m_exec_shell, m_find_ui, m_get_frame })
         }
+
+        fn in_frame<T>(&mut self, f: impl FnOnce(&mut JNIEnv<'_>, &JClass<'local>) -> Result<T, String>) -> Result<T, String> {
+            let class = &self.class;
+            let res = self.env.with_local_frame(16, |env| -> Result<Result<T, String>, jni::errors::Error> {
+                Ok(f(env, class))
+            });
+            match res {
+                Ok(inner) => {
+                    if inner.is_err() && self.env.exception_check().unwrap_or(false) {
+                        let _ = self.env.exception_clear();
+                    }
+                    inner
+                }
+                Err(e) => {
+                    if self.env.exception_check().unwrap_or(false) {
+                        let _ = self.env.exception_clear();
+                    }
+                    Err(e.to_string())
+                }
+            }
+        }
     }
 
     impl<'local> ControlHandler for JniHandler<'local> {
@@ -384,17 +402,20 @@ mod android_bridge {
         }
 
         fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), String> {
-            let jtext = self.env.new_string(text).map_err(|e| e.to_string())?;
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_clip,
-                    ReturnType::Primitive(Primitive::Boolean),
-                    &[JValue::Object(&jtext).as_jni(), JValue::Bool(u8::from(paste)).as_jni()],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            if res.z().unwrap_or(false) { Ok(()) } else { Err("setClipboard false".to_owned()) }
+            let m = self.m_clip;
+            self.in_frame(|env, class| {
+                let jtext = env.new_string(text).map_err(|e| e.to_string())?;
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Primitive(Primitive::Boolean),
+                        &[JValue::Object(&jtext).as_jni(), JValue::Bool(u8::from(paste)).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                if res.z().unwrap_or(false) { Ok(()) } else { Err("setClipboard false".to_owned()) }
+            })
         }
 
         fn inject_touch(
@@ -466,87 +487,87 @@ mod android_bridge {
         }
 
         fn get_ui_tree(&mut self) -> Result<String, String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_ui,
-                    ReturnType::Object,
-                    &[],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            let obj = res.l().map_err(|e| e.to_string())?;
-            let jstr = JString::from(obj);
-            let s: String = self.env.get_string(&jstr).map_err(|e| e.to_string())?.into();
-            Ok(s)
+            let m = self.m_ui;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(class, m, ReturnType::Object, &[])
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                let jstr = JString::from(obj);
+                let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
+                Ok(s)
+            })
         }
 
         fn get_ui_tree_bin(&mut self) -> Result<Vec<u8>, String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_ui_bin,
-                    ReturnType::Object,
-                    &[],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            let obj = res.l().map_err(|e| e.to_string())?;
-            let arr = JByteArray::from(obj);
-            self.env.convert_byte_array(arr).map_err(|e| e.to_string())
+            let m = self.m_ui_bin;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(class, m, ReturnType::Object, &[])
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                let arr = JByteArray::from(obj);
+                env.convert_byte_array(arr).map_err(|e| e.to_string())
+            })
         }
 
         fn get_ui_snapshot(&mut self, refresh: bool) -> Result<Vec<u8>, String> {
-            let result = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_ui_snapshot,
-                    ReturnType::Object,
-                    &[JValue::Bool(u8::from(refresh)).as_jni()],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            let data = JByteArray::from(result.l().map_err(|e| e.to_string())?);
-            if data.is_null() {
-                return Err("Android could not snapshot the active window".to_owned());
-            }
-            self.env.convert_byte_array(data).map_err(|e| e.to_string())
+            let m = self.m_ui_snapshot;
+            self.in_frame(|env, class| {
+                let result = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Object,
+                        &[JValue::Bool(u8::from(refresh)).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                let data = JByteArray::from(result.l().map_err(|e| e.to_string())?);
+                if data.is_null() {
+                    return Err("Android could not snapshot the active window".to_owned());
+                }
+                env.convert_byte_array(data).map_err(|e| e.to_string())
+            })
         }
 
         fn get_clipboard(&mut self) -> Result<String, String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_get_clip,
-                    ReturnType::Object,
-                    &[],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            let obj = res.l().map_err(|e| e.to_string())?;
-            if obj.is_null() {
-                return Err("Android clipboard read unavailable".to_owned());
-            }
-            let jstr = JString::from(obj);
-            let s: String = self.env.get_string(&jstr).map_err(|e| e.to_string())?.into();
-            Ok(s)
+            let m = self.m_get_clip;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(class, m, ReturnType::Object, &[])
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                if obj.is_null() {
+                    return Err("Android clipboard read unavailable".to_owned());
+                }
+                let jstr = JString::from(obj);
+                let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
+                Ok(s)
+            })
         }
 
         fn exec_shell(&mut self, cmd: &str) -> Result<String, String> {
-            let jcmd = self.env.new_string(cmd).map_err(|e| e.to_string())?;
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_exec_shell,
-                    ReturnType::Object,
-                    &[JValue::Object(&jcmd).as_jni()],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            let obj = res.l().map_err(|e| e.to_string())?;
-            let jstr = JString::from(obj);
-            let s: String = self.env.get_string(&jstr).map_err(|e| e.to_string())?.into();
-            Ok(s)
+            let m = self.m_exec_shell;
+            self.in_frame(|env, class| {
+                let jcmd = env.new_string(cmd).map_err(|e| e.to_string())?;
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Object,
+                        &[JValue::Object(&jcmd).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                let jstr = JString::from(obj);
+                let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
+                Ok(s)
+            })
         }
 
         fn inject_mouse(&mut self, action: MouseAction, buttons: u32, x: i32, y: i32) -> Result<(), String> {
@@ -568,45 +589,51 @@ mod android_bridge {
         }
 
         fn find_ui_node(&mut self, query: &str) -> Result<String, String> {
-            let jq = self.env.new_string(query).map_err(|e| e.to_string())?;
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_find_ui,
-                    ReturnType::Object,
-                    &[JValue::Object(&jq).as_jni()],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            let obj = res.l().map_err(|e| e.to_string())?;
-            let jstr = JString::from(obj);
-            let s: String = self.env.get_string(&jstr).map_err(|e| e.to_string())?.into();
-            Ok(s)
+            let m = self.m_find_ui;
+            self.in_frame(|env, class| {
+                let jq = env.new_string(query).map_err(|e| e.to_string())?;
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Object,
+                        &[JValue::Object(&jq).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                let jstr = JString::from(obj);
+                let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
+                Ok(s)
+            })
         }
 
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_get_frame,
-                    ReturnType::Object,
-                    &[
-                        JValue::Int(i32::from(max_size)).as_jni(),
-                        JValue::Int(format as i32).as_jni(),
-                        JValue::Int(i32::from(quality)).as_jni(),
-                    ],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            let obj = res.l().map_err(|e| e.to_string())?;
-            let arr = JByteArray::from(obj);
-            let bytes = self.env.convert_byte_array(arr).map_err(|e| e.to_string())?;
-            if bytes.len() < 4 {
-                return Err("getFrame returned empty".to_owned());
-            }
-            let w = u16::from_be_bytes([bytes[0], bytes[1]]);
-            let h = u16::from_be_bytes([bytes[2], bytes[3]]);
-            Ok((w, h, bytes[4..].to_vec()))
+            let m = self.m_get_frame;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Object,
+                        &[
+                            JValue::Int(i32::from(max_size)).as_jni(),
+                            JValue::Int(format as i32).as_jni(),
+                            JValue::Int(i32::from(quality)).as_jni(),
+                        ],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                let arr = JByteArray::from(obj);
+                let bytes = env.convert_byte_array(arr).map_err(|e| e.to_string())?;
+                if bytes.len() < 4 {
+                    return Err("getFrame returned empty".to_owned());
+                }
+                let w = u16::from_be_bytes([bytes[0], bytes[1]]);
+                let h = u16::from_be_bytes([bytes[2], bytes[3]]);
+                Ok((w, h, bytes[4..].to_vec()))
+            })
         }
     }
 

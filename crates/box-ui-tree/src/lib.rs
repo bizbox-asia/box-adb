@@ -117,14 +117,30 @@ pub fn parse_ui_nodes(xml: &str) -> Vec<UiNode> {
     let mut nodes = Vec::new();
     let mut rest = xml;
 
-    while let Some(start) = rest.find("<node ") {
-        let tag_body = &rest[start + 6..];
-        let Some(end) = find_tag_end(tag_body) else {
+    while !rest.is_empty() {
+        let next_lt = rest.find('<');
+        let Some(lt) = next_lt else { break };
+        rest = &rest[lt..];
+        if rest.starts_with("<!--") {
+            if let Some(end) = rest[4..].find("-->") {
+                rest = &rest[4 + end + 3..];
+                continue;
+            }
             break;
-        };
-        let attrs_str = &tag_body[..end];
-        nodes.push(parse_node_attrs(attrs_str));
-        rest = &tag_body[end + 1..];
+        }
+        if rest.starts_with("<node")
+            && rest.as_bytes().get(5).is_some_and(|b| b.is_ascii_whitespace() || *b == b'/' || *b == b'>')
+        {
+            let tag_body = &rest[5..];
+            let Some(end) = find_tag_end(tag_body) else {
+                break;
+            };
+            let attrs_str = &tag_body[..end];
+            nodes.push(parse_node_attrs(attrs_str));
+            rest = &tag_body[end + 1..];
+        } else {
+            rest = &rest[1..];
+        }
     }
 
     nodes
@@ -162,11 +178,17 @@ fn parse_node_attrs(attrs: &str) -> UiNode {
         while i < bytes.len() && bytes[i] != b'=' && !bytes[i].is_ascii_whitespace() {
             i += 1;
         }
+        let key = &attrs[key_start..i];
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
         if i >= bytes.len() || bytes[i] != b'=' {
             break;
         }
-        let key = &attrs[key_start..i];
         i += 1; // skip '='
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
         if i >= bytes.len() {
             break;
         }

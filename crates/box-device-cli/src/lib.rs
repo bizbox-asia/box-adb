@@ -276,7 +276,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let local = args
                 .get(2)
                 .map(String::as_str)
-                .unwrap_or_else(|| remote.rsplit('/').next().unwrap_or("pulled.bin"));
+                .unwrap_or_else(|| {
+                    remote
+                        .rsplit('/')
+                        .next()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("pulled.bin")
+                });
             let serial = pick_serial(&client, args.get(3).map(String::as_str), &aliases)?;
             let bytes = client.sync_recv(&serial, remote).map_err(|e| e.to_string())?;
             fs::write(local, &bytes).map_err(|e| e.to_string())?;
@@ -443,7 +449,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         "upgrade-agent" => {
             let target = args.get(1).filter(|_| args.len() == 2)
-                .ok_or("usage: box-adb device upgrade-agent <serial_or_alias>")?;
+                .ok_or("usage: box-device-cli upgrade-agent <serial_or_alias>")?;
             let serial = pick_serial(&client, Some(target), &aliases)?;
             let agent = box_device_client::agent::embedded().ok_or("this build has no embedded Android agent")?;
             agent.upgrade_control(&client, &serial)?;

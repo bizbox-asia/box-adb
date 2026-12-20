@@ -150,7 +150,10 @@ pub enum ControlMsg {
 impl ControlMsg {
     /// Encode as a length-prefixed frame: `MAGIC (4) | len_be (4) | tag (1) | payload`.
     pub fn encode_frame(&self) -> Result<Vec<u8>, ProtoError> {
-        let mut body = Vec::new();
+        let mut frame = Vec::with_capacity(64);
+        frame.extend_from_slice(&MAGIC);
+        frame.extend_from_slice(&[0u8; 4]);
+        let body = &mut frame;
         match self {
             Self::Ping(seq) => {
                 body.push(0x01);
@@ -324,26 +327,30 @@ impl ControlMsg {
                 body.extend_from_slice(&[0x18, u8::from(*refresh)]);
             }
             Self::UiSnapshot(data) => {
+                if data.len() + 1 > MAX_FRAME_SIZE {
+                    return Err(ProtoError::Oversized(data.len() + 1));
+                }
                 body.push(0x19);
                 body.extend_from_slice(data);
             }
             Self::OperationError(message) => {
+                let bytes = message.as_bytes();
+                if bytes.len() + 1 > MAX_FRAME_SIZE {
+                    return Err(ProtoError::Oversized(bytes.len() + 1));
+                }
                 body.push(0x1A);
-                body.extend_from_slice(message.as_bytes());
+                body.extend_from_slice(bytes);
             }
             Self::Shutdown => {
                 body.push(0xFF);
             }
         }
 
-        if body.len() > MAX_FRAME_SIZE {
-            return Err(ProtoError::Oversized(body.len()));
+        let body_len = frame.len() - 8;
+        if body_len > MAX_FRAME_SIZE {
+            return Err(ProtoError::Oversized(body_len));
         }
-
-        let mut frame = Vec::with_capacity(8 + body.len());
-        frame.extend_from_slice(&MAGIC);
-        frame.extend_from_slice(&(body.len() as u32).to_be_bytes());
-        frame.extend_from_slice(&body);
+        frame[4..8].copy_from_slice(&(body_len as u32).to_be_bytes());
         Ok(frame)
     }
 
@@ -509,6 +516,11 @@ impl ControlMsg {
                     2 => FrameFormat::Rgba,
                     other => return Err(ProtoError::UnknownTag(other)),
                 };
+                if matches!(format, FrameFormat::Rgba)
+                    && data_slice.len() != usize::from(width) * usize::from(height) * 4
+                {
+                    return Err(ProtoError::InvalidDimensions);
+                }
                 Ok(Self::FrameData {
                     width,
                     height,

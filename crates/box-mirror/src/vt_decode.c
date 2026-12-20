@@ -104,6 +104,7 @@ void vt_decoder_free(VtDecoder *dec) {
 }
 
 int vt_decoder_configure(VtDecoder *dec, const uint8_t *annexb, size_t len) {
+    if (!dec || !annexb || len == 0) return -1;
     const uint8_t *sps = NULL, *pps = NULL;
     size_t sps_len = 0, pps_len = 0;
 
@@ -134,6 +135,7 @@ int vt_decoder_configure(VtDecoder *dec, const uint8_t *annexb, size_t len) {
     if (!sps || !pps) return -1;
 
     if (dec->session) {
+        VTDecompressionSessionWaitForAsynchronousFrames(dec->session);
         VTDecompressionSessionInvalidate(dec->session);
         CFRelease(dec->session);
         dec->session = NULL;
@@ -156,6 +158,11 @@ int vt_decoder_configure(VtDecoder *dec, const uint8_t *annexb, size_t len) {
         kCFAllocatorDefault, NULL, NULL, 0,
         &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks
     );
+    if (!pix_num || !empty_dict) {
+        if (empty_dict) CFRelease(empty_dict);
+        if (pix_num) CFRelease(pix_num);
+        return -1;
+    }
     const void *keys[3] = {
         kCVPixelBufferPixelFormatTypeKey,
         kCVPixelBufferIOSurfacePropertiesKey,
@@ -168,6 +175,7 @@ int vt_decoder_configure(VtDecoder *dec, const uint8_t *annexb, size_t len) {
     );
     CFRelease(empty_dict);
     CFRelease(pix_num);
+    if (!attrs) return -1;
 
     VTDecompressionOutputCallbackRecord cb = { vt_output_callback, dec };
     st = VTDecompressionSessionCreate(
@@ -293,7 +301,7 @@ int vt_decoder_decode(VtDecoder *dec, const uint8_t *annexb, size_t len) {
 }
 
 const uint32_t *vt_decoder_frame_ptr(const VtDecoder *dec, int *w, int *h) {
-    if (!dec || !dec->has_frame) return NULL;
+    if (!dec || !dec->has_frame || !w || !h) return NULL;
     *w = dec->width;
     *h = dec->height;
     return dec->out_buf;
