@@ -34,11 +34,11 @@ pub fn daemon_info_path() -> PathBuf {
 }
 
 fn generate_auth_token() -> String {
-    let mut bytes = [0u8; 16];
     #[cfg(unix)]
     {
+        use std::io::Read;
+        let mut bytes = [0u8; 16];
         if let Ok(mut f) = fs::File::open("/dev/urandom") {
-            use std::io::Read;
             if f.read_exact(&mut bytes).is_ok() {
                 return bytes.iter().map(|b| format!("{b:02x}")).collect();
             }

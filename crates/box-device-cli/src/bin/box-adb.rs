@@ -17,9 +17,6 @@ fn arguments(args: Vec<OsString>) -> Result<Vec<String>, String> {
 }
 
 fn same_executable(left: &Path, right: &Path) -> bool {
-    if left == right {
-        return true;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -27,7 +24,7 @@ fn same_executable(left: &Path, right: &Path) -> bool {
             return (left.dev(), left.ino()) == (right.dev(), right.ino());
         }
     }
-    false
+    left == right
 }
 
 fn platform_tools() -> Result<PathBuf, String> {

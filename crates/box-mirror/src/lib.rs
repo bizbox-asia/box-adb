@@ -202,6 +202,7 @@ fn compute_key_metastate(ctrl_or_cmd: bool, shift: bool) -> i32 {
     meta
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn is_window_close_shortcut(cmd_held: bool, key: minifb::Key) -> bool {
     cmd_held && matches!(key, minifb::Key::Q | minifb::Key::W)
 }
@@ -2022,6 +2023,7 @@ tap=space,0.85,0.80
         bench_case("P5VD 256KiB", &v256, 256 * 1024, false);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn t13_08_annexb_to_avcc_mixed_start_codes_and_many_small_nals() {
         // Fixture with 4-byte start code, 3-byte start code, and >80 tiny 3-byte NALs
@@ -2061,6 +2063,7 @@ tap=space,0.85,0.80
         assert_eq!(got, expected);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn t13_09_and_t13_10_avcc_empty_boundary_and_recovery() {
         let mut calc_len = 123usize;
