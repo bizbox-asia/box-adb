@@ -1,7 +1,6 @@
 # Features & Status
 
-Living checklist of what `box-adb` has, what is in progress, and what is worth
-borrowing from the wider `adb` / `scrcpy` ecosystem.
+Living checklist of what `box-adb` has and what is planned in the open build.
 
 Sources for the ecosystem section: the [adb manual](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
 and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrcpy).
@@ -10,22 +9,21 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 
 | Mark | Meaning |
 | :---: | :--- |
-| ✅ | Implemented on `main` |
-| 🧪 | Implemented on a branch, not merged |
+| ✅ | Implemented |
 | ⬜ | Not implemented |
 | 🚫 | Considered and not recommended (yet) |
 
 ## Status summary
 
-| Area | ✅ | 🧪 | ⬜ | 🚫 |
-| :--- | ---: | ---: | ---: | ---: |
-| Device & connection | 6 | 0 | 4 | 0 |
-| UI automation | 9 | 1 | 1 | 0 |
-| Recording & learning | 6 | 7 | 1 | 1 |
-| MCP / agent | 4 | 2 | 2 | 0 |
-| Mirroring | 10 | 0 | 11 | 0 |
-| Files & apps | 5 | 0 | 1 | 1 |
-| Build, docs & tests | 7 | 2 | 0 | 0 |
+| Area | ✅ | ⬜ | 🚫 |
+| :--- | ---: | ---: | ---: |
+| Device & connection | 6 | 4 | 0 |
+| UI automation | 9 | 1 | 0 |
+| Recording & replay | 6 | 0 | 0 |
+| MCP / agent | 4 | 1 | 0 |
+| Mirroring | 10 | 11 | 0 |
+| Files & apps | 5 | 1 | 1 |
+| Build, docs & tests | 7 | 0 | 0 |
 
 ---
 
@@ -53,10 +51,9 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Fast screenshots (agent + shared memory)
 - [x] ✅ Slow-path fallbacks (uiautomator / ADB shell) when the agent is unavailable
 - [x] ✅ Structured UI snapshot / find / tap-by-selector in MCP
-- [ ] 🧪 Guarded `wait` / `expect` inside MCP high-level workflows
 - [ ] ⬜ Retry with pre-condition re-check, scroll-to-find, branching
 
-## 3. Recording & learning
+## 3. Recording & replay
 
 - [x] ✅ `record start|stop|status|show|clear`
 - [x] ✅ `replay` with semantic target re-resolution
@@ -64,15 +61,6 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Composite target identity (id + text/desc)
 - [x] ✅ UTF-8 text preserved in recordings
 - [x] ✅ 0600 recording files (new files are created owner-only; `record start` also fixes an existing file)
-- [ ] 🧪 MCP tool-call step replay
-- [ ] 🧪 Screen-signature capture for app maps
-- [ ] 🧪 `learn` / `tasks` / `recall` / `forget`
-- [ ] 🧪 Always-on `auto` mode (segment runs, learn from the log)
-- [ ] 🧪 `export-skill` (task → standalone `SKILL.md`)
-- [ ] 🧪 App map (screen clustering, retrieval, few-shot)
-- [ ] 🧪 Decision + eval harnesses
-- [ ] ⬜ Eval on 60 real app tasks
-- [ ] 🚫 Fine-tuned policy (only if eval shows a policy ceiling)
 
 ## 4. MCP / agent
 
@@ -80,10 +68,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Multi-device via `serial`
 - [x] ✅ Read-only mode (`BOX_REMOTE_READ_ONLY_SHELL` removes `box_shell` and `box_reverse_add`)
 - [x] ✅ Shell / UI / input / apps / files / logs / wireless tools
-- [ ] 🧪 31st tool: `threads_post` (guarded Threads workflow)
-- [ ] 🧪 MCP tool-call recorder
 - [ ] ⬜ More app-level tools (`facebook_create_post`, `youtube_upload`, …)
-- [ ] ⬜ App map exposed as MCP resources
 
 ## 5. Mirroring (`box-mirror`)
 
@@ -97,7 +82,6 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Clipboard in both directions (basic)
 - [x] ✅ Windows / macOS / Linux build targets
 - [x] ✅ Serial selection (`-s`, positional) plus `-d` / `-e`
-- [ ] ⬜ Direct USB fallback (the mirror goes through the ADB server)
 - [ ] ⬜ OTG mode and UHID input (`--otg`, `--keyboard=uhid`, `--mouse=uhid`, `--gamepad`)
 - [ ] ⬜ Virtual / secondary display (`--new-display`, `--display-id`, `--list-displays`)
 - [ ] ⬜ Camera mirroring (`--video-source=camera`, `--camera-facing`, `--camera-size`)
@@ -108,6 +92,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [ ] ⬜ `--print-fps`
 - [ ] ⬜ Headless / `--no-window`
 - [ ] ⬜ V4L2 webcam sink (Linux)
+- [ ] ⬜ Direct USB fallback (the mirror goes through the ADB server)
 
 ## 6. Files & apps
 
@@ -128,8 +113,6 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ CLI migration matrix
 - [x] ✅ Benchmarks (Rust benches + recorded measurements)
 - [x] ✅ Rust unit + integration test suites
-- [ ] 🧪 Decision harness (`scripts/decision_harness.py`)
-- [ ] 🧪 Eval harness (`scripts/eval_harness.py`)
 
 ---
 
@@ -159,6 +142,6 @@ Ranked by value for this project, not by upstream popularity. Priority:
 
 ## Cách cập nhật
 
-- Đổi trạng thái khi merge nhánh: `🧪` → `✅`.
-- Mỗi mục top 10 chỉ được chuyển sang `✅` khi có test tương ứng trong `TEST_PLANS.md` hoặc test suite.
+- Đánh dấu ✅ khi tính năng đã có trên bản phát hành.
+- Mỗi mục top 10 chỉ được chuyển sang ✅ khi có test tương ứng trong test suite.
 - Khi thêm mục mới, cập nhật bảng **Status summary** và giữ tối đa 10 mục trong top 10; phần còn lại xuống **Watchlist**.
