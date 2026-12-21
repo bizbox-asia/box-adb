@@ -20,6 +20,9 @@ pub(crate) fn run_device_in_daemon(
     let prog = "box-adb device";
     let mut global_target: Option<String> = None;
     let mut direct_usb = false;
+    let mut transport = box_adb::Transport::from_env()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
     let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
     let mut idx = 0usize;
     while idx < args.len() {
@@ -29,6 +32,19 @@ pub(crate) fn run_device_in_daemon(
             .is_some_and(|c| matches!(c.as_str(), "shell" | "type"));
         if !is_pass_subcmd && rest_owned.is_empty() && a == "--direct-usb" {
             direct_usb = true;
+            idx += 1;
+            continue;
+        }
+        if !is_pass_subcmd && a == "--transport" {
+            let val = args
+                .get(idx + 1)
+                .ok_or_else(|| format!("usage: {prog} --transport <native|legacy-cli|legacy-shim>"))?;
+            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
+            idx += 2;
+            continue;
+        }
+        if !is_pass_subcmd && let Some(val) = a.strip_prefix("--transport=") {
+            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
             idx += 1;
             continue;
         }
@@ -139,7 +155,7 @@ pub(crate) fn run_device_in_daemon(
 
     match cmd {
         "devices" | "tap" | "key" | "swipe" | "long-press" | "dump-ui" | "find-text" => {
-            screen::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out)?
+            screen::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out, transport)?
         }
         "screenshot" | "screencap" | "screen" | "clipboard" | "type" => {
             capture::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out)?

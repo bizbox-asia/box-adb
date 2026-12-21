@@ -26,9 +26,11 @@ pub use device::{
 };
 pub use error::AdbError;
 pub use forward::{ForwardEntry, ForwardLease, ReverseEntry, ReverseLease};
-pub use legacy::{AdbBackend, NativeBackend};
+pub use legacy::{AdbBackend, NativeBackend, Transport};
 #[cfg(feature = "legacy-cli")]
 pub use legacy::LegacyCliBackend;
+#[cfg(feature = "legacy-shim")]
+pub use legacy::LegacyShimBackend;
 pub use logcat::LogcatStream;
 pub use shell::ShellResult;
 pub use sync::{DirEntry, SYNC_MAX_CHUNK};

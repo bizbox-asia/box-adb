@@ -26,6 +26,20 @@ fn version_and_usage_are_available_without_adb() {
 }
 
 #[test]
+fn issue_transport_flag_rejects_unknown_backend() {
+    let err = run_with_prog(
+        "box-device-cli",
+        &[
+            "--transport".to_owned(),
+            "carrier-pigeon".to_owned(),
+            "devices".to_owned(),
+        ],
+    )
+    .unwrap_err();
+    assert!(err.contains("carrier-pigeon"), "got {err}");
+}
+
+#[test]
 fn parse_wlan_ip_extracts_ipv4() {
     let sample = "26: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\n    inet 192.168.1.5/24 brd 192.168.1.255 scope global wlan0\n";
     assert_eq!(parse_wlan_ip(sample).as_deref(), Some("192.168.1.5"));

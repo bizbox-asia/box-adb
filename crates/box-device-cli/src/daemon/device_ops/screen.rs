@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
+use box_adb::Transport;
 use box_proto::{ControlMsg, TouchAction};
 use box_ui::{By, find_all};
 
@@ -16,12 +17,18 @@ pub(crate) fn run(
     global_target: Option<&str>,
     aliases: &BTreeMap<String, String>,
     out: &mut String,
+    transport: Transport,
 ) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     let prog = "box-adb device";
     match cmd {
         "devices" => {
-            for d in state.current_devices()? {
+            let devices = if transport == Transport::Native {
+                state.current_devices()?
+            } else {
+                transport.devices().map_err(|e| e.to_string())?
+            };
+            for d in devices {
                 let alias = aliases
                     .iter()
                     .find(|(_, v)| *v == &d.serial)

@@ -631,3 +631,48 @@ Fake-adb benchmark: 4 tests exercise devices/shell/forward/reverse argv and erro
   had to match on the quoted argument tail (`getprop`) because Rust quotes spaced batch arguments.
 - Remaining for Phase 4: `LegacyShimBackend` (old Java shim protocol) and `--transport` /
   `BOX_ADB_TRANSPORT` selection wiring; Phase 5 cleanup/docs still open.
+
+---
+
+## Iteration 15 (2026-12-21) — Phase 3 tail (box-client) + Phase 4 (shim backend, transport selection)
+
+### Audit findings (evidence)
+- `crates/box-device-client/src/lib.rs` was 437 lines.
+- The old shim (`android-shim/.../Server.java`) loads the same native library as the current
+  agent, so it speaks the same `P5RM` control protocol; the shim-specific work is launching
+  `app_process` and forwarding `localabstract:pixel5_remote_ctrl`.
+- `box-adb` had a `Transport`-less CLI; `--transport`/`BOX_ADB_TRANSPORT` were unimplemented.
+
+### Solution choices
+- A. Skip both.
+- B. Split box-client + `Transport` enum (parse/from_env/devices) + `LegacyShimBackend`
+  (`start_shim`) behind `legacy-shim`, and wire `--transport` into box-cli and the daemon.
+- C. Only the shim backend.
+- D. Put the shim control-socket bridge in box-client too.
+- E. Only the transport flag.
+
+### Decision
+Chosen: **B**. D is deferred: box-client owns `RemoteClient`, so bridging the shim control
+socket belongs there, but it needs a mock-shim harness; the backend now covers the adb-facing
+half. The trait stays small; `LegacyShimBackend` delegates ADB ops to the native client and
+owns `start_shim`.
+Benchmark: box-adb 23 tests with both features in ~2 s (no device); max file 300 lines.
+
+### Test cases
+- TC-LC1: `cargo test -p box-client` exit 0, files < 400.
+- TC-LC2: `cargo test -p box-adb --features legacy-cli,legacy-shim` exit 0 (23 tests).
+- TC-LC3: `cargo test --workspace` exit 0; `cargo clippy --workspace --all-targets -- -D warnings` exit 0.
+- TC-LC4: `cargo clippy -p box-adb --all-targets --features legacy-cli,legacy-shim -- -D warnings` exit 0.
+- TC-LC5: `--transport carrier-pigeon` is rejected by the CLI.
+
+### Result
+- TC-LC1 PASS: box-client lib.rs 8, client.rs 345, error.rs 30, tests.rs 29, agent.rs 302.
+- TC-LC2 PASS: `23 passed; 0 failed` (transport parse, shim start with mock ADB server, 4 fake-adb CLI tests).
+- TC-LC3 PASS: both exit 0.
+- TC-LC4 PASS: exit 0.
+- TC-LC5 PASS: new test `issue_transport_flag_rejects_unknown_backend`.
+- Wiring: `--transport <kind>` / `--transport=<kind>` parsed in box-cli `run.rs`, the daemon
+  `device_ops.rs`, and the box-adb bin pre-flag loop; the `devices` command honors it in both
+  paths; `BOX_ADB_TRANSPORT` is the default.
+- Remaining: shim control-socket bridge with mock-shim tests (box-client), Phase 5 cleanup/docs,
+  two integration test files still > 400 lines.

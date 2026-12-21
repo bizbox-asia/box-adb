@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use box_adb::AdbClient;
+use box_adb::{AdbClient, Transport};
 
 use crate::target::{parse_wlan_ip, pick_serial};
 
@@ -14,11 +14,17 @@ pub(crate) fn run(
     global_target: Option<&str>,
     aliases: &BTreeMap<String, String>,
     prog: &str,
+    transport: Transport,
 ) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     match cmd {
         "devices" => {
-            for d in client.list_devices().map_err(|e| e.to_string())? {
+            let devices = if transport == Transport::Native {
+                client.list_devices().map_err(|e| e.to_string())?
+            } else {
+                transport.devices().map_err(|e| e.to_string())?
+            };
+            for d in devices {
                 let alias = aliases
                     .iter()
                     .find(|(_, v)| *v == &d.serial)

@@ -14,6 +14,7 @@ workspace = true
 default = ["direct-usb"]
 direct-usb = ["dep:nusb"]
 legacy-cli = []
+legacy-shim = []
 
 [dependencies]
 nusb = { workspace = true, optional = true }

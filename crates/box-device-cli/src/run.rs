@@ -26,6 +26,9 @@ pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
 fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
     let mut global_target: Option<String> = None;
     let mut direct_usb = false;
+    let mut transport = box_adb::Transport::from_env()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
     let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
     let mut idx = 0;
     while idx < args.len() {
@@ -35,6 +38,19 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
             .is_some_and(|c| matches!(c.as_str(), "shell" | "type"));
         if !is_pass_subcmd && a == "--direct-usb" {
             direct_usb = true;
+            idx += 1;
+            continue;
+        }
+        if !is_pass_subcmd && a == "--transport" {
+            let val = args
+                .get(idx + 1)
+                .ok_or_else(|| format!("usage: {prog} --transport <native|legacy-cli|legacy-shim>"))?;
+            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
+            idx += 2;
+            continue;
+        }
+        if !is_pass_subcmd && let Some(val) = a.strip_prefix("--transport=") {
+            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
             idx += 1;
             continue;
         }
@@ -136,7 +152,7 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
 
     match cmd {
         "devices" | "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
-            commands::run_device(&client, args, global_target.as_deref(), &aliases, prog)?
+            commands::run_device(&client, args, global_target.as_deref(), &aliases, prog, transport)?
         }
         "dump-ui" | "find-text" | "force-stop" | "stop" | "push" | "screenshot" | "screencap"
         | "tap" | "swipe" | "key" | "logcat" => {
