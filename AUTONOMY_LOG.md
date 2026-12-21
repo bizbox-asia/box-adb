@@ -855,3 +855,34 @@ Chosen: **B**. It is the plan's own wording, keeps the emitted `cargo:` directiv
 - TC-BR1 PASS: exit 0.
 - TC-BR2 PASS: exit 0.
 - TC-BR3 PASS: box-mirror build script runs during the test build.
+
+---
+
+## Iteration 21 (2026-12-21) — Audit: dependency hygiene and `--transport` documentation
+
+### Audit findings (evidence)
+- Declared-vs-used scan over all 8 crates: every declared dependency is referenced in source
+  (none unused).
+- `BoxAdb` permission re-probe: file rename still denied (elevated items remain blocked).
+- `--transport` (added in iteration 15) was missing from `usage()` and the CLI matrix.
+
+### Solution choices
+- A. Skip.
+- B. Document `--transport` in `usage()` and both CLI_MATRIX files.
+- C. Remove the flag again.
+- D. Leave the flag undocumented.
+
+### Decision
+Chosen: **B**. The flag is real and wired; undocumented flags are a support burden. C discards
+working Phase 4 wiring; D is what the audit found wrong.
+Benchmark: `box-device-cli -h` now lists the flag; no behavior change.
+
+### Test cases
+- TC-T1: `cargo test --workspace --locked` exit 0.
+- TC-T2: `cargo clippy --workspace --all-targets -- -D warnings` exit 0.
+- TC-T3: `box-device-cli -h` prints the transport flag.
+
+### Result
+- TC-T1 PASS: exit 0.
+- TC-T2 PASS: exit 0.
+- TC-T3 PASS: usage line contains `[--transport <native|legacy-cli|legacy-shim>]`.

@@ -1,7 +1,7 @@
 //! Usage text and per-subcommand help.
 
 pub fn usage() -> &'static str {
-    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [--direct-usb] <devices|alias|pair|connect|disconnect|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|upgrade-agent>"
+    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [--direct-usb] [--transport <native|legacy-cli|legacy-shim>] <devices|alias|pair|connect|disconnect|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|upgrade-agent>"
 }
 
 pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
