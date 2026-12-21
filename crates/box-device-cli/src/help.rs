@@ -37,7 +37,8 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "reverse" => format!("Usage: {prog} reverse [--no-rebind] <remote> <local> [serial_or_alias] | --list | --remove <remote> | --remove-all\nCreate, list, or remove ADB reverse port mappings."),
         "kill-reverse" => format!("Usage: {prog} kill-reverse <remote> [serial_or_alias]\nRemove an ADB reverse port mapping."),
         "dump-ui" => format!("Usage: {prog} dump-ui [serial_or_alias]\nDump interactive UI nodes."),
-        "find-text" => format!("Usage: {prog} find-text <query> [serial_or_alias]\nFind UI nodes matching text or content-desc."),
+        "find-text" => format!("Usage: {prog} find-text <query> [serial_or_alias]\nFind a UI node by text/desc/id with the live on-device search."),
+        "tap-text" => format!("Usage: {prog} tap-text <query> [serial_or_alias]\nFind a UI node on-device and tap its center."),
         "upgrade-agent" => format!("Usage: {prog} upgrade-agent <serial_or_alias>\nHand off and upgrade the on-device agent."),
         _ => return None,
     };

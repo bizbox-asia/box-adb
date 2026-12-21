@@ -11,7 +11,9 @@ use box_ui::{By, find_all};
 use crate::agent::connect_remote;
 use crate::shm;
 use crate::target::pick_serial;
-use crate::ui::{fast_or_adb_ui_nodes, note_pointer_target};
+use crate::ui::{
+    fast_or_adb_ui_nodes, find_node_fast, found_label, note_pointer_target, note_pointer_target_on,
+};
 
 pub(crate) fn run(
     client: &AdbClient,
@@ -36,13 +38,32 @@ pub(crate) fn run(
         "find-text" => {
             let query = args.get(1).ok_or_else(|| format!("usage: {prog} find-text <query> [serial_or_alias]"))?;
             let serial = pick_serial(client, args.get(2).map(String::as_str).or(global_target), aliases)?;
-            let nodes = fast_or_adb_ui_nodes(client, &serial)?;
-            let mut matches = find_all(&nodes, &By::TextContains(query));
-            matches.extend(find_all(&nodes, &By::DescContains(query)));
-            for m in matches {
-                let pt = m.bounds.map(|b| b.jittered_point(1));
-                println!("tap={pt:?} id={} desc={:?} text={:?}", m.resource_id, m.content_desc, m.text);
+            // Prefer the live on-device search over the cached host snapshot.
+            match connect_remote(client, &serial) {
+                Ok((mut remote, _lease)) => match find_node_fast(&mut remote, query) {
+                    Ok(Some(node)) => {
+                        let (x, y) = node.bounds.center();
+                        println!(
+                            "tap=({x}, {y}) id={:?} desc={:?} text={:?} clickable={}",
+                            node.id, node.desc, node.text, node.clickable
+                        );
+                    }
+                    Ok(None) => println!("no match for {query:?}"),
+                    Err(_) => print_snapshot_matches(client, &serial, query)?,
+                },
+                Err(_) => print_snapshot_matches(client, &serial, query)?,
             }
+        }
+        "tap-text" => {
+            let query = args.get(1).ok_or_else(|| format!("usage: {prog} tap-text <query> [serial_or_alias]"))?;
+            let serial = pick_serial(client, args.get(2).map(String::as_str).or(global_target), aliases)?;
+            let (mut remote, _lease) = connect_remote(client, &serial)?;
+            let node = find_node_fast(&mut remote, query)?
+                .ok_or_else(|| format!("no UI node matches {query:?}"))?;
+            let (x, y) = node.bounds.center();
+            note_pointer_target_on(&mut remote, x, y);
+            remote.tap_fast(x, y).map_err(|e| format!("{e:?}"))?;
+            println!("Tapped {} at ({x}, {y}) on {serial}", found_label(&node));
         }
         "force-stop" | "stop" => {
             let pkg = args.get(1).ok_or_else(|| format!("usage: {prog} force-stop <package> [serial_or_alias]"))?;
@@ -158,6 +179,17 @@ pub(crate) fn run(
             }
         }
         _ => unreachable!("routed by dispatcher: {cmd}"),
+    }
+    Ok(())
+}
+
+fn print_snapshot_matches(client: &AdbClient, serial: &str, query: &str) -> Result<(), String> {
+    let nodes = fast_or_adb_ui_nodes(client, serial)?;
+    let mut matches = find_all(&nodes, &By::TextContains(query));
+    matches.extend(find_all(&nodes, &By::DescContains(query)));
+    for m in matches {
+        let pt = m.bounds.map(|b| b.jittered_point(1));
+        println!("tap={pt:?} id={} desc={:?} text={:?}", m.resource_id, m.content_desc, m.text);
     }
     Ok(())
 }
