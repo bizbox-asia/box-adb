@@ -9,6 +9,17 @@ use crate::session::REMOTE_POOL;
 use crate::tool_definitions::tool_definitions;
 use crate::tools::call_tool;
 
+/// Print MCP usage and return `true` when the first argument asks for help.
+pub fn print_help_if_requested(args: &[String]) -> bool {
+    match args.first().map(String::as_str) {
+        Some("--help" | "-h" | "help") => {
+            println!("Usage: box-device-mcp\nRun the box-device MCP server over stdio (30 tools).");
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn handle_json_rpc(req: &Value) -> Option<Value> {
     let Some(obj) = req.as_object() else {
         return Some(json!({

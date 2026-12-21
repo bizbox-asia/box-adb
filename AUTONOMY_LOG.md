@@ -886,3 +886,40 @@ Benchmark: `box-device-cli -h` now lists the flag; no behavior change.
 - TC-T1 PASS: exit 0.
 - TC-T2 PASS: exit 0.
 - TC-T3 PASS: usage line contains `[--transport <native|legacy-cli|legacy-shim>]`.
+
+---
+
+## Iteration 22 (2026-12-21) — Audit: binary smoke test on Windows
+
+### Audit findings (evidence)
+- Smoke test of the four built executables: `box-adb --box-version` = 0.2.0; `box-device-cli
+  --version` = 0.2.0; `box-mirror --help` matches the documented flag set; `box-adb agent-info`
+  reports no embedded agent (expected for a local non-release build).
+- `box-device-mcp --help` printed nothing and started the stdio server: the dedicated binary had
+  no help handling (only `box-adb mcp --help` had it).
+- MSRV (`rust-version = 1.88`) could not be verified: no `rustup` on this host, only the stable
+  toolchain.
+
+### Solution choices
+- A. Leave the MCP binary silent on `--help`.
+- B. Add `print_help_if_requested(args)` to box-mcp, call it from `main`, and unit-test it.
+- C. Parse `--help` inside `run_stdio`.
+- D. Document the behavior instead.
+
+### Decision
+Chosen: **B**. C mixes transport with CLI concerns; D documents a surprising behavior. B is
+three lines plus one test.
+
+### Test cases
+- TC-SM1: `cargo test -p box-mcp` exit 0 (new `mcp_binary_help_is_recognized` test).
+- TC-SM2: `box-device-mcp --help` prints both usage lines.
+- TC-SM3: `cargo test --workspace --locked` exit 0; `cargo clippy --workspace --all-targets -- -D warnings` exit 0.
+
+### Result
+- TC-SM1 PASS: exit 0.
+- TC-SM2 PASS:
+  ```
+  Usage: box-device-mcp
+  Run the box-device MCP server over stdio (30 tools).
+  ```
+- TC-SM3 PASS: both exit 0.

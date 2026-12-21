@@ -13,6 +13,15 @@ use crate::input::{META_CTRL_ON, adb_key_command, parse_key_metastate};
 
 mod device_flows;
 
+#[test]
+fn mcp_binary_help_is_recognized() {
+    assert!(crate::print_help_if_requested(&["--help".to_owned()]));
+    assert!(crate::print_help_if_requested(&["-h".to_owned()]));
+    assert!(crate::print_help_if_requested(&["help".to_owned()]));
+    assert!(!crate::print_help_if_requested(&[]));
+    assert!(!crate::print_help_if_requested(&["serve".to_owned()]));
+}
+
 use super::*;
 use std::net::TcpListener;
 
