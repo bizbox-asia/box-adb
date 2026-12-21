@@ -437,3 +437,38 @@ parameter.
 - Open in the same crate: `record.rs` 674, `bin/box-adb.rs` 574 (next iterations).
 - Fixups: `pub(crate)` helpers and imports per module; cargo fix cleaned leftovers; one missing
   function-closing brace in run.rs was caught by the compiler and fixed.
+
+---
+
+## Iteration 10 (2026-12-21) — REFACTOR_PLAN Phase 3: split box-device-cli record.rs
+
+### Audit findings (evidence)
+- `crates/box-device-cli/src/record.rs` was 674 lines: recording state file, UI target
+  identity, active session, action steps, target matching, replay options and summary.
+
+### Solution choices
+- A. No split.
+- B. Split by role into `record/{state,ui_target,active,step,targeting,replay,summary,test}.rs`
+  with the old root keeping re-exports.
+- C. Only move the replay parser out.
+- D. Merge record into the daemon module.
+
+### Decision
+Chosen: **B**. It is a pure move with tests as the safety net; every resulting file is
+< 150 lines. C leaves the root near 570; D couples unrelated concerns.
+Benchmark: largest record file before 674 -> after 149 (test.rs), non-test max 111.
+
+### Test cases
+- TC-RC1: `cargo test -p box-device-cli` exit 0 (19 passed).
+- TC-RC2: `cargo clippy -p box-device-cli --all-targets -- -D warnings` exit 0.
+- TC-RC3: `cargo test --workspace` exit 0.
+
+### Result
+- TC-RC1 PASS: exit 0, `19 passed; 0 failed`.
+- TC-RC2 PASS: exit 0.
+- TC-RC3 PASS: exit 0.
+- Sizes: record.rs 29, active.rs 110, replay.rs 111, state.rs 102, step.rs 49, summary.rs 40,
+  targeting.rs 75, test.rs 149, ui_target.rs 48.
+- Fixups: two range off-by-ones (truncate_chars end), `pub(crate)` for `MAX_ERR_CHARS`,
+  `round2`, `resolve_setting`, `UiTarget::to_json/from_json`, `ActionStep::from_json`, and
+  per-module imports.
