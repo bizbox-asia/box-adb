@@ -827,3 +827,31 @@ credentials that this session does not have.
   (box-adb 18, box-cli 20, box-mcp 14, box-mirror 19, mirror spec 12, box-proto 12, box-ui 4,
   box-client 2, box-agent 2; 13 ignored total).
 - TC-RL2 PASS: both READMEs updated with the four commands.
+
+---
+
+## Iteration 20 (2026-12-21) — REFACTOR_PLAN 3.3 tail: box-mirror build.rs
+
+### Audit findings (evidence)
+- `crates/box-mirror/build.rs` was a 13-line `main` mixing the `cc` build and four framework links; REFACTOR_PLAN 3.3 asks for a `link_videotoolbox()` helper with unchanged `cargo:` output.
+- Repo scan: no `TODO`/`FIXME`/`unimplemented!` markers remain, and `benchmarks/annexb.c` is referenced nowhere (leftover file; removal needs elevation).
+- `--locked` runs were not part of the loop evidence even though README documents them.
+
+### Solution choices
+- A. Leave build.rs as is.
+- B. Extract `link_videotoolbox()` behind `#[cfg(target_os = "macos")]`, loop over the frameworks, and verify with locked test/clippy runs.
+- C. Move the C compilation to a `cc` crate wrapper.
+- D. Remove the build script entirely (needs prebuilt objects).
+
+### Decision
+Chosen: **B**. It is the plan's own wording, keeps the emitted `cargo:` directives identical, and adds locked-mode verification. C/D change the build model without benefit.
+
+### Test cases
+- TC-BR1: `cargo test --workspace --locked` exit 0.
+- TC-BR2: `cargo clippy --workspace --all-targets --locked -- -D warnings` exit 0.
+- TC-BR3: build.rs still compiles on Windows (helper cfg'd out).
+
+### Result
+- TC-BR1 PASS: exit 0.
+- TC-BR2 PASS: exit 0.
+- TC-BR3 PASS: box-mirror build script runs during the test build.
