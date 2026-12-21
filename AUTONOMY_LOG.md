@@ -356,3 +356,44 @@ iteration. All other files are < 400 lines.
 - Fixups: `pub(crate)` widened across the private helper modules and their fields, the
   `FrameDecoder` trait, and the `keymap::` module import in gui.rs; a one-line off-by-one at the
   end of `run_legacy` was corrected during the move.
+
+---
+
+## Iteration 8 (2026-12-21) — REFACTOR_PLAN Phase 3: split box-device-cli daemon
+
+### Audit findings (evidence)
+- `crates/box-device-cli/src/daemon.rs` was ~1640 lines: info-file helpers, daemon state,
+  output type, dispatch, an 850-line `run_device_in_daemon` with 35 match arms, socket server,
+  process lifecycle and the `init` shell hooks.
+
+### Solution choices
+- A. No split.
+- B. Split by role and extract the big match into per-family helpers with a shared parameter
+  list (`state, cwd, args, global_target, aliases, out`).
+- C. Split only the non-match parts, keep the 850-line function.
+- D. Move each match arm into its own function (35 functions).
+- E. Macro-based arm extraction.
+
+### Decision
+Chosen: **B**. Exact range moves were used for the arms and only three mechanical rewrites
+inside them: `global_target.as_deref()` -> `global_target`, `&aliases` -> `aliases`,
+`return Ok(out)` -> `return Ok(())`. Family handlers keep the identical arm bodies, and the
+dispatcher keeps the original unknown-command error. C leaves an 850-line function; D is
+boilerplate-heavy; E hides control flow in macros.
+Benchmark: largest file before ~1640 -> after 217; no test count change.
+
+### Test cases
+- TC-D1: `cargo test -p box-device-cli` exit 0 (19 passed).
+- TC-D2: `cargo clippy -p box-device-cli --all-targets -- -D warnings` exit 0.
+- TC-D3: `cargo test --workspace` exit 0.
+
+### Result
+- TC-D1 PASS: exit 0, `19 passed; 0 failed`.
+- TC-D2 PASS: exit 0.
+- TC-D3 PASS: exit 0.
+- Sizes: daemon.rs 17, info.rs 114, state.rs 151, output.rs 44, dispatch.rs 48, server.rs 190,
+  init.rs 217, device_ops.rs 156, device_ops/{screen 180, capture 168, host 173, ports 136,
+  apps 166}.
+- Open in the same crate: `lib.rs` 1096, `record.rs` 674, `bin/box-adb.rs` 574 (next iterations).
+- Fixups: `pub(crate)` visibility across daemon modules, imports corrected per module, and
+  `cargo fix` removed the unused imports left by the extraction.
