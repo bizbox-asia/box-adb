@@ -676,3 +676,45 @@ Benchmark: box-adb 23 tests with both features in ~2 s (no device); max file 300
   paths; `BOX_ADB_TRANSPORT` is the default.
 - Remaining: shim control-socket bridge with mock-shim tests (box-client), Phase 5 cleanup/docs,
   two integration test files still > 400 lines.
+
+---
+
+## Iteration 16 (2026-12-21) — Oversized integration tests + box-client shim bridge
+
+### Audit findings (evidence)
+- `crates/box-device-cli/tests/compat.rs` 607+ lines and
+  `crates/box-mirror/tests/tier1_tier2_mirror_spec.rs` 583+ lines, both integration crates with
+  shared helpers. `compat.rs` is `#![cfg(unix)]`, so on this Windows host it compiles to zero
+  tests (pre-existing behavior, verified: `running 0 tests`).
+- `box-client` had `RemoteClient` but no way to attach to the legacy shim control socket.
+
+### Solution choices
+- A. Skip.
+- B. Keep helpers in each test root and move test blocks into `#[path]` submodules; add
+  `connect_shim` in box-client behind `legacy-shim` with in-process mock ADB + mock shim tests.
+- C. Convert the integration tests to unit tests.
+- D. Put `connect_shim` in box-cli instead of box-client.
+- E. Only split the tests.
+
+### Decision
+Chosen: **B**. C changes what the tests exercise (separate binary processes live in the
+integration crate). D puts the `RemoteClient` knowledge outside the crate that owns it.
+Benchmark: largest test file 607 -> 278; box-client tests 2 -> 4 with the feature.
+
+### Test cases
+- TC-S1: `cargo test --workspace` exit 0 (compat stays 0 on Windows, mirror spec 12).
+- TC-S2: `cargo test -p box-client --features legacy-shim` exit 0 (4 passed).
+- TC-S3: `cargo clippy -p box-client --all-targets --features legacy-shim -- -D warnings` exit 0.
+- TC-S4: `cargo clippy --workspace --all-targets -- -D warnings` exit 0.
+- TC-S5: every integration test file < 400 lines.
+
+### Result
+- TC-S1 PASS: exit 0.
+- TC-S2 PASS: `4 passed; 0 failed`.
+- TC-S3 PASS: exit 0.
+- TC-S4 PASS: exit 0.
+- TC-S5 PASS: compat.rs 32 (+ adb_compat 278, opt 167, pkg 138), mirror spec 218 (+ tier1 128,
+  tier2 240).
+- `connect_shim(adb, serial, max_size)` acquires a fresh forward, reuses a running shim after a
+  ping, otherwise launches `app_process ... Server ... pixel5_remote_ctrl` and retries; the two
+  tests cover both paths against an in-process mock ADB server and mock shim.
