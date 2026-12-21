@@ -7,6 +7,7 @@ mod client;
 mod device;
 mod error;
 mod forward;
+mod legacy;
 mod logcat;
 mod shell;
 mod sync;
@@ -25,6 +26,9 @@ pub use device::{
 };
 pub use error::AdbError;
 pub use forward::{ForwardEntry, ForwardLease, ReverseEntry, ReverseLease};
+pub use legacy::{AdbBackend, NativeBackend};
+#[cfg(feature = "legacy-cli")]
+pub use legacy::LegacyCliBackend;
 pub use logcat::LogcatStream;
 pub use shell::ShellResult;
 pub use sync::{DirEntry, SYNC_MAX_CHUNK};

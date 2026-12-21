@@ -589,3 +589,45 @@ break documented commands. Package-level references were limited to the release 
   box-mirror.exe.
 - Remaining: `box-device-client/src/lib.rs` is 401 lines (1 over the target) and two integration
   test files exceed 400; REFACTOR_PLAN phases 4 (legacy adapters) and 5 (cleanup/docs) remain.
+
+---
+
+## Iteration 14 (2026-12-21) — Phase 3 tail (box-client) + Phase 4 first slice (legacy CLI backend)
+
+### Audit findings (evidence)
+- `crates/box-device-client/src/lib.rs` measured 437 lines (not 401): `RemoteClient` + error +
+  tests in one file.
+- `box-adb` had no backend abstraction; the only transport was the native ADB client.
+- The host has Platform Tools `adb` available (`C:\adb\adb.exe`), so the legacy CLI path is real.
+
+### Solution choices
+- A. Skip both items.
+- B. Split box-client into lib/error/client/tests only.
+- C. B + add `AdbBackend` trait, `NativeBackend`, and feature-gated `LegacyCliBackend` in box-adb
+  with fake-adb tests.
+- D. Implement the legacy adapter as a separate crate.
+- E. Implement both legacy backends (CLI + old Java shim) now.
+
+### Decision
+Chosen: **C**. E needs the old `Server.java` shim protocol and a device for regression, which this
+headless host cannot provide; D adds a crate for ~120 lines. The feature stays off by default
+(`legacy-cli`), so the shipped behavior is unchanged.
+Fake-adb benchmark: 4 tests exercise devices/shell/forward/reverse argv and error mapping in
+~0.5 s with no device.
+
+### Test cases
+- TC-LC1: `cargo test -p box-client` exit 0, files < 400 lines.
+- TC-LC2: `cargo test -p box-adb --features legacy-cli` exit 0 (21 tests incl. 4 fake-adb).
+- TC-LC3: `cargo test --workspace` exit 0.
+- TC-LC4: `cargo clippy --workspace --all-targets -- -D warnings` and with
+  `-p box-adb --features legacy-cli` exit 0.
+
+### Result
+- TC-LC1 PASS: box-client lib.rs 8, client.rs 345, error.rs 30, tests.rs 29, agent.rs 302.
+- TC-LC2 PASS: `21 passed; 0 failed`.
+- TC-LC3 PASS: exit 0.
+- TC-LC4 PASS: both exit 0.
+- The fake `adb` is a `.cmd` on Windows and a shell script elsewhere; the Windows batch matcher
+  had to match on the quoted argument tail (`getprop`) because Rust quotes spaced batch arguments.
+- Remaining for Phase 4: `LegacyShimBackend` (old Java shim protocol) and `--transport` /
+  `BOX_ADB_TRANSPORT` selection wiring; Phase 5 cleanup/docs still open.
