@@ -33,7 +33,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 
 - [x] ✅ Pure-Rust ADB client over the local ADB server
 - [x] ✅ Multi-device targeting (`-s`, `--serial=`, `ANDROID_SERIAL`, `-d`, `-e`)
-- [x] ✅ Friendly device aliases in `~/.config/box-remote/devices.conf`
+- [x] ✅ Friendly device aliases in `~/.config/box-adb/devices.conf`
 - [x] ✅ Wireless pairing / connect / disconnect
 - [x] ✅ Direct USB discovery without the ADB server
 - [x] ✅ Resident daemon + zero-fork shell integration (`init zsh|bash|powershell`)

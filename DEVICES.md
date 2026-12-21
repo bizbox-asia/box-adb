@@ -1,9 +1,9 @@
-# Danh sách Thiết bị & Quản lý Kênh (`box-remote`)
+# Danh sách Thiết bị & Quản lý Kênh (`box-adb`)
 
 > [!WARNING]
 > `android-shim/` và `pixel5-remote.sh` đã ngừng dùng (deprecated) và sẽ bị xóa sau bản phát hành tiếp theo. Dùng `box-adb device ...` hoặc `box-mirror` thay thế.
 
-Aliases được lưu tại `~/.config/box-remote/devices.conf` (quản lý qua `box-device-cli alias` / `box-device-cli devices`).
+Aliases được lưu tại `~/.config/box-adb/devices.conf` (quản lý qua `box-device-cli alias` / `box-device-cli devices`).
 
 ---
 

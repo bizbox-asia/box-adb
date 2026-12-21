@@ -181,7 +181,7 @@ Each release archive contains one `box-adb` executable for its platform, with th
 
 Use `box-adb.exe` on Windows. Screen mirror works across macOS (VideoToolbox), Windows, and Linux (static OpenH264). ADB commands retain Platform Tools syntax, output, and exit status — and `-s <alias>` / `ANDROID_SERIAL=<alias>` resolve saved aliases automatically. For zero-friction migration, add `alias adb="box-adb"` and `alias scrcpy="box-adb mirror"` (or symlink `adb`/`scrcpy` to `box-adb`). Set `BOX_ADB_ADB_PATH` if the official ADB executable lives outside `PATH`. Connect an Android device with USB debugging enabled.
 
-The OpenCode installer accepts `BOX_ADB_INSTALL_BINARY=/path/to/box-adb ./install-opencode-mcp.sh`. It installs the unified binary and compatibility links for the old command names. Existing aliases stay in `~/.config/box-remote/devices.conf`.
+The OpenCode installer accepts `BOX_ADB_INSTALL_BINARY=/path/to/box-adb ./install-opencode-mcp.sh`. It installs the unified binary and compatibility links for the old command names. Existing aliases stay in `~/.config/box-adb/devices.conf`.
 
 When upgrading a device that has an older Box agent running, close the legacy mirror and run `box-adb device upgrade-agent SERIAL_OR_ALIAS`. It hands off Android's UI automation session on the selected device.
 

@@ -17,7 +17,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | **Direct USB Discovery** | `box-adb device --direct-usb devices` | ✅ | ✅ | ✅ | Lists USB Android devices directly without Platform Tools ADB server |
 | **Transport Selection** | `box-adb device --transport <native\|legacy-cli\|legacy-shim> ...` | ✅ | ✅ | ✅ | `BOX_ADB_TRANSPORT` sets the default; legacy backends require the `legacy-cli` / `legacy-shim` cargo features |
 | **MCP Server (30 AI tools)** | `box-adb mcp` | ✅ | ✅ | ✅ | JSON-RPC over stdio (`--help` supported); multi-device via `serial` |
-| **Device Aliases** | `box-adb device alias ...` | ✅ | ✅ | ✅ | Stored in `~/.config/box-remote/devices.conf` (`%USERPROFILE%` on Windows) |
+| **Device Aliases** | `box-adb device alias ...` | ✅ | ✅ | ✅ | Stored in `~/.config/box-adb/devices.conf` (`%USERPROFILE%` on Windows) |
 | **Cross-OS Screen Mirror + Audio** | `box-adb mirror [opts]` | ✅ | ✅ | ✅ | Launches sibling `box-mirror` (`BOX_ADB_MIRROR_PATH`), zero external FFmpeg |
 | **Box Help, Version & Agent ID** | `box-adb --box-help`, `--box-version`, `agent-info` | ✅ | ✅ | ✅ | Works even without Platform Tools `adb` installed |
 
