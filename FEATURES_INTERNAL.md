@@ -4,7 +4,7 @@ Nội bộ — **không copy sang repo public `box-adb`**. Phần nâng cao củ
 learning loop, evaluation và policy chỉ nằm ở repo `adb-remote` và được push
 lên remote `helium`.
 
-Bản public nhẹ nằm ở [`FEATURES.md`](FEATURES.md).
+Bản public nhẹ nằm ở [`FEATURES.md`](FEATURES.md) và [`FEATURES.vi.md`](FEATURES.vi.md).
 
 ## Legend
 
