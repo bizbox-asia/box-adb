@@ -232,3 +232,44 @@ with the least risk before C. D fragments shared helpers and `impl ControlMsg`; 
   tests.rs 212, shm.rs 156, msg.rs 105, consts.rs 5.
 - Note: the split was done with exact line-based extraction scripts; one fixup was needed
   (decode.rs missing the `MAGIC` import).
+
+---
+
+## Iteration 5 (2026-12-21) — REFACTOR_PLAN Phase 3: split box-adb
+
+### Audit findings (evidence)
+- `crates/box-adb/src/lib.rs` was 1895 lines: types, wire helpers, one ~850-line
+  `impl AdbClient`, and a 575-line test module.
+
+### Solution choices
+- A. No split.
+- B. Split by ADB domain into 11 modules + `tests.rs` + `tests/*` and an integration E2E file.
+- C. Only move the `AdbClient` impl into a `methods.rs`, keep types in lib.rs.
+- D. Split into separate crates (`box-adb-core`, `box-adb-sync`, ...).
+- E. Two modules only (types + client).
+
+### Decision
+Chosen: **B**. It follows the plan's module sketch (`error transport client shell sync
+forward logcat wireless apps watch` + `device.rs` for target resolution), keeps one crate, and
+gives every file < 400 lines. D changes the package graph for no behavior gain; C/E leave
+files near 900 lines.
+Benchmark: largest file before 1895 -> after 300; lib.rs 30; test count unchanged.
+
+### Test cases
+- TC-A1: `cargo test -p box-adb` green (16 passed + 6 ignored E2E).
+- TC-A2: `cargo test --workspace` exit 0, no test count change.
+- TC-A3: `cargo clippy -p box-adb --all-targets -- -D warnings` exit 0.
+- TC-A4: every file in `crates/box-adb/src` < 400 lines.
+- TC-A5: public API unchanged (all dependents compile).
+
+### Result
+- TC-A1 PASS: `16 passed; 0 failed; 0 ignored` (lib) + `0 passed; 6 ignored` (device_e2e).
+- TC-A2 PASS: workspace exit 0, identical counts.
+- TC-A3 PASS: clippy exit 0.
+- TC-A4 PASS: lib.rs 30, forward.rs 261, sync.rs 211, tests/mock_sync_shell.rs 300,
+  tests/mock_forward_apps.rs 168, device.rs 163, logcat.rs 162, apps.rs 150, usb.rs 148,
+  shell.rs 96, watch.rs 67, transport.rs 46, wireless.rs 33, error.rs 30, tests.rs 14.
+- TC-A5 PASS: all crates compile; re-exports keep the same root API.
+- Fixups during the move: `AdbClient` fields/`open_stream`/`send_cmd`/`open_transport` became
+  `pub(crate)`, `sanitize_logcat_filter` became `pub(crate)` with a test-only root re-export,
+  and imports were corrected per module.
