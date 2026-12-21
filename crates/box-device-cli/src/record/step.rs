@@ -5,14 +5,22 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::record::guard::{DEFAULT_POLL_MS, DEFAULT_SETTLE_MS, DEFAULT_TIMEOUT_MS, UiCondition};
 use crate::record::ui_target::UiTarget;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActionStep {
     pub argv: Vec<String>,
     pub target: Option<UiTarget>,
     pub ok: Option<bool>,
     pub ms: f64,
+    /// Pre-condition polled before the action runs.
+    pub wait: Option<UiCondition>,
+    /// Post-condition polled after the action runs.
+    pub expect: Option<UiCondition>,
+    pub timeout_ms: u64,
+    pub poll_ms: u64,
+    pub settle_ms: u64,
 }
 
 impl ActionStep {
@@ -29,12 +37,58 @@ impl ActionStep {
         if argv.is_empty() {
             return Err("action line has empty argv".to_owned());
         }
+        let guard = |field: &str| -> Result<Option<UiCondition>, String> {
+            match value.get(field) {
+                None | Some(Value::Null) => Ok(None),
+                Some(raw) => UiCondition::from_json(raw)
+                    .map(Some)
+                    .ok_or_else(|| format!("{field} must contain 'ui' and/or 'ui_absent' selectors")),
+            }
+        };
+        let number = |field: &str, default: u64, max: u64| -> Result<u64, String> {
+            match value.get(field) {
+                None | Some(Value::Null) => Ok(default),
+                Some(raw) => {
+                    let parsed = raw
+                        .as_u64()
+                        .ok_or_else(|| format!("{field} must be a non-negative integer"))?;
+                    if parsed > max {
+                        return Err(format!("{field} must be <= {max}"));
+                    }
+                    Ok(parsed)
+                }
+            }
+        };
+        let timeout_ms = number("timeout_ms", DEFAULT_TIMEOUT_MS, 120_000)?;
+        if timeout_ms == 0 {
+            return Err("timeout_ms must be > 0".to_owned());
+        }
         Ok(Self {
             argv,
             target: value.get("target").and_then(UiTarget::from_json),
             ok: value.get("ok").and_then(Value::as_bool),
             ms: value.get("ms").and_then(Value::as_f64).unwrap_or(0.0),
+            wait: guard("wait")?,
+            expect: guard("expect")?,
+            timeout_ms,
+            poll_ms: number("poll_ms", DEFAULT_POLL_MS, 60_000)?,
+            settle_ms: number("settle_ms", DEFAULT_SETTLE_MS, 10_000)?,
         })
+    }
+
+    pub fn guards_label(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(wait) = &self.wait {
+            parts.push(format!("wait={}", wait.label()));
+        }
+        if let Some(expect) = &self.expect {
+            parts.push(format!("expect={}", expect.label()));
+        }
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", parts.join(" "))
+        }
     }
 }
 

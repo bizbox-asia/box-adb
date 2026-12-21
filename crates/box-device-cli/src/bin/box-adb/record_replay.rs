@@ -79,11 +79,12 @@ pub(crate) fn record_command(args: &[String]) -> Result<(), String> {
                     .map(|target| format!(" target={}", target.label()))
                     .unwrap_or_default();
                 println!(
-                    "#{}\t{status}\t{:.1} ms\t{}{}",
+                    "#{}\t{status}\t{:.1} ms\t{}{}{}",
                     index + 1,
                     step.ms,
                     step.argv.join(" "),
-                    target
+                    target,
+                    step.guards_label()
                 );
             }
         }

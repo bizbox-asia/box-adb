@@ -25,8 +25,14 @@ pub(crate) fn run(
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     match cmd {
         "dump-ui" => {
-            let serial = pick_serial(client, args.get(1).map(String::as_str).or(global_target), aliases)?;
-            let nodes = fast_or_adb_ui_nodes(client, &serial)?;
+            let refresh = args.iter().any(|arg| arg == "--refresh");
+            let explicit = args
+                .iter()
+                .skip(1)
+                .find(|arg| !arg.starts_with('-'))
+                .map(String::as_str);
+            let serial = pick_serial(client, explicit.or(global_target), aliases)?;
+            let nodes = fast_or_adb_ui_nodes(client, &serial, refresh)?;
             for n in nodes.iter().filter(|n| n.clickable || !n.text.is_empty() || !n.content_desc.is_empty()) {
                 let pt = n.bounds.map(|b| b.center());
                 println!(
@@ -184,7 +190,7 @@ pub(crate) fn run(
 }
 
 fn print_snapshot_matches(client: &AdbClient, serial: &str, query: &str) -> Result<(), String> {
-    let nodes = fast_or_adb_ui_nodes(client, serial)?;
+    let nodes = fast_or_adb_ui_nodes(client, serial, false)?;
     let mut matches = find_all(&nodes, &By::TextContains(query));
     matches.extend(find_all(&nodes, &By::DescContains(query)));
     for m in matches {

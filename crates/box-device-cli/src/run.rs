@@ -7,6 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use box_adb::{AdbClient, default_alias_path, load_aliases_checked};
+use box_ui::UiNode;
 
 use crate::alias::save_aliases;
 use crate::commands;
@@ -187,7 +188,10 @@ pub fn replay_actions(
         ..Default::default()
     };
     let started = std::time::Instant::now();
-    let client = if options.semantic && !options.dry_run {
+    let needs_ui = steps
+        .iter()
+        .any(|step| step.wait.is_some() || step.expect.is_some());
+    let client = if !options.dry_run && (options.semantic || needs_ui) {
         AdbClient::connect_default().ok()
     } else {
         None
@@ -208,7 +212,7 @@ pub fn replay_actions(
             let resolved = client.as_ref().and_then(|client| {
                 let serial =
                     pick_serial(client, record::explicit_target(&argv).as_deref(), &aliases).ok()?;
-                let nodes = fast_or_adb_ui_nodes(client, &serial).ok()?;
+                let nodes = fast_or_adb_ui_nodes(client, &serial, true).ok()?;
                 record::find_target(&nodes, target)
             });
             match resolved {
@@ -219,17 +223,50 @@ pub fn replay_actions(
             }
         }
         if options.dry_run {
-            println!("[{number}] {}", argv.join(" "));
+            println!("[{number}] {}{}", argv.join(" "), step.guards_label());
             summary.executed += 1;
             continue;
         }
-        let result = record::without_recording(|| run_with_prog_inner("box-adb device", &argv));
+        let mut guarded = step.clone();
+        guarded.argv = argv;
+        let serial_argv = guarded.argv.clone();
+        let mut ui = || -> Result<Vec<UiNode>, String> {
+            let client = client
+                .as_ref()
+                .ok_or_else(|| "no device connection available for wait/expect".to_owned())?;
+            let serial =
+                pick_serial(client, record::explicit_target(&serial_argv).as_deref(), &aliases)?;
+            fast_or_adb_ui_nodes(client, &serial, true)
+        };
+        let mut exec = |argv: &[String]| {
+            record::without_recording(|| run_with_prog_inner("box-adb device", argv))
+        };
+        let mut sleep = |ms: u64| thread::sleep(Duration::from_millis(ms));
+        let result = record::run_step_guarded(&guarded, &mut ui, &mut exec, &mut sleep);
         summary.executed += 1;
         match result {
-            Ok(()) => summary.ok += 1,
-            Err(err) => {
+            Ok(outcome) => {
+                summary.ok += 1;
+                summary.polls += outcome.polls;
+                summary.wait_ms += outcome.wait_ms;
+                if outcome.waited {
+                    summary.waits_ok += 1;
+                }
+                if outcome.expected {
+                    summary.expects_ok += 1;
+                }
+            }
+            Err(failure) => {
                 summary.failed += 1;
-                eprintln!("[{number}] failed: {err}");
+                summary.polls += failure.outcome.polls;
+                summary.wait_ms += failure.outcome.wait_ms;
+                if failure.message.starts_with("wait timed out") {
+                    summary.wait_timeouts += 1;
+                }
+                if failure.message.starts_with("expect failed") {
+                    summary.expect_failures += 1;
+                }
+                eprintln!("[{number}] failed: {}", failure.message);
                 if !options.keep_going {
                     summary.skipped += steps.len() - number;
                     break;
