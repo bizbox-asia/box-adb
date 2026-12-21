@@ -795,3 +795,35 @@ test-only helper. The bin-doc exclusion is one manifest line.
 - TC-F4 PASS: both exit 0.
 - Blocked items needing an elevated session: physical crate-directory renames, benchmark
   relocation (file rename/delete), removal of the deprecated shim.
+
+---
+
+## Iteration 19 (2026-12-21) — Release-mode verification and Testing docs
+
+### Audit findings (evidence)
+- Every run so far used the debug profile; the release profile has `lto = "thin"`,
+  `codegen-units = 1`, `strip` and `panic = "abort"`, so optimized codegen could behave
+  differently.
+- The README Testing section only listed `cargo test --workspace --locked`, while the loop now
+  enforces clippy, all-features tests and rustdoc warnings.
+
+### Solution choices
+- A. Skip release testing.
+- B. Run `cargo test --workspace --release` and document the full verification matrix in
+  README/README.vi.
+- C. Run only `cargo build --release`.
+- D. Add a CI workflow file instead of docs.
+
+### Decision
+Chosen: **B**. C does not execute tests; D would need a CI provider decision and network
+credentials that this session does not have.
+
+### Test cases
+- TC-RL1: `cargo test --workspace --release` exit 0 with the same counts as debug.
+- TC-RL2: README.md and README.vi.md Testing sections list test, clippy, all-features and doc.
+
+### Result
+- TC-RL1 PASS: exit 0 in 265.5 s; counts identical to the debug run
+  (box-adb 18, box-cli 20, box-mcp 14, box-mirror 19, mirror spec 12, box-proto 12, box-ui 4,
+  box-client 2, box-agent 2; 13 ignored total).
+- TC-RL2 PASS: both READMEs updated with the four commands.

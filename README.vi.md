@@ -235,6 +235,9 @@ Tài liệu: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ```sh
 cargo test --workspace --locked
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
 Xem [TEST_CASES.md](TEST_CASES.md) để chạy test trên thiết bị và nghiệm thu release.
