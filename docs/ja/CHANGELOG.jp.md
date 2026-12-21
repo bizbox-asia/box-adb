@@ -1,6 +1,6 @@
 # 変更履歴（Changelog）
 
-[English](CHANGELOG.md) · [Tiếng Việt](CHANGELOG.vi.md) · [简体中文](CHANGELOG.cn.md) · [繁體中文](CHANGELOG.hk.md) · [日本語](CHANGELOG.jp.md) · [Русский](CHANGELOG.ru.md)
+[English](../CHANGELOG.md) · [Tiếng Việt](../vi/CHANGELOG.vi.md) · [简体中文](../zh-CN/CHANGELOG.cn.md) · [繁體中文](../zh-HK/CHANGELOG.hk.md) · [日本語](CHANGELOG.jp.md) · [Русский](../ru/CHANGELOG.ru.md)
 
 ---
 
@@ -26,10 +26,10 @@
 - **クロスプラットフォーム画面ミラーリング：** **macOS、Windows、Linux** で音声付きの完全なミラーリング。外部 FFmpeg は不要です。
 - **単一・複数端末の操作が高速化：** 日常操作も複数端末の並列実行も大幅に改善。
 - **AI Agent ツールキットの拡張：** MCP ツールが 25 から **30** に増え、ワイヤレス設定、クリップボード、端末ログを追加。
-- **新しいドキュメントと移行ガイド：** `adb` / `scrcpy` / `box-adb` のコマンド対応表（[`CLI_MATRIX.md`](CLI_MATRIX.md)）とバイリンガル benchmark（[`BENCHMARK.md`](BENCHMARK.md)）を追加。
+- **新しいドキュメントと移行ガイド：** `adb` / `scrcpy` / `box-adb` のコマンド対応表（[`CLI_MATRIX.md`](../CLI_MATRIX.md)）とバイリンガル benchmark（[`BENCHMARK.md`](../BENCHMARK.md)）を追加。
 
 ### 改善
-- スクリーンショット、UI ツリー取得、タッチ/キー入力、セッション再接続が大きく高速化（[`BENCHMARK.md`](BENCHMARK.md) 参照）。
+- スクリーンショット、UI ツリー取得、タッチ/キー入力、セッション再接続が大きく高速化（[`BENCHMARK.md`](../BENCHMARK.md) 参照）。
 - 安定性・セキュリティを向上し、旧バージョンの端末のアップグレードを滑らかにしました。
 - `v0.2.0` のビジュアルと macOS、Linux、Windows のリリースパッケージを更新。
 

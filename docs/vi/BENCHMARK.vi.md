@@ -1,6 +1,6 @@
 # Kết quả Benchmark `box-adb` v0.2.0
 
-[English](BENCHMARK.md) | [Tiếng Việt](BENCHMARK.vi.md)
+[English](../BENCHMARK.md) | [Tiếng Việt](BENCHMARK.vi.md)
 
 - **Phiên bản:** `box-adb v0.2.0` (CLI gọn nhẹ `2.7 MB`, không phụ thuộc FFmpeg ngoài)
 - **Thiết bị đo thực tế (USB):**

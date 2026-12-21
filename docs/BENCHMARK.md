@@ -1,6 +1,6 @@
 # `box-adb` v0.2.0 Benchmark Results
 
-[English](BENCHMARK.md) | [Tiếng Việt](BENCHMARK.vi.md)
+[English](BENCHMARK.md) | [Tiếng Việt](vi/BENCHMARK.vi.md)
 
 - **Release:** `box-adb v0.2.0` (`2.7 MB` standalone CLI, zero external FFmpeg dependency)
 - **Devices tested (USB):**

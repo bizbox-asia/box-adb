@@ -1,6 +1,6 @@
 # `box-adb` v0.2.0 CLI Matrix & Migration Guide (`adb` / `scrcpy` → `box-adb`)
 
-[English](CLI_MATRIX.md) · [Tiếng Việt](CLI_MATRIX.vi.md)
+[English](CLI_MATRIX.md) · [Tiếng Việt](vi/CLI_MATRIX.vi.md)
 
 A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`box-adb v0.2.0`** across **macOS**, **Linux**, and **Windows**.
 

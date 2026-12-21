@@ -6,7 +6,7 @@
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.md)
+[English](README.md) · [Tiếng Việt](docs/vi/README.vi.md) · [Changelog](docs/CHANGELOG.md)
 
 > **Heads-up** — box-adb isn't open source yet. For now, feel free to try it out in a sandbox, and tell us which features you'd like to see next.
 
@@ -32,9 +32,20 @@ It is built for teams that drive real Android phones from a Mac: Pixel 5 (`redfi
 - **Screen mirror** with input in `box-mirror`.
 - **Device watcher** — the device list updates itself when phones are plugged in or removed.
 
+## Released features
+
+> **Why teams switch from `adb` + `scrcpy`:** one warm Rust toolkit replaces slow process spawns, brittle coordinate taps, and separate mirroring/agent scripts. Full checklist: [`FEATURES.md`](docs/FEATURES.md) · [`FEATURES.vi.md`](docs/vi/FEATURES.vi.md).
+
+- **Sub-4 ms UI & 1.5 ms frames** — resident daemon + shared-memory screenshots (`dump-ui`, `find-text`, `tap-text`) with automatic `uiautomator`/ADB fallback when an agent isn't installed.
+- **Tap by meaning, not coordinates** — `tap-text` finds & taps in one round-trip; `record` / `replay` re-resolves UI targets semantically with composite identity (`id` + `text`/`desc`) and `wait` / `expect` guards so flows don't break when layouts shift.
+- **Flawless Vietnamese & emoji input** — direct UTF-8 injection (`tap`, `swipe`, `long-press`, `key`, clipboard) with zero Telex keyboard mangling.
+- **Zero-fork drop-in CLI** — `init zsh|bash|powershell`, friendly aliases (`pixel5`, `zfold3`), multi-device targeting (`-s`, `-d`, `-e`), wireless pairing, direct USB discovery, `push`/`pull`/`ls`, `install` (`-r -t -d -g -l`), `upgrade-agent`.
+- **Built-in `box-mirror`** — low-latency video + audio + mouse/keyboard + two-way clipboard + `-r` recording + custom keymaps (`-S`, `-w`, `-t`, `--max-fps`) across macOS, Linux, and Windows.
+- **AI-agent native (30 MCP tools)** — stdio JSON-RPC server with multi-device `serial` routing and `BOX_REMOTE_READ_ONLY_SHELL` safety lock.
+
 ## Benchmark
 
-Measured live over USB on **Galaxy Z Fold 3 (Android 15)** and **Pixel 5 (Android 14)** on 2026-12-21. Lower is better. Full single-device and dual-device tables: [`BENCHMARK.md`](BENCHMARK.md) · [`BENCHMARK.vi.md`](BENCHMARK.vi.md).
+Measured live over USB on **Galaxy Z Fold 3 (Android 15)** and **Pixel 5 (Android 14)** on 2026-12-21. Lower is better. Full single-device and dual-device tables: [`BENCHMARK.md`](docs/BENCHMARK.md) · [`BENCHMARK.vi.md`](docs/vi/BENCHMARK.vi.md).
 
 | Task | adb / scrcpy 5.1 | box-adb v0.2.0 | Speedup |
 | :--- | ---: | ---: | ---: |
@@ -224,12 +235,11 @@ Docs: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Documentation
 
-- [`CHANGELOG.md`](CHANGELOG.md) — release history ([Tiếng Việt](CHANGELOG.vi.md))
-- [`CLI_MATRIX.md`](CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI matrix, OS support & migration guide ([Tiếng Việt](CLI_MATRIX.vi.md))
-- [`BENCHMARK.md`](BENCHMARK.md) — bilingual benchmark numbers ([Tiếng Việt](BENCHMARK.vi.md))
-- [`DEVICES.md`](DEVICES.md) — supported devices, aliases and apps
-- [`ROADMAP_PLAN.md`](ROADMAP_PLAN.md) — feature roadmap
-- [`TEST_CASES.md`](TEST_CASES.md) — test plan and cases
+- [`FEATURES.md`](docs/FEATURES.md) — feature checklist & status ([Tiếng Việt](docs/vi/FEATURES.vi.md))
+- [`CHANGELOG.md`](docs/CHANGELOG.md) — release history ([Tiếng Việt](docs/vi/CHANGELOG.vi.md))
+- [`CLI_MATRIX.md`](docs/CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI matrix, OS support & migration guide ([Tiếng Việt](docs/vi/CLI_MATRIX.vi.md))
+- [`BENCHMARK.md`](docs/BENCHMARK.md) — bilingual benchmark numbers ([Tiếng Việt](docs/vi/BENCHMARK.vi.md))
+- [`DEVICES.md`](docs/DEVICES.md) — supported devices, aliases and apps
 
 ## Testing
 
@@ -240,10 +250,8 @@ cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
-See [TEST_CASES.md](TEST_CASES.md) for device tests and release acceptance checks.
-
 ## License
 
-`box-adb` itself is copyright © Bizbox Asia.
+`box-adb` itself is copyright © Bizbox.asia.
 
 The release uses Android SDK Platform Tools installed on the host. AOSP ADB and libusb licensing information applies to that separately obtained distribution. Component attributions are recorded in [NOTICE](NOTICE).

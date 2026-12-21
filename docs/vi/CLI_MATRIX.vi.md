@@ -1,6 +1,6 @@
 # Bảng đối chiếu lệnh & Hướng dẫn chuyển đổi `box-adb` v0.2.0 (`adb` / `scrcpy` → `box-adb`)
 
-[English](CLI_MATRIX.md) · [Tiếng Việt](CLI_MATRIX.vi.md)
+[English](../CLI_MATRIX.md) · [Tiếng Việt](CLI_MATRIX.vi.md)
 
 Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`box-adb v0.2.0`** trên **macOS**, **Linux** và **Windows**.
 

@@ -6,11 +6,11 @@
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.vi.md)
+[English](../../README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.vi.md)
 
 > **Lưu ý** — box-adb hiện chưa open source. Mọi người cứ thử nghiệm trong môi trường sandbox, và góp ý luôn tính năng bạn muốn có ở bản sau nhé.
 
-![box-adb — Viết lại ADB bằng Rust. Nhanh hơn tới 823 lần.](pr-images/box-adb-pr-1-benchmark_vi.png)
+![box-adb — Viết lại ADB bằng Rust. Nhanh hơn tới 823 lần.](../../pr-images/box-adb-pr-1-benchmark_vi.png)
 
 ## box-adb là gì?
 
@@ -32,9 +32,20 @@ ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự �
 - **Chiếu màn hình** kèm điều khiển trong `box-mirror`.
 - **Theo dõi thiết bị** — danh sách tự cập nhật khi cắm hoặc rút máy.
 
+## Tính năng đã phát hành
+
+> **Vì sao chuyển từ `adb` + `scrcpy` sang `box-adb`:** một bộ công cụ Rust giữ phiên nóng thay thế hoàn toàn cảnh chờ khởi động tiến trình, kịch bản tap toạ độ dễ gãy và việc phải ghép nhiều tool rời rạc. Danh sách đầy đủ: [`FEATURES.vi.md`](FEATURES.vi.md) · [`FEATURES.md`](../FEATURES.md).
+
+- **Đọc UI dưới 4 ms & chụp màn hình 1.5 ms** — daemon thường trú + shared memory (`dump-ui`, `find-text`, `tap-text`), tự động fallback sang `uiautomator`/ADB khi máy chưa có agent.
+- **Tap theo ngữ nghĩa, không đoán toạ độ** — `tap-text` tìm và chạm chỉ trong một kết nối; `record` / `replay` tự phân giải lại nút UI theo danh tính tổ hợp (`id` + `text`/`desc`) kèm guard `wait` / `expect`, không hỏng flow khi giao diện xê dịch.
+- **Gõ tiếng Việt có dấu & emoji chuẩn xác** — bơm thẳng UTF-8 (`tap`, `swipe`, `long-press`, `key`, clipboard), không bị bàn phím Telex làm biến dạng chữ.
+- **Thay thế `adb` không cần đổi thói quen** — `init zsh|bash|powershell` zero-fork, alias thiết bị (`pixel5`, `zfold3`), đa thiết bị (`-s`, `-d`, `-e`), pair Wi-Fi, dò USB trực tiếp, `push`/`pull`/`ls`, `install` (`-r -t -d -g -l`), `upgrade-agent`.
+- **Tích hợp sẵn `box-mirror`** — truyền hình + âm thanh độ trễ thấp, chuột/bàn phím, clipboard 2 chiều, quay màn hình (`-r`), keymap tuỳ chỉnh (`-S`, `-w`, `-t`, `--max-fps`) trên macOS, Linux và Windows.
+- **Sinh ra cho AI agent (30 công cụ MCP)** — server stdio JSON-RPC hỗ trợ đa thiết bị qua `serial` và khoá an toàn chỉ đọc (`BOX_REMOTE_READ_ONLY_SHELL`).
+
 ## Benchmark
 
-Đo thực tế qua USB trên **Galaxy Z Fold 3 (Android 15)** và **Pixel 5 (Android 14)** ngày 2026-12-21. Thấp hơn là tốt hơn. Bảng đầy đủ đơn máy và chạy song song 2 máy: [`BENCHMARK.vi.md`](BENCHMARK.vi.md) · [`BENCHMARK.md`](BENCHMARK.md).
+Đo thực tế qua USB trên **Galaxy Z Fold 3 (Android 15)** và **Pixel 5 (Android 14)** ngày 2026-12-21. Thấp hơn là tốt hơn. Bảng đầy đủ đơn máy và chạy song song 2 máy: [`BENCHMARK.vi.md`](BENCHMARK.vi.md) · [`BENCHMARK.md`](../BENCHMARK.md).
 
 | Thao tác | adb / scrcpy 5.1 | box-adb v0.2.0 | Tăng tốc |
 | :--- | ---: | ---: | ---: |
@@ -49,11 +60,11 @@ ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự �
 
 Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi lệnh, còn `box-adb` giữ phiên nóng. Đó chính là phần "không công bằng" — và cũng chính là thứ người dùng cảm nhận.
 
-![Góc tranh cãi — Đúng — nhưng người dùng chỉ thấy độ trễ.](pr-images/box-adb-pr-2-controversy_vi.png)
+![Góc tranh cãi — Đúng — nhưng người dùng chỉ thấy độ trễ.](../../pr-images/box-adb-pr-2-controversy_vi.png)
 
 ## So sánh tính năng
 
-![So sánh tính năng — adb vs scrcpy vs box-adb](pr-images/box-adb-pr-3-comparison_vi.png)
+![So sánh tính năng — adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_vi.png)
 
 | Tính năng | adb | scrcpy | box-adb |
 | :--- | :---: | :---: | :---: |
@@ -224,12 +235,11 @@ Tài liệu: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Tài liệu
 
-- [`CHANGELOG.vi.md`](CHANGELOG.vi.md) — nhật ký thay đổi các phiên bản ([English](CHANGELOG.md))
-- [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md) — bảng lệnh `adb` | `scrcpy` | `box-adb`, hỗ trợ OS & hướng dẫn chuyển đổi ([English](CLI_MATRIX.md))
-- [`BENCHMARK.vi.md`](BENCHMARK.vi.md) — số đo benchmark song ngữ ([English](BENCHMARK.md))
-- [`DEVICES.md`](DEVICES.md) — thiết bị, alias và app hỗ trợ
-- [`ROADMAP_PLAN.md`](ROADMAP_PLAN.md) — lộ trình tính năng
-- [`TEST_CASES.md`](TEST_CASES.md) — kế hoạch và các ca kiểm thử
+- [`FEATURES.vi.md`](FEATURES.vi.md) — bảng tính năng & trạng thái ([English](../FEATURES.md))
+- [`CHANGELOG.vi.md`](CHANGELOG.vi.md) — nhật ký thay đổi các phiên bản ([English](../CHANGELOG.md))
+- [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md) — bảng lệnh `adb` | `scrcpy` | `box-adb`, hỗ trợ OS & hướng dẫn chuyển đổi ([English](../CLI_MATRIX.md))
+- [`BENCHMARK.vi.md`](BENCHMARK.vi.md) — số đo benchmark song ngữ ([English](../BENCHMARK.md))
+- [`DEVICES.md`](../DEVICES.md) — thiết bị, alias và app hỗ trợ
 
 ## Kiểm thử
 
@@ -240,10 +250,8 @@ cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
-Xem [TEST_CASES.md](TEST_CASES.md) để chạy test trên thiết bị và nghiệm thu release.
-
 ## Giấy phép
 
-Bản thân `box-adb` thuộc bản quyền © Bizbox Asia.
+Bản thân `box-adb` thuộc bản quyền © Bizbox.asia.
 
-Bản phát hành dùng Android SDK Platform Tools trên máy host. Thông tin giấy phép AOSP ADB và libusb áp dụng cho bản Platform Tools được cài riêng. Xem [NOTICE](NOTICE) để biết ghi công các thành phần.
+Bản phát hành dùng Android SDK Platform Tools trên máy host. Thông tin giấy phép AOSP ADB và libusb áp dụng cho bản Platform Tools được cài riêng. Xem [NOTICE](../../NOTICE) để biết ghi công các thành phần.

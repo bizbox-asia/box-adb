@@ -1,6 +1,6 @@
 # 更新日誌（Changelog）
 
-[English](CHANGELOG.md) · [Tiếng Việt](CHANGELOG.vi.md) · [简体中文](CHANGELOG.cn.md) · [繁體中文](CHANGELOG.hk.md) · [日本語](CHANGELOG.jp.md) · [Русский](CHANGELOG.ru.md)
+[English](../CHANGELOG.md) · [Tiếng Việt](../vi/CHANGELOG.vi.md) · [简体中文](../zh-CN/CHANGELOG.cn.md) · [繁體中文](CHANGELOG.hk.md) · [日本語](../ja/CHANGELOG.jp.md) · [Русский](../ru/CHANGELOG.ru.md)
 
 ---
 
@@ -26,10 +26,10 @@
 - **跨平台螢幕鏡像：** 在 **macOS、Windows 和 Linux** 上完整鏡像並支援音訊——無需另裝 FFmpeg。
 - **單機與多機控制更快：** 日常操作和多台手機並行執行都有明顯提升。
 - **擴充 AI Agent 工具集：** MCP 工具由 25 個增至 **30 個**，新增無線配對、剪貼簿與裝置日誌。
-- **新文件與遷移指南：** 新增 `adb` / `scrcpy` / `box-adb` 指令對照表（[`CLI_MATRIX.md`](CLI_MATRIX.md)）與雙語 benchmark 表（[`BENCHMARK.md`](BENCHMARK.md)）。
+- **新文件與遷移指南：** 新增 `adb` / `scrcpy` / `box-adb` 指令對照表（[`CLI_MATRIX.md`](../CLI_MATRIX.md)）與雙語 benchmark 表（[`BENCHMARK.md`](../BENCHMARK.md)）。
 
 ### 改進
-- 截圖、UI 樹讀取、觸控/按鍵輸入與連線重連都有明顯加速（見 [`BENCHMARK.md`](BENCHMARK.md)）。
+- 截圖、UI 樹讀取、觸控/按鍵輸入與連線重連都有明顯加速（見 [`BENCHMARK.md`](../BENCHMARK.md)）。
 - 提升穩定性與安全性，並讓舊版本裝置升級更順暢。
 - 更新 `v0.2.0` 視覺素材以及 macOS、Linux、Windows 發佈包。
 

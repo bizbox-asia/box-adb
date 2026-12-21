@@ -1,6 +1,6 @@
 # Features & Status
 
-[English](FEATURES.md) · [Tiếng Việt](FEATURES.vi.md)
+[English](FEATURES.md) · [Tiếng Việt](vi/FEATURES.vi.md)
 
 Living checklist of what `box-adb` has and what is planned in the open build.
 

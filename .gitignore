@@ -8,6 +8,7 @@ dist/
 .DS_Store
 
 # Local runtime / personal / scratch files
+docs/internal/
 accounts.md
 automation-failure-notes.md
 session-log.json
@@ -19,3 +20,26 @@ screenshot.jpg
 !pr-images/*.png
 *.apk
 *.log
+
+# Secrets, env & keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.cer
+*.crt
+*.mobileprovision
+adbkey
+adbkey.pub
+*credentials*.json
+*secret*.json
+*secrets*.yaml
+*secrets*.yml
+*secrets*.toml
+id_rsa*
+id_ed25519*

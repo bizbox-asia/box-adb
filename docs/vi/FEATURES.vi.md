@@ -1,6 +1,6 @@
 # Tính năng & Trạng thái
 
-[English](FEATURES.md) · [Tiếng Việt](FEATURES.vi.md)
+[English](../FEATURES.md) · [Tiếng Việt](FEATURES.vi.md)
 
 Checklist sống về những gì `box-adb` đã có và những gì đang dự kiến trong bản mở.
 
