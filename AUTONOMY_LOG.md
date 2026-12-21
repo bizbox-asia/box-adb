@@ -315,3 +315,44 @@ verbatim and the fallback error text is unchanged.
 - Fixups: visibility widened to `pub(crate)` for cross-module helpers, `CachedSession` and its
   fields, `REMOTE_POOL`, `tool_definitions`; imports corrected per module. The test root stays
   intact (shared mock helpers) and only the device-flow tests moved to `tests/device_flows.rs`.
+
+---
+
+## Iteration 7 (2026-12-21) — REFACTOR_PLAN Phase 3: split box-mirror
+
+### Audit findings (evidence)
+- `crates/box-mirror/src/lib.rs` was ~1950 lines: platform decoders (VideoToolbox/OpenH264),
+  clipboard, input mapping, audio ring buffer, quick bar, packet readers, args, legacy start,
+  a ~630-line `run_gui`, entry points and a ~530-line test module.
+
+### Solution choices
+- A. No split.
+- B. Split by role (decoder, clipboard, input, audio, ui, stream, device, args, legacy, gui,
+  entry) and split tests into root + `cli_args` + `packets` submodules.
+- C. Split only tests and leave lib.rs whole.
+- D. One module per struct.
+- E. Split everything except `run_gui`, which stays one file.
+
+### Decision
+Chosen: **B/E hybrid**. Every role module was extracted; `run_gui` remains a single function in
+`gui.rs` because splitting a 630-line event loop means rewriting the mutable state captured by
+the loop - a behavior-changing refactor that cannot be E2E-verified on this headless host.
+Follow-up item: extract setup/teardown phases of `run_gui` with a state struct in a later
+iteration. All other files are < 400 lines.
+
+### Test cases
+- TC-RM1: `cargo test -p box-mirror` exit 0 (19 passed + 2 ignored + 12 integration).
+- TC-RM2: `cargo clippy -p box-mirror --all-targets -- -D warnings` exit 0.
+- TC-RM3: `cargo test --workspace` exit 0, no count change.
+
+### Result
+- TC-RM1 PASS: exit 0, `19 passed; 0 failed; 2 ignored` and 12 integration tests.
+- TC-RM2 PASS: exit 0.
+- TC-RM3 PASS: workspace exit 0.
+- Sizes after split: lib.rs 24, gui.rs 633 (open), args.rs 220, tests.rs 342,
+  tests/packets.rs 202, tests/cli_args.rs 128, input.rs 143, decoder.rs 133,
+  gpu.rs 304 (pre-existing), keymap.rs 226 (pre-existing), legacy.rs 65, stream.rs 38, ui.rs 34,
+  audio.rs 31, device.rs 27, clipboard.rs 26, entry.rs 23.
+- Fixups: `pub(crate)` widened across the private helper modules and their fields, the
+  `FrameDecoder` trait, and the `keymap::` module import in gui.rs; a one-line off-by-one at the
+  end of `run_legacy` was corrected during the move.
