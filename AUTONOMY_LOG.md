@@ -756,3 +756,42 @@ Benchmark: docs grep for stale package refs = 0 (excluding the intentional statu
 - TC-P3 PASS: exit 0.
 - Pending (needs elevation): physical crate directory renames; removal of the deprecated shim
   and `legacy-shim` feature is scheduled for after the next release.
+
+---
+
+## Iteration 18 (2026-12-21) — All-features verification and rustdoc gate
+
+### Audit findings (evidence)
+- Every earlier verification used default features; `legacy-cli` + `legacy-shim` had only
+  per-crate runs.
+- `cargo doc` was never part of the loop, and it emitted an output filename collision:
+  the `box-adb` binary and the `box-adb` library both document to `box_adb/index.html`.
+- REFACTOR_PLAN section 3.3 also asks to drop the `#[path = "../../../benchmarks/..."]`
+  includes, but renaming/deleting the administrator-owned files in `benchmarks/` is denied to
+  this session (verified with a reversible rename probe), so the move would leave stale
+  duplicates and was deferred.
+
+### Solution choices
+- A. Skip all-features and docs verification.
+- B. Run `cargo test/clippy --all-features`, add `RUSTDOCFLAGS=-D warnings cargo doc`, and set
+  `doc = false` on the colliding `box-adb` bin.
+- C. Move the benchmark modules anyway and leave duplicates.
+- D. Make the benchmarks real bench targets (requires publicizing private helpers).
+
+### Decision
+Chosen: **B**. C leaves two copies of the same benchmark; D changes the crate API for a
+test-only helper. The bin-doc exclusion is one manifest line.
+
+### Test cases
+- TC-F1: `cargo test --workspace --all-features` exit 0.
+- TC-F2: `cargo clippy --workspace --all-targets --all-features -- -D warnings` exit 0.
+- TC-F3: `RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps` exit 0 with no collision.
+- TC-F4: default `cargo test --workspace` and clippy still exit 0.
+
+### Result
+- TC-F1 PASS: exit 0 (box-adb 23, box-client 4, all other targets unchanged).
+- TC-F2 PASS: exit 0.
+- TC-F3 PASS: exit 0, collision warning gone.
+- TC-F4 PASS: both exit 0.
+- Blocked items needing an elevated session: physical crate-directory renames, benchmark
+  relocation (file rename/delete), removal of the deprecated shim.

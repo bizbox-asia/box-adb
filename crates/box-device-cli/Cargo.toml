@@ -18,6 +18,11 @@ name = "box_cli"
 name = "box-device-cli"
 path = "src/main.rs"
 
+[[bin]]
+name = "box-adb"
+path = "src/bin/box-adb.rs"
+doc = false
+
 [dependencies]
 box-adb = { workspace = true }
 box-client = { workspace = true }
