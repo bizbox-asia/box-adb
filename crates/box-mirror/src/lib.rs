@@ -22,8 +22,8 @@ use std::time::Duration;
 use box_adb::{
     AdbClient, default_alias_path, load_aliases_checked, resolve_target,
 };
-use box_device_client::RemoteClient;
-use box_device_proto::{
+use box_client::RemoteClient;
+use box_proto::{
     AudioPacket, ControlMsg, DisplayPowerMode, TouchAction, VideoPacket,
 };
 
@@ -506,7 +506,7 @@ impl Drop for MirrorCleanupGuard {
         if let Some(handle) = self.video_join.take() {
             let _ = handle.join();
         }
-        let _ = fs::remove_file(box_device_proto::shm::shm_frame_path(&self.serial));
+        let _ = fs::remove_file(box_proto::shm::shm_frame_path(&self.serial));
         if let Some(prev_opt) = self.restore_show_touches.take() {
             let val = prev_opt
                 .as_deref()
@@ -699,7 +699,7 @@ fn start_legacy(
 ) -> Result<(box_adb::ForwardLease, box_adb::ForwardLease, Option<box_adb::ForwardLease>), String> {
     let home = env::var("HOME").unwrap_or_else(|_| ".".to_owned());
     let cfg_dex = std::path::PathBuf::from(&home).join(".config/box-remote/classes.dex");
-    let cfg_so = std::path::PathBuf::from(&home).join(".config/box-remote/libbox_device_agent.so");
+    let cfg_so = std::path::PathBuf::from(&home).join(".config/box-remote/libbox_agent.so");
     let dex_local = [
         Path::new("target/android-shim/classes.dex").to_path_buf(),
         cfg_dex,
@@ -708,14 +708,14 @@ fn start_legacy(
     .find(|p| p.exists())
     .ok_or("classes.dex not found")?;
     let so_local = [
-        Path::new("target/aarch64-linux-android/release/libbox_device_agent.so").to_path_buf(),
+        Path::new("target/aarch64-linux-android/release/libbox_agent.so").to_path_buf(),
         cfg_so,
     ]
     .into_iter()
     .find(|p| p.exists())
-    .ok_or("libbox_device_agent.so not found")?;
+    .ok_or("libbox_agent.so not found")?;
     push_if_needed(adb, serial, &dex_local, "/data/local/tmp/classes.dex", 0o644)?;
-    push_if_needed(adb, serial, &so_local, "/data/local/tmp/libbox_device_agent.so", 0o755)?;
+    push_if_needed(adb, serial, &so_local, "/data/local/tmp/libbox_agent.so", 0o755)?;
 
     let _ = adb.shell(serial, "pkill -f '[c]om.bizbox.boxagent.Server' || true");
     let ctrl_lease = adb
@@ -738,7 +738,7 @@ fn start_legacy(
         let _ = adb_bg.shell_long_lived(
             &serial_bg,
             &format!(
-                "CLASSPATH=/data/local/tmp/classes.dex app_process / com.bizbox.boxagent.Server /data/local/tmp/libbox_device_agent.so pixel5_remote_ctrl pixel5_remote_vid '{aud_arg_owned}' {max_size}"
+                "CLASSPATH=/data/local/tmp/classes.dex app_process / com.bizbox.boxagent.Server /data/local/tmp/libbox_agent.so pixel5_remote_ctrl pixel5_remote_vid '{aud_arg_owned}' {max_size}"
             ),
         );
     });
@@ -783,7 +783,7 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         cleanup.restore_show_touches = Some(prev);
     }
 
-    let embedded = box_device_client::agent::embedded()
+    let embedded = box_client::agent::embedded()
         .map(|agent| agent.start_mirror(&adb, &serial, !opts.no_audio, u32::from(opts.max_size)))
         .transpose()?;
     let legacy = if embedded.is_none() {
@@ -904,7 +904,7 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
 
     let mailbox = Arc::new(gpu::LatestFrameMailbox::new());
     let mailbox_bg = Arc::clone(&mailbox);
-    let shm_path_bg = box_device_proto::shm::shm_frame_path(&serial);
+    let shm_path_bg = box_proto::shm::shm_frame_path(&serial);
     let stop_bg = Arc::clone(&stop_flag);
     let _ = vid_sock.set_read_timeout(Some(Duration::from_secs(2)));
     cleanup.video_join = Some(thread::spawn(move || {
@@ -935,7 +935,7 @@ fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                         let _ = dec.configure(&pkt.payload);
                     } else if let Ok(Some((w, h, buf))) = dec.decode(&pkt.payload) {
                         if last_shm_write.elapsed() >= Duration::from_millis(100) {
-                            let _ = box_device_proto::shm::write_shm_frame(
+                            let _ = box_proto::shm::write_shm_frame(
                                 &shm_path_bg,
                                 w as u32,
                                 h as u32,
@@ -1730,8 +1730,8 @@ tap=space,0.85,0.80
         push_if_needed(
             &adb,
             serial,
-            Path::new("../../target/aarch64-linux-android/release/libbox_device_agent.so"),
-            "/data/local/tmp/libbox_device_agent.so",
+            Path::new("../../target/aarch64-linux-android/release/libbox_agent.so"),
+            "/data/local/tmp/libbox_agent.so",
             0o755,
         )
         .unwrap();
@@ -1747,7 +1747,7 @@ tap=space,0.85,0.80
         thread::spawn(move || {
             let _ = adb_bg.shell(
                 "08101FDD4000BP",
-                "CLASSPATH=/data/local/tmp/classes.dex app_process / com.bizbox.boxagent.Server /data/local/tmp/libbox_device_agent.so pixel5_e2e_ctrl pixel5_e2e_vid '' 1280",
+                "CLASSPATH=/data/local/tmp/classes.dex app_process / com.bizbox.boxagent.Server /data/local/tmp/libbox_agent.so pixel5_e2e_ctrl pixel5_e2e_vid '' 1280",
             );
         });
 
@@ -1881,16 +1881,16 @@ tap=space,0.85,0.80
     fn t13_06_rejects_bad_magic_oversized_and_truncated_before_payload_read() {
         // Max valid length accepted by header validator
         let mut max_hdr = [0u8; 21];
-        max_hdr[0..4].copy_from_slice(&box_device_proto::VIDEO_MAGIC);
-        max_hdr[17..21].copy_from_slice(&(box_device_proto::MAX_FRAME_SIZE as u32).to_be_bytes());
+        max_hdr[0..4].copy_from_slice(&box_proto::VIDEO_MAGIC);
+        max_hdr[17..21].copy_from_slice(&(box_proto::MAX_FRAME_SIZE as u32).to_be_bytes());
         assert_eq!(
             VideoPacket::decode_header(&max_hdr).unwrap().5,
-            box_device_proto::MAX_FRAME_SIZE
+            box_proto::MAX_FRAME_SIZE
         );
 
         // Oversized rejected before payload read
         let mut over = max_hdr;
-        over[17..21].copy_from_slice(&((box_device_proto::MAX_FRAME_SIZE as u32) + 1).to_be_bytes());
+        over[17..21].copy_from_slice(&((box_proto::MAX_FRAME_SIZE as u32) + 1).to_be_bytes());
         let mut buf = over.to_vec();
         buf.extend_from_slice(&[0xAA; 64]);
         let mut r = ChunkedReader {

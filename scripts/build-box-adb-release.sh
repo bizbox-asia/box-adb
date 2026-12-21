@@ -32,9 +32,9 @@ mkdir -p "$work/java" "$work/agent"
 mkdir -p "${CARGO_TARGET_DIR:-$root/target}"
 export CARGO_TARGET_DIR="$(cd "${CARGO_TARGET_DIR:-$root/target}" && pwd)"
 
-cargo build --locked --release --target aarch64-linux-android -p box-device-agent
-"$ndk_bin/llvm-strip" --strip-all -o "$work/agent/libbox_device_agent.so" \
-    "$CARGO_TARGET_DIR/aarch64-linux-android/release/libbox_device_agent.so"
+cargo build --locked --release --target aarch64-linux-android -p box-agent
+"$ndk_bin/llvm-strip" --strip-all -o "$work/agent/libbox_agent.so" \
+    "$CARGO_TARGET_DIR/aarch64-linux-android/release/libbox_agent.so"
 javac --release 8 -Xlint:-options -classpath "$platform" -d "$work/java" \
     android-shim/src/com/bizbox/boxagent/Server.java
 jar cf "$work/classes.jar" -C "$work/java" .
@@ -47,7 +47,7 @@ import sys
 
 root = Path(sys.argv[1])
 bundle = sha256()
-for name in ("classes.dex", "libbox_device_agent.so"):
+for name in ("classes.dex", "libbox_agent.so"):
     content = (root / name).read_bytes()
     bundle.update(len(content).to_bytes(8, "big"))
     bundle.update(content)
@@ -57,17 +57,19 @@ PY
 printf '%s\n' "$agent_id" > "$work/agent/agent-id"
 "$build_tools/dexdump" "$work/agent/classes.dex" > "$work/dex.txt"
 grep -Fq 'Lcom/bizbox/boxagent/Server;' "$work/dex.txt"
-"$ndk_bin/llvm-nm" -D --defined-only "$work/agent/libbox_device_agent.so" > "$work/jni.txt"
+"$ndk_bin/llvm-nm" -D --defined-only "$work/agent/libbox_agent.so" > "$work/jni.txt"
 grep -Fq 'Java_com_bizbox_boxagent_Server_nativeStartServer' "$work/jni.txt"
 
 agent_dir="$CARGO_TARGET_DIR/box-adb-release/agents/$agent_id"
 mkdir -p "$agent_dir"
-for artifact in classes.dex libbox_device_agent.so agent-id; do
+for artifact in classes.dex libbox_agent.so agent-id; do
     if ! cmp -s "$work/agent/$artifact" "$agent_dir/$artifact"; then
         cp "$work/agent/$artifact" "$agent_dir/.$artifact-$$"
         mv -f "$agent_dir/.$artifact-$$" "$agent_dir/$artifact"
     fi
 done
+# Compatibility alias for one release: older tooling expects the pre-rename name.
+ln -sfn libbox_agent.so "$agent_dir/libbox_device_agent.so"
 export BOX_ADB_AGENT_DIR="$agent_dir"
 
 version="$(cargo metadata --locked --no-deps --format-version 1 | python3 -c \

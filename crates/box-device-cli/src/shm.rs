@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Cursor;
 use std::sync::{Mutex, OnceLock};
 
-use box_device_proto::shm::{SHM_HEADER_LEN, read_fresh_shm_header, shm_frame_path};
+use box_proto::shm::{SHM_HEADER_LEN, read_fresh_shm_header, shm_frame_path};
 use image::codecs::jpeg::JpegEncoder;
 use image::{ColorType, ImageEncoder};
 

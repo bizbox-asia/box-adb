@@ -8,7 +8,7 @@ fn main() {
         return;
     };
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    for name in ["classes.dex", "libbox_device_agent.so", "agent-id"] {
+    for name in ["classes.dex", "libbox_agent.so", "agent-id"] {
         let source = input.join(name);
         println!("cargo:rerun-if-changed={}", source.display());
         fs::copy(&source, output.join(name))

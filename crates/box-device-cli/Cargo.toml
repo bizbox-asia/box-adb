@@ -13,9 +13,9 @@ workspace = true
 
 [dependencies]
 box-adb = { workspace = true }
-box-device-client = { workspace = true }
-box-device-proto = { workspace = true }
+box-client = { workspace = true }
+box-proto = { workspace = true }
 box-device-mcp = { workspace = true }
-box-ui-tree = { workspace = true }
+box-ui = { workspace = true }
 image = { workspace = true, features = ["jpeg"] }
 serde_json = { workspace = true }

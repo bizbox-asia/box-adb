@@ -16,9 +16,9 @@ use box_adb::{
     AdbClient, ForwardLease, InstallOptions, default_alias_path, load_aliases_checked,
     resolve_target,
 };
-use box_device_client::RemoteClient;
-use box_device_proto::{ControlMsg, DisplayPowerMode, FrameFormat};
-use box_ui_tree::{By, Rect, UiNode, dump_ui_via_adb, find_all};
+use box_client::RemoteClient;
+use box_proto::{ControlMsg, DisplayPowerMode, FrameFormat};
+use box_ui::{By, Rect, UiNode, dump_ui_via_adb, find_all};
 
 pub(crate) fn save_aliases(path: &Path, map: &BTreeMap<String, String>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -88,7 +88,7 @@ pub(crate) fn subcommand_help_pub(prog: &str, cmd: &str) -> Option<String> {
 }
 
 pub(crate) fn connect_remote(adb: &AdbClient, serial: &str) -> Result<(RemoteClient, ForwardLease), String> {
-    if let Some(agent) = box_device_client::agent::embedded() {
+    if let Some(agent) = box_client::agent::embedded() {
         return agent.connect_control(adb, serial);
     }
     let lease = adb
@@ -103,20 +103,20 @@ pub(crate) fn connect_remote(adb: &AdbClient, serial: &str) -> Result<(RemoteCli
     let dex_path = find_agent_artifact("target/android-shim/classes.dex", "classes.dex")
         .ok_or("classes.dex not found")?;
     let so_path = find_agent_artifact(
-        "target/aarch64-linux-android/release/libbox_device_agent.so",
-        "libbox_device_agent.so",
+        "target/aarch64-linux-android/release/libbox_agent.so",
+        "libbox_agent.so",
     )
-    .ok_or("libbox_device_agent.so not found")?;
+    .ok_or("libbox_agent.so not found")?;
 
     push_if_needed(adb, serial, &dex_path, "/data/local/tmp/classes.dex", 0o644)?;
-    push_if_needed(adb, serial, &so_path, "/data/local/tmp/libbox_device_agent.so", 0o755)?;
+    push_if_needed(adb, serial, &so_path, "/data/local/tmp/libbox_agent.so", 0o755)?;
 
     let adb_bg = adb.clone();
     let serial_bg = serial.to_owned();
     thread::spawn(move || {
         let _ = adb_bg.shell_long_lived(
             &serial_bg,
-            "CLASSPATH=/data/local/tmp/classes.dex app_process / com.bizbox.boxagent.Server /data/local/tmp/libbox_device_agent.so pixel5_remote_ctrl '' '' 1280",
+            "CLASSPATH=/data/local/tmp/classes.dex app_process / com.bizbox.boxagent.Server /data/local/tmp/libbox_agent.so pixel5_remote_ctrl '' '' 1280",
         );
     });
 
@@ -128,7 +128,7 @@ pub(crate) fn connect_remote(adb: &AdbClient, serial: &str) -> Result<(RemoteCli
         }
         thread::sleep(Duration::from_millis(120));
     }
-    Err("timed out starting box-device-agent".to_owned())
+    Err("timed out starting box-agent".to_owned())
 }
 
 pub fn usage() -> &'static str {
@@ -175,7 +175,7 @@ fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
     Some(msg)
 }
 
-fn to_ui_nodes(nodes: Vec<box_device_proto::UiNodeBin>) -> Vec<UiNode> {
+fn to_ui_nodes(nodes: Vec<box_proto::UiNodeBin>) -> Vec<UiNode> {
     nodes
         .into_iter()
         .map(|n| UiNode {
@@ -731,7 +731,7 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
                 .map(String::as_str)
                 .or(global_target.as_deref());
             let serial = pick_serial(&client, target, &aliases)?;
-            let agent = box_device_client::agent::embedded().ok_or("this build has no embedded Android agent")?;
+            let agent = box_client::agent::embedded().ok_or("this build has no embedded Android agent")?;
             agent.upgrade_control(&client, &serial)?;
             println!("Agent {} ready on {serial}", agent.id);
         }

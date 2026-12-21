@@ -102,7 +102,7 @@ public final class Server {
     );
 
     public static void main(String[] args) {
-        String libPath = args.length > 0 ? args[0] : "/data/local/tmp/libbox_device_agent.so";
+        String libPath = args.length > 0 ? args[0] : "/data/local/tmp/libbox_agent.so";
         String ctrlSocket = args.length > 1 ? args[1] : "pixel5_remote_ctrl";
         String vidSocket = args.length > 2 ? args[2] : "";
         String audSocket = args.length > 3 ? args[3] : "";
@@ -155,7 +155,7 @@ public final class Server {
 
         int rc = nativeStartServer(ctrlSocket);
         if (rc != 0) {
-            System.err.println("box-device-agent nativeStartServer failed: " + rc);
+            System.err.println("box-agent nativeStartServer failed: " + rc);
         }
         System.exit(rc);
     }
@@ -617,7 +617,7 @@ public final class Server {
         try {
             if (sGetPhysicalDisplayIds == null || sGetPhysicalDisplayToken == null
                     || sSetDisplayPowerMethod == null) {
-                System.err.println("box-device-agent: physical display power API unavailable");
+                System.err.println("box-agent: physical display power API unavailable");
                 return false;
             }
             long[] ids = (long[]) sGetPhysicalDisplayIds.invoke(null);
@@ -632,9 +632,9 @@ public final class Server {
             }
             return anyOk;
         } catch (Throwable t) {
-            System.err.println("box-device-agent: display power failed: " + t);
+            System.err.println("box-agent: display power failed: " + t);
             if (t.getCause() != null) {
-                System.err.println("box-device-agent: display power cause: " + t.getCause());
+                System.err.println("box-agent: display power cause: " + t.getCause());
             }
             return false;
         }

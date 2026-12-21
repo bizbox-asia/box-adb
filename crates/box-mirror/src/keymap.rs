@@ -1,7 +1,7 @@
 //! Custom keyboard mapping (`#712`) for `box-mirror` (`Tap`, `Dpad` WASD, `Swipe`).
 
 use std::collections::{HashMap, HashSet};
-use box_device_proto::{ControlMsg, TouchAction};
+use box_proto::{ControlMsg, TouchAction};
 
 #[derive(Debug, Clone)]
 pub struct TapBinding {

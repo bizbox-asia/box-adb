@@ -116,7 +116,7 @@ Tài liệu này định nghĩa bộ test case chi tiết cho cả **4 Phase** (
 
 | ID | Loại | Mô tả | Điều kiện / Input | Kết quả kỳ vọng |
 |---|---|---|---|---|
-| `T6-01` | Unit | `InjectScroll` & `MetaState` framing | Encode/decode `InjectScroll(x, y, h, v)` và `InjectKey` kèm `META_CTRL_ON` | Round-trip khớp 100% trong `box-device-proto` |
+| `T6-01` | Unit | `InjectScroll` & `MetaState` framing | Encode/decode `InjectScroll(x, y, h, v)` và `InjectKey` kèm `META_CTRL_ON` | Round-trip khớp 100% trong `box-proto` |
 | `T6-02` | Unit | Shortcut dispatcher trên `box-mirror` | Giả lập tổ hợp `Opt+O`, `Opt+Shift+O`, `Opt+H`, `Opt+B`, `Opt+N` | Map đúng sang `SetDisplayPower` / `InjectKey` / statusbar command |
 | `T6-03` | E2E | Mouse scroll trên Threads feed | Cuộn con lăn chuột trên cửa sổ `box-mirror` | Feed Threads cuộn mượt theo đúng hướng lên/xuống |
 | `T6-04` | E2E | Full keyboard + `Cmd+A/C` | Gõ chữ, số, `Arrow`, `Tab`, `Cmd+A` trong `EditText` trên Pixel 5 | Ký tự và select-all hoạt động chính xác |
@@ -167,7 +167,7 @@ Tài liệu này định nghĩa bộ test case chi tiết cho cả **4 Phase** (
 | ID | Loại | Mô tả | Điều kiện / Input | Kết quả kỳ vọng |
 |---|---|---|---|---|
 | `T10-01` | Unit | Keymapper profile & WASD multi-touch (`#712`) | Parse profile TOML/JSON (`Tap`, `Dpad` WASD, `Swipe`, `Macro`); giả lập nhấn đồng thời `W+D` + phím `Space` rồi `toggle_key` | Scale tọa độ khớp `(phys_w, phys_h)`; `W+D` sinh vector chéo `1/√2` trên `pointer_id=2`; `Space` dùng `pointer_id=10` độc lập; toggle-off phát đủ `TouchAction::Up` không kẹt phím |
-| `T10-02` | Unit | `GetFrame`, `AudioConfig` & `InjectMouse` framing (`#684`, `#3880`, `#609`) | Encode/decode `ControlMsg::GetFrame(1080, Jpeg, 85)`, `FrameData`, `AudioConfig`, `InjectMouse(HoverMove, 0, x, y)`, cùng payload rỗng/oversized | Round-trip byte-for-byte trong `box-device-proto`; packet cắt cụt hoặc `len > MAX_FRAME_SIZE` trả về `Err(ProtoError)` không panic |
+| `T10-02` | Unit | `GetFrame`, `AudioConfig` & `InjectMouse` framing (`#684`, `#3880`, `#609`) | Encode/decode `ControlMsg::GetFrame(1080, Jpeg, 85)`, `FrameData`, `AudioConfig`, `InjectMouse(HoverMove, 0, x, y)`, cùng payload rỗng/oversized | Round-trip byte-for-byte trong `box-proto`; packet cắt cụt hoặc `len > MAX_FRAME_SIZE` trả về `Err(ProtoError)` không panic |
 | `T10-03` | E2E | On-Demand `GetFrame` không stream video (`#684`) | Khởi chạy `Server.java` trên Pixel 5 (`08101FDD4000BP`) với `vidSocket=""`; test cả `SetDisplayPower(On)` và `SetDisplayPower(Off)` | `RemoteClient::get_frame(1080, Jpeg, 85)` & `box_screenshot` trả về ảnh JPEG hợp lệ (`FF D8 FF`) trong `< 80ms`, không mở `MediaCodec` video stream |
 | `T10-04` | E2E | Multi-touch Keymapper & DeskDock edge-crossing (`#712`, `#609`) | Bật `--keymap wasd.toml --deskdock=right` trên Pixel 5; giữ `W+D` và nhấn nút bắn đồng thời; rê chuột chạm cạnh phải Mac sang Android rồi kéo ngược về | `MotionEvent` nhiều ngón (`ACTION_POINTER_DOWN`) không làm rớt D-pad; chuột Mac ẩn và hiện con trỏ chuột Android (`SOURCE_MOUSE`), gõ phím hoạt động trên Pixel 5, kéo qua cạnh trái trả lại Mac sạch sẽ (kể cả qua `Cmd+Opt+Esc`) |
 | `T10-05` | E2E | Zero-copy Virtual Webcam & Syphon bridge (`#776`, `#5796`) | Chạy `box-mirror --vcam --syphon` stream 30 giây từ Pixel 5 (`--video-source=camera` hoặc màn hình) | `ffmpeg -f avfoundation -list_devices true` / QuickTime nhận `BoxMirror Virtual Camera` và OBS thấy nguồn Syphon `"box-mirror"`, xuất khung hình 30fps ổn định với CPU `box-mirror` `< 5%` |
@@ -181,7 +181,7 @@ Tài liệu này định nghĩa bộ test case chi tiết cho cả **4 Phase** (
 |---|---|---|---|---|
 | `T11-01` | Unit | `box-mirror` CLI `--keymap` & `Opt+Drag` pinch runtime | Parse `--keymap wasd.conf` vào `MirrorArgs`; giả lập `Alt + Left-Drag` theo delta | `MirrorArgs.keymap_path` nhận đúng đường dẫn; `Opt+Drag` phát đủ cặp `InjectTouchFast` (`pointer_id=1` & `2`) và `Up` khi thả chuột |
 | `T11-02` | Unit | `box-adb` `sync:LIST` & `sync:RECV` (Mock TCP) | Mock server trả về `DENT` entries (`mode, size, mtime, name`) và `DATA` + `DONE` | Parse đúng danh sách file/thư mục; `sync_recv` ghép đủ byte đa chunk > 64 KiB, báo `Err` nếu gặp `FAIL` |
-| `T11-03` | E2E | `sync_list` & `sync_recv` trên Pixel 5 | Gọi `sync_list("/data/local/tmp")` và `sync_recv("/data/local/tmp/classes.dex")` trên `08101FDD4000BP` | Thấy `classes.dex` & `libbox_device_agent.so`; file tải về khớp byte-for-byte với `target/android-shim/classes.dex` |
+| `T11-03` | E2E | `sync_list` & `sync_recv` trên Pixel 5 | Gọi `sync_list("/data/local/tmp")` và `sync_recv("/data/local/tmp/classes.dex")` trên `08101FDD4000BP` | Thấy `classes.dex` & `libbox_agent.so`; file tải về khớp byte-for-byte với `target/android-shim/classes.dex` |
 | `T11-04` | E2E | MCP `box_fs_list` & `box_fs_pull` | Gọi JSON-RPC `tools/call` `box_fs_list` & `box_fs_pull` trên Pixel 5 | Trả về JSON danh sách file và lưu file về máy Mac thành công |
 | `T11-05` | E2E | `box-mirror` runtime wiring tổng hợp | Chạy `box-mirror` với `--keymap`, `--audio`, 2-way clipboard, và `Opt+Drag` pinch trên Pixel 5 | Keymap chạy thật trong cửa sổ, audio phát qua `cpal`, clipboard 2 chiều hoạt động không loop, thoát cửa sổ cleanup sạch |
 

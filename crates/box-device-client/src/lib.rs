@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-use box_device_proto::{
+use box_proto::{
     ControlMsg, DisplayPowerMode, FrameFormat, MAX_FRAME_SIZE, ProtoError, TouchAction, UiNodeBin,
     UiSnapshot, decode_ui_bin, decode_ui_snapshot,
 };
@@ -96,7 +96,7 @@ impl RemoteClient {
             self.poisoned = true;
             return Err(e.into());
         }
-        if hdr[0..4] != box_device_proto::MAGIC {
+        if hdr[0..4] != box_proto::MAGIC {
             self.poisoned = true;
             return Err(RemoteError::Proto(ProtoError::InvalidMagic));
         }

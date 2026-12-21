@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use box_adb::AdbClient;
-use box_device_proto::scale_image_for_max_size;
+use box_proto::scale_image_for_max_size;
 use image::{ImageFormat, ImageReader, imageops::FilterType};
 use serde_json::{Value, json};
 

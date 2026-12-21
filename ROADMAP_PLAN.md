@@ -23,7 +23,7 @@ Kế hoạch triển khai chi tiết các tính năng `scrcpy` & UX còn thiếu
    - Map đầy đủ phím chữ/số/chức năng trên `box-mirror` (`A..Z`, `0..9`, `Arrow keys`, `Tab`, `Space`, `Esc`, `Cmd+A/C/X/Z` → Android `META_CTRL_ON`).
    - Với ký tự Unicode/tiếng Việt gõ trực tiếp: gom buffer hoặc dùng `SetClipboard(paste=true)` tự động.
 2. **Mouse Scroll (`INJECT_SCROLL_EVENT`) & Multi-touch**:
-   - Thêm `ControlMsg::InjectScroll { x, y, hscroll, vscroll }` (`0x0B`) trong `box-device-proto` + `MotionEvent.ACTION_SCROLL` (`InputDevice.SOURCE_MOUSE`) trong `Server.java`.
+   - Thêm `ControlMsg::InjectScroll { x, y, hscroll, vscroll }` (`0x0B`) trong `box-proto` + `MotionEvent.ACTION_SCROLL` (`InputDevice.SOURCE_MOUSE`) trong `Server.java`.
    - Hỗ trợ `Opt + Drag` để giả lập **Pinch-to-zoom** (2 `pointer_id` đối xứng).
 3. **Keyboard Shortcuts trên cửa sổ `box-mirror`**:
    - `Opt + O`: Screen Off (`SetDisplayPower(Off)`) · `Opt + Shift + O`: Screen On
@@ -60,12 +60,12 @@ Kế hoạch triển khai chi tiết các tính năng `scrcpy` & UX còn thiếu
 
 ## Phase 9 — MCP Socket Wiring & Host Parity Completion
 
-1. **Nối `box-device-mcp` sang `box-device-client` (`6.32 ms` thay `2,468 ms`)**:
-   - Bổ sung `find_ui_node`, `tap_fast`, `swipe_fast` vào `box-device-client`, parse JSON UI tree từ `Server.getUiTreeJson()` / `findUiNodeJson()`.
-   - Cache kết nối `RemoteClient` (`127.0.0.1:27183`) trong `box-device-mcp` (tự khởi chạy `Server` control-only nếu chưa chạy, fallback sang `box-ui-tree` khi offline).
+1. **Nối `box-device-mcp` sang `box-client` (`6.32 ms` thay `2,468 ms`)**:
+   - Bổ sung `find_ui_node`, `tap_fast`, `swipe_fast` vào `box-client`, parse JSON UI tree từ `Server.getUiTreeJson()` / `findUiNodeJson()`.
+   - Cache kết nối `RemoteClient` (`127.0.0.1:27183`) trong `box-device-mcp` (tự khởi chạy `Server` control-only nếu chưa chạy, fallback sang `box-ui` khi offline).
 2. **Hoàn thiện Audio (`cpal` + `P5AU`), 2-Way Clipboard & Zero-Copy Metal**:
    - `box-mirror`: nối `cpal` CoreAudio output vào SPSC ring-buffer đọc từ socket `P5AU` (`27185`, `--no-audio`).
-   - `Server.java` + `box-device-agent`: gắn `IOnPrimaryClipChangedListener` đẩy `DeviceClipboard` (`0x0D`) qua writer mutex về `pbcopy` (kèm `ClipboardLoopGuard`).
+   - `Server.java` + `box-agent`: gắn `IOnPrimaryClipChangedListener` đẩy `DeviceClipboard` (`0x0D`) qua writer mutex về `pbcopy` (kèm `ClipboardLoopGuard`).
    - `vt_decode.c` + `box-mirror`: thay `minifb` + `memcpy` bằng `winit` + `wgpu` Metal bind trực tiếp `CVPixelBufferGetIOSurface` vào `MTLTexture`.
 3. **Hoàn thiện `scrcpy` chuẩn còn thiếu**:
    - `--new-display` (VirtualDisplay độc lập + `setDisplayId` cho input + `am start --display`), `--video-source=camera`, Drag & Drop APK/File, và Multi-touch Pinch-to-zoom (`MAX_POINTERS = 10` trong `Server.java`).
@@ -74,7 +74,7 @@ Kế hoạch triển khai chi tiết các tính năng `scrcpy` & UX còn thiếu
 
 ## Phase 10 — Top Community Feature Requests (`Genymobile/scrcpy`)
 
-1. **Mở rộng `box-device-proto` (`0x0F`–`0x12`)**:
+1. **Mở rộng `box-proto` (`0x0F`–`0x12`)**:
    - `0x0F` `GetFrame { max_size, format, quality }` → `0x10` `FrameData { width, height, format, data }`
    - `0x11` `AudioConfig { direction, codec, sample_rate, channels }`
    - `0x12` `InjectMouse { action, buttons, x, y }`
@@ -93,7 +93,7 @@ Kế hoạch triển khai chi tiết các tính năng `scrcpy` & UX còn thiếu
 ## Quy tắc tích hợp Runtime (Bắt buộc)
 
 > [!IMPORTANT]
-> Mọi tính năng mới (dù đã có ở `box-device-proto`, `box-device-agent`, `Server.java`, hay helper module) **chỉ được coi là hoàn thành** khi đã được nối đầy đủ vào **`box-mirror` runtime** (CLI flags + event loop + teardown cleanup) và có E2E test xác minh, không dừng ở tầng unit test rời rạc.
+> Mọi tính năng mới (dù đã có ở `box-proto`, `box-agent`, `Server.java`, hay helper module) **chỉ được coi là hoàn thành** khi đã được nối đầy đủ vào **`box-mirror` runtime** (CLI flags + event loop + teardown cleanup) và có E2E test xác minh, không dừng ở tầng unit test rời rạc.
 
 ---
 
@@ -112,7 +112,7 @@ Kế hoạch triển khai chi tiết các tính năng `scrcpy` & UX còn thiếu
 
 ## Phase 12 — MCP & CLI Unicode/Vietnamese Text Input (`box_text` / `SetClipboard`)
 
-> **Bối cảnh**: Tầng `Server.java` (`setClipboard`), `box-device-proto` (`ControlMsg::SetClipboard`), `box-device-agent`, và `box-device-client` (`set_clipboard`) đã hỗ trợ dán UTF-8 trực tiếp qua `IClipboard` + `KEYCODE_PASTE`. Tuy nhiên `box-device-mcp` và `box-device-cli` chưa expose tính năng này, buộc agent phải fallback sang `adb shell input text` (đi qua Gboard Vietnamese Telex gây biến dạng chữ tiếng Anh và phải toggle `input keyevent 204`).
+> **Bối cảnh**: Tầng `Server.java` (`setClipboard`), `box-proto` (`ControlMsg::SetClipboard`), `box-agent`, và `box-client` (`set_clipboard`) đã hỗ trợ dán UTF-8 trực tiếp qua `IClipboard` + `KEYCODE_PASTE`. Tuy nhiên `box-device-mcp` và `box-device-cli` chưa expose tính năng này, buộc agent phải fallback sang `adb shell input text` (đi qua Gboard Vietnamese Telex gây biến dạng chữ tiếng Anh và phải toggle `input keyevent 204`).
 
 1. **Thêm tool `box_text` vào `box-device-mcp`** (`crates/box-device-mcp/src/main.rs`):
    - Khai báo trong `tool_definitions()` với schema:
@@ -139,7 +139,7 @@ Bốn task dưới đây chuyển các phát hiện trong [BENCHMARK.md](BENCHMA
   - Hoàn thành khi yêu cầu luân phiên giữa hai serial luôn đến đúng thiết bị và lựa chọn thiết bị offline trả lỗi rõ ràng. Kiểm thử `T13-01` đến `T13-04`.
 
 - [x] **I13-02 — Đọc gói video/audio trực tiếp vào payload của packet** · P1
-  - Sửa `read_video_packet` và `read_audio_packet` trong `box-mirror`. Dùng chung logic đọc header với `box-device-proto` nếu phù hợp. Xác thực magic và độ dài trước khi cấp phát hoặc đọc payload.
+  - Sửa `read_video_packet` và `read_audio_packet` trong `box-mirror`. Dùng chung logic đọc header với `box-proto` nếu phù hợp. Xác thực magic và độ dài trước khi cấp phát hoặc đọc payload.
   - Đưa buffer payload đã đọc thẳng vào `VideoPacket` hoặc `AudioPacket`. Bỏ hai lần sao chép payload hiện tại, tương đương mục tiêu `2 × số byte payload` mỗi packet. Giữ framing và metadata trên dây.
   - Hoàn thành khi đường đọc đang dùng trong mirror nhận đủ packet liên tiếp, trả lỗi đúng khi header hoặc payload thiếu và có số đo trước/sau cùng fixture. Kiểm thử `T13-05` đến `T13-07`.
 

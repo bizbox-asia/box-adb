@@ -1,5 +1,5 @@
 [package]
-name = "box-device-client"
+name = "box-client"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,4 +12,4 @@ workspace = true
 
 [dependencies]
 box-adb = { workspace = true }
-box-device-proto = { workspace = true }
+box-proto = { workspace = true }

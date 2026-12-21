@@ -22,9 +22,9 @@ use box_adb::{
     AdbClient, DeviceInfo, ForwardLease, InstallOptions, default_alias_path, load_aliases_checked,
     resolve_target,
 };
-use box_device_client::RemoteClient;
-use box_device_proto::{ControlMsg, DisplayPowerMode, FrameFormat, TouchAction};
-use box_ui_tree::{By, Rect, UiNode, dump_ui_via_adb, find_all};
+use box_client::RemoteClient;
+use box_proto::{ControlMsg, DisplayPowerMode, FrameFormat, TouchAction};
+use box_ui::{By, Rect, UiNode, dump_ui_via_adb, find_all};
 
 pub fn daemon_info_path() -> PathBuf {
     default_alias_path()
@@ -1208,7 +1208,7 @@ fn run_device_in_daemon(
             if let Ok(mut guard) = state.sessions.lock() {
                 guard.remove(&serial);
             }
-            let agent = box_device_client::agent::embedded()
+            let agent = box_client::agent::embedded()
                 .ok_or("this build has no embedded Android agent")?;
             agent.upgrade_control(&state.adb, &serial)?;
             out.push_str(&format!("Agent {} ready on {serial}\n", agent.id));

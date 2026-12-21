@@ -78,10 +78,10 @@ Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi l
 | Crate | Chức năng |
 | :--- | :--- |
 | `box-adb` | ADB client qua ADB Server: shell, đồng bộ file, forward/reverse, logcat, pair Wi-Fi, cài app, theo dõi thiết bị, alias |
-| `box-device-proto` | Giao thức điều khiển dùng chung giữa host và agent trên máy |
-| `box-device-client` | Client phía host cho agent trên máy |
-| `box-ui-tree` | Mô hình cây UI, selector và bộ đọc UI dump từ ADB |
-| `box-device-agent` | Agent Android chạy trên máy (JNI, cdylib) |
+| `box-proto` | Giao thức điều khiển dùng chung giữa host và agent trên máy |
+| `box-client` | Client phía host cho agent trên máy |
+| `box-ui` | Mô hình cây UI, selector và bộ đọc UI dump từ ADB |
+| `box-agent` | Agent Android chạy trên máy (JNI, cdylib) |
 | `box-device-cli` | CLI cho thiết bị, app, file, nhập chữ và kiểm tra UI |
 | `box-mirror` | Chiếu màn hình kèm điều khiển, âm thanh và giải mã VideoToolbox trên macOS |
 | `box-device-mcp` | MCP server mở 30 công cụ cho AI agent |

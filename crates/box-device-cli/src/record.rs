@@ -17,7 +17,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use box_ui_tree::{Rect, UiNode};
+use box_ui::{Rect, UiNode};
 use serde_json::{Value, json};
 
 /// Environment override: `0`/`off` disables, `1`/`on` enables the default file,
@@ -571,7 +571,7 @@ impl ReplaySummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use box_ui_tree::Rect;
+    use box_ui::Rect;
 
     fn node(id: &str, text: &str, desc: &str, clickable: bool, bounds: [i32; 4]) -> UiNode {
         UiNode {

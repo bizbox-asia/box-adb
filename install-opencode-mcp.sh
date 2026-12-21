@@ -32,8 +32,8 @@ else
   if [[ -f "${SCRIPT_DIR}/target/android-shim/classes.dex" ]]; then
     cp "${SCRIPT_DIR}/target/android-shim/classes.dex" "${BOX_CFG_DIR}/classes.dex"
   fi
-  if [[ -f "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_device_agent.so" ]]; then
-    cp "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_device_agent.so" "${BOX_CFG_DIR}/libbox_device_agent.so"
+  if [[ -f "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_agent.so" ]]; then
+    cp "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_agent.so" "${BOX_CFG_DIR}/libbox_agent.so"
   fi
 fi
 

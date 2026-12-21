@@ -22,9 +22,9 @@ rust-version = "1.88"
 [workspace.dependencies]
 # Internal crates
 box-adb = { path = "crates/box-adb" }
-box-device-proto = { path = "crates/box-device-proto" }
-box-device-client = { path = "crates/box-device-client" }
-box-ui-tree = { path = "crates/box-ui-tree" }
+box-proto = { path = "crates/box-device-proto" }
+box-client = { path = "crates/box-device-client" }
+box-ui = { path = "crates/box-ui-tree" }
 box-device-mcp = { path = "crates/box-device-mcp" }
 # External crates
 arboard = "3.4"

@@ -78,10 +78,10 @@ The fine print: `adb` pays process startup on every command while `box-adb` keep
 | Crate | What it does |
 | :--- | :--- |
 | `box-adb` | ADB client over the ADB server: shell, file sync, forward/reverse, logcat, wireless pairing, app install, device watcher, aliases |
-| `box-device-proto` | Control protocol shared by the host and the on-device agent |
-| `box-device-client` | Host client for the on-device agent |
-| `box-ui-tree` | UI hierarchy model, selectors and ADB UI dump parsing |
-| `box-device-agent` | On-device Android agent (JNI, cdylib) |
+| `box-proto` | Control protocol shared by the host and the on-device agent |
+| `box-client` | Host client for the on-device agent |
+| `box-ui` | UI hierarchy model, selectors and ADB UI dump parsing |
+| `box-agent` | On-device Android agent (JNI, cdylib) |
 | `box-device-cli` | Host CLI for devices, apps, files, text input and UI inspection |
 | `box-mirror` | Screen mirror with input, audio and macOS VideoToolbox decode |
 | `box-device-mcp` | MCP server exposing 30 tools to AI agents |

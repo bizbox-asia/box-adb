@@ -18,7 +18,7 @@ pub struct AgentBundle {
 static EMBEDDED: AgentBundle = AgentBundle {
     id: env!("BOX_ADB_EMBEDDED_ID"),
     dex: include_bytes!(concat!(env!("OUT_DIR"), "/classes.dex")),
-    native: include_bytes!(concat!(env!("OUT_DIR"), "/libbox_device_agent.so")),
+    native: include_bytes!(concat!(env!("OUT_DIR"), "/libbox_agent.so")),
 };
 
 pub fn embedded() -> Option<&'static AgentBundle> {
@@ -179,7 +179,7 @@ fn control_processes(output: &str) -> Result<Vec<String>, String> {
         let (Some(native), Some(control)) = (args.next(), args.next()) else {
             continue;
         };
-        if native == "/data/local/tmp/libbox_device_agent.so" && control == "pixel5_remote_ctrl" {
+        if native == "/data/local/tmp/libbox_agent.so" && control == "pixel5_remote_ctrl" {
             if args.any(|arg| arg == "pixel5_remote_vid") {
                 return Err(
                     "close the legacy mirror on this device before upgrading the agent".to_owned(),
@@ -310,10 +310,10 @@ mod tests {
 
     #[test]
     fn upgrade_recognizes_box_control_agents_and_leaves_other_processes_alone() {
-        let processes = "+app_process / com.pixel5remote.Server /data/local/tmp/libbox_device_agent.so pixel5_remote_ctrl 1280\n\
+        let processes = "+app_process / com.pixel5remote.Server /data/local/tmp/libbox_agent.so pixel5_remote_ctrl 1280\n\
 app_process / com.bizbox.boxagent.Server /data/local/tmp/box-adb-0123456789abcdef01234567.so box_adb_0123456789abcdef01234567_ctrl 1280\n\
 app_process / com.bizbox.boxagent.Server /data/local/tmp/other.so box_adb_0123456789abcdef01234567_ctrl 1280\n\
-app_process / unrelated.Server /data/local/tmp/libbox_device_agent.so other_ctrl 1280\n";
+app_process / unrelated.Server /data/local/tmp/libbox_agent.so other_ctrl 1280\n";
         assert_eq!(
             control_processes(processes).unwrap(),
             [
@@ -321,7 +321,7 @@ app_process / unrelated.Server /data/local/tmp/libbox_device_agent.so other_ctrl
                 "box_adb_0123456789abcdef01234567_ctrl"
             ]
         );
-        let mirror = "app_process / com.pixel5remote.Server /data/local/tmp/libbox_device_agent.so pixel5_remote_ctrl pixel5_remote_vid 1280";
+        let mirror = "app_process / com.pixel5remote.Server /data/local/tmp/libbox_agent.so pixel5_remote_ctrl pixel5_remote_vid 1280";
         assert!(control_processes(mirror).is_err());
     }
 }

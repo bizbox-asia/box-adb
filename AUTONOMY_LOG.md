@@ -133,3 +133,62 @@ lines of `Cargo.toml` across the workspace.
 Side note: the crate-manifest gate tests kept passing unchanged because dependency keys
 (`wgpu = { workspace = true }` etc.) still appear in `crates/box-mirror/Cargo.toml`, so the
 extra test rewrite from option D was unnecessary; the delivered change is C plus the MSRV fix.
+
+---
+
+## Iteration 3 (2026-12-21) — REFACTOR_PLAN Phase 2 (partial): library crate names
+
+### Audit findings (evidence)
+- Reference counts: `box_device_proto` 26, `box_device_client` 12, `box_device_agent` 37,
+  `box_ui_tree` 5, `box_device_cli` 37, `box_device_mcp` 4 (+ package-name variants).
+- `box-device-cli` / `box-device-mcp` package names are also the shipped binary names and the
+  MCP tool prefix; 126 doc/script references use them as commands.
+- The Android `.so` is loaded by path, not `System.loadLibrary` name
+  (`android-shim/.../Server.java:105` default `/data/local/tmp/libbox_device_agent.so`).
+
+### Solution choices
+- A. Do nothing.
+- B. Full rename of all 6 crates per plan table, with `[[bin]]` overrides and doc rewrites.
+- C. Rename packages only, keep old `[lib]` names.
+- D. Rename libs only, keep package names.
+- E. Rename the 4 library-only crates (proto, client, ui, agent); keep `box-device-cli` and
+  `box-device-mcp` because their names equal the shipped binaries.
+- F. Add alias wrapper crates for a deprecation window.
+
+### Decision
+Chosen: **E**. Rationale: B's mechanical replace would silently rewrite binary references in
+docs/scripts (`box-device-cli` as a command) and needs a manual docs pass; C gives inconsistent
+import names; D leaves the package names the plan complains about. E removes every name that
+collides with nothing user-facing, keeps the two names that are literally the product commands,
+and keeps the agent `.so` path updated with a compatibility symlink in the release bundle.
+Benchmark criteria: leftover old-name grep = 0 for renamed crates, identical test counts,
+byte-identical binaries after rebuild.
+
+### Test cases
+- TC-R1: `cargo metadata` resolves 8 packages, new names present, old names gone.
+- TC-R2: `cargo check --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` exit 0.
+- TC-R3: `cargo test --workspace` exits 0 with the same counts.
+- TC-R4: `grep -r box_device_proto|box-device-proto|...` = 0 outside `AUTONOMY_LOG.md`.
+- TC-R5: release rebuild produces byte-identical executable sizes; `.so` compat symlink present
+  in the release bundle script.
+
+### Result
+- TC-R1 PASS: `cargo metadata` lists box-proto, box-adb, box-client, box-ui, box-agent,
+  box-device-cli, box-device-mcp, box-mirror.
+- TC-R2 PASS: `cargo check` exit 0, `cargo clippy --all-targets -- -D warnings` exit 0.
+- TC-R3 PASS: `cargo test --workspace` exit 0, same counts as baseline.
+- TC-R4 PASS with 8 documented exceptions: the compat symlink line and the physical directory
+  paths in the root `Cargo.toml`. Directory rename is blocked: the workspace is owned by
+  `BUILTIN\Administrators` and this session runs with a filtered (non-elevated) token, so
+  `BUILTIN\Users` has Write but not Delete - a rename needs Delete on the source. Package
+  identity (what Cargo and every import use) is renamed; the folders keep their historical
+  names until an elevated `git mv` is available.
+- TC-R5 PARTIAL: release rebuild 58.5 s (incremental). `box-adb`, `box-device-mcp` and
+  `box-mirror` are byte-identical to iteration 2; `box-device-cli` is 518,656 B vs 519,168 B
+  (-512 B) because shorter crate-name strings are embedded in panic metadata - expected, not a
+  behavior change. Runtime smoke: `box-device-cli --version` = `box-device-cli 0.2.0`,
+  `box-mirror --help` prints usage, `box-adb --version` forwards to platform-tools adb.
+
+Physical directories still needing an elevated rename: `crates/box-device-proto` -> `box-proto`,
+`crates/box-device-client` -> `box-client`, `crates/box-ui-tree` -> `box-ui`,
+`crates/box-device-agent` -> `box-agent`.

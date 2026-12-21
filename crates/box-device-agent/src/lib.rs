@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 use std::thread;
 
-use box_device_proto::{
+use box_proto::{
     ControlMsg, DisplayPowerMode, FrameFormat, MAX_FRAME_SIZE, MouseAction, ProtoError, TouchAction,
 };
 
@@ -34,7 +34,7 @@ pub trait ControlHandler {
 pub fn read_frame(stream: &mut impl Read) -> Result<ControlMsg, ProtoError> {
     let mut hdr = [0u8; 8];
     stream.read_exact(&mut hdr).map_err(|_| ProtoError::Truncated)?;
-    if hdr[0..4] != box_device_proto::MAGIC {
+    if hdr[0..4] != box_proto::MAGIC {
         return Err(ProtoError::InvalidMagic);
     }
     let body_len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
@@ -319,7 +319,7 @@ mod android_bridge {
     use jni::objects::{JByteArray, JClass, JStaticMethodID, JString, JValue};
     use jni::signature::{Primitive, ReturnType};
     use jni::sys::{jboolean, jint, jlong};
-    use box_device_proto::{AudioPacket, VideoPacket};
+    use box_proto::{AudioPacket, VideoPacket};
     use std::os::android::net::SocketAddrExt;
     use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
     use std::sync::Mutex;

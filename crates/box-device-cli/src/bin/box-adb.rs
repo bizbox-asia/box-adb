@@ -575,7 +575,7 @@ fn run() -> Result<(), String> {
             if args.len() != 1 {
                 return Err("usage: box-adb agent-info".to_owned());
             }
-            let agent = box_device_client::agent::embedded()
+            let agent = box_client::agent::embedded()
                 .ok_or("this build has no embedded Android agent")?;
             println!("agent-id={}", agent.id);
             Ok(())

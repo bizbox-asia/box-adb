@@ -88,4 +88,4 @@ Chi tiết các phép đo của box-adb:
 ## Ghi chú
 
 - Số liệu hiệu năng lấy từ `BENCHMARK.md`, đo ngày 2026-12-20 trên Pixel 5 (`08101FDD4000BP`, Android 14) kết nối USB.
-- Cột `box-adb` gồm bộ công cụ `box-*` chạy trên lõi `box-adb` (`box-device-cli`, `box-device-mcp`, `box-device-agent`, `box-mirror`).
+- Cột `box-adb` gồm bộ công cụ `box-*` chạy trên lõi `box-adb` (`box-device-cli`, `box-device-mcp`, `box-agent`, `box-mirror`).

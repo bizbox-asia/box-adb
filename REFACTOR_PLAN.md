@@ -6,8 +6,8 @@ Mục tiêu: chuẩn hóa **thư viện**, **tên gọi**, **build file** cho g�
 
 | Vấn đề | Số liệu |
 | :--- | :--- |
-| File nguồn khổng lồ, không chia module | `box-device-mcp/src/main.rs` 2.100 dòng, `box-adb/src/lib.rs` 1.469, `box-mirror/src/main.rs` 1.402, `box-device-proto/src/lib.rs` 1.115 |
-| Tên crate không nhất quán | `box-adb`, `box-ui-tree`, `box-mirror` vs `box-device-{proto,client,agent,cli,mcp}` |
+| File nguồn khổng lồ, không chia module | `box-device-mcp/src/main.rs` 2.100 dòng, `box-adb/src/lib.rs` 1.469, `box-mirror/src/main.rs` 1.402, `box-proto/src/lib.rs` 1.115 |
+| Tên crate không nhất quán | `box-adb`, `box-ui`, `box-mirror` vs `box-device-{proto,client,agent,cli,mcp}` |
 | Cargo.toml lặp | path dep khai báo lại ở 7 crate; external dep (`image`, `serde_json`, …) không gom chung |
 | Thiếu metadata workspace | không có `license`, `authors`, `repository`, `rust-version`, `[workspace.lints]`, `[workspace.dependencies]`, profile release |
 | Build phụ thuộc ngoài crate | `box-mirror`: `build.rs` + `src/vt_decode.c`; test module `#[path = "../../../benchmarks/mirror.rs"]` trỏ ra ngoài crate |
@@ -20,10 +20,10 @@ Mục tiêu: chuẩn hóa **thư viện**, **tên gọi**, **build file** cho g�
 | Hiện tại | Đề xuất | Ghi chú |
 | :--- | :--- | :--- |
 | `box-adb` | `box-adb` | giữ nguyên, đây là tên sản phẩm |
-| `box-device-proto` | `box-proto` | lib `box_proto` |
-| `box-device-client` | `box-client` | lib `box_client` |
-| `box-ui-tree` | `box-ui` | lib `box_ui` |
-| `box-device-agent` | `box-agent` | cdylib `libbox_agent.so` (đổi từ `libbox_device_agent.so`) |
+| `box-proto` | `box-proto` | lib `box_proto` |
+| `box-client` | `box-client` | lib `box_client` |
+| `box-ui` | `box-ui` | lib `box_ui` |
+| `box-agent` | `box-agent` | cdylib `libbox_agent.so` (đổi từ `libbox_agent.so`) |
 | `box-device-cli` | `box-cli` | **binary vẫn tên `box-device-cli`** qua `[[bin]]` |
 | `box-device-mcp` | `box-mcp` | **binary vẫn tên `box-device-mcp`** |
 | `box-mirror` | `box-mirror` | giữ nguyên |
@@ -31,7 +31,7 @@ Mục tiêu: chuẩn hóa **thư viện**, **tên gọi**, **build file** cho g�
 Nguyên tắc:
 - Package = `box-<domain>`, lib = `box_<domain>`, không lặp chữ `device` bên trong crate đã có ngữ cảnh device.
 - **Binary và tên MCP tool giữ nguyên** (`box-device-cli`, `box-device-mcp`, `box_*`) để không phá script, README và cấu hình agent. Chỉ đổi package/lib name.
-- Alias tương thích: giữ symlink `libbox_device_agent.so → libbox_agent.so` trong release bundle 1 phiên bản.
+- Alias tương thích: giữ symlink `libbox_agent.so → libbox_agent.so` trong release bundle 1 phiên bản.
 - Thư mục: `crates/<package-name>/` trùng tên package.
 
 ### 2.2 Quy ước đặt tên bên trong
@@ -197,7 +197,7 @@ Chọn backend: mặc định native; chỉ legacy khi có cờ `--transport leg
 | :--- | :--- | :--- | :--- |
 | 0. Baseline | Ghi số đo hiện tại: test, bench, kích thước binary | `cargo test --workspace --locked`, `cargo build --release` | Lưu baseline vào `BENCHMARK.md` |
 | 1. Build files | Root workspace metadata/deps/lints/profile; rút gọn 8 Cargo.toml | `cargo metadata`, `cargo check --workspace` | Không đổi binary name, test xanh |
-| 2. Đổi tên crate | Bảng mục 2.1, sửa import toàn workspace, `[[bin]]` giữ tên cũ | `cargo check`, `cargo test`, `grep -r box_device_proto` = 0 | Tên mới, binary cũ không đổi |
+| 2. Đổi tên crate | Bảng mục 2.1, sửa import toàn workspace, `[[bin]]` giữ tên cũ | `cargo check`, `cargo test`, `grep -r box_proto` = 0 | Tên mới, binary cũ không đổi |
 | 3. Chia module | `box-adb` → 10 module; `box-proto` → 5; `box-mcp` → tools/*; `box-mirror` → video/input/ui | `cargo test` sau từng module | Mọi file < 400 dòng, `lib.rs` < 100 |
 | 4. Adapter legacy | Trait `AdbBackend` + 2 impl + feature flag + fake-adb test | `cargo test --features legacy-cli`, `legacy-shim` | Adapter chạy được không cần device thật |
 | 5. Dọn dẹp | Cập nhật README/DEVICES/ROADMAP, xóa shim cũ theo lộ trình, release note | `grep` tài liệu cũ, `cargo build --locked` | Tài liệu khớp code, không còn dead reference |
@@ -208,7 +208,7 @@ Thứ tự bắt buộc: 1 → 2 → 3 → 4 → 5 (mỗi phase là một PR/com
 
 | Rủi ro | Giảm thiểu |
 | :--- | :--- |
-| Đổi tên crate làm vỡ MCP config/script | Giữ nguyên `[[bin]]` name, MCP tool name, symlink `libbox_device_agent.so` |
+| Đổi tên crate làm vỡ MCP config/script | Giữ nguyên `[[bin]]` name, MCP tool name, symlink `libbox_agent.so` |
 | Chia module làm lệch logic | Thuần move code, từng commit nhỏ, test xanh sau mỗi bước |
 | `lto` + `codegen-units=1` tăng thời gian build | Đo trước/sau; để `lto = "thin"` nếu cần |
 | Adapter legacy nói chuyện sai protocol shim cũ | Test với `adb` giả lập + shim thật trên Pixel 5 |

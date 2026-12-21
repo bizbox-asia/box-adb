@@ -1,5 +1,5 @@
 //! MCP (Model Context Protocol) stdio JSON-RPC 2.0 server for `box-*` devices.
-//! Uses `box-device-client` fast socket (`UiAutomation` ~6ms, `GetFrame`, `InjectTouchFast`)
+//! Uses `box-client` fast socket (`UiAutomation` ~6ms, `GetFrame`, `InjectTouchFast`)
 //! with automatic fallback to `box-adb` when the on-device agent is unavailable.
 
 use std::collections::BTreeMap;
@@ -14,9 +14,9 @@ use std::time::Duration;
 use box_adb::{
     AdbClient, DEFAULT_ADB_ADDR, ForwardLease, default_alias_path, load_aliases_checked, resolve_target,
 };
-use box_device_client::RemoteClient;
-use box_device_proto::{ControlMsg, FrameFormat};
-use box_ui_tree::{By, Rect, UiNode, dump_ui_via_adb, find_first};
+use box_client::RemoteClient;
+use box_proto::{ControlMsg, FrameFormat};
+use box_ui::{By, Rect, UiNode, dump_ui_via_adb, find_first};
 use serde_json::{Value, json};
 
 mod operations;
@@ -122,7 +122,7 @@ impl RemoteSessionPool {
         let aliases = load_aliases_checked(&default_alias_path()).map_err(|e| e.to_string())?;
         let serial = resolve_target(&devices, &aliases, serial_opt).map_err(|e| e.to_string())?;
 
-        if let Some(agent) = box_device_client::agent::embedded() {
+        if let Some(agent) = box_client::agent::embedded() {
             let (client, lease) = agent.connect_control(&adb, &serial)?;
             self.sessions.insert(serial.clone(), CachedSession {
                 port: lease.port,
@@ -177,13 +177,13 @@ impl RemoteSessionPool {
         let dex_path = find_agent_artifact("target/android-shim/classes.dex", "classes.dex")
             .ok_or("classes.dex not found")?;
         let so_path = find_agent_artifact(
-            "target/aarch64-linux-android/release/libbox_device_agent.so",
-            "libbox_device_agent.so",
+            "target/aarch64-linux-android/release/libbox_agent.so",
+            "libbox_agent.so",
         )
-        .ok_or("libbox_device_agent.so not found")?;
+        .ok_or("libbox_agent.so not found")?;
 
         push_if_needed(&adb, &serial, &dex_path, "/data/local/tmp/classes.dex", 0o644)?;
-        push_if_needed(&adb, &serial, &so_path, "/data/local/tmp/libbox_device_agent.so", 0o755)?;
+        push_if_needed(&adb, &serial, &so_path, "/data/local/tmp/libbox_agent.so", 0o755)?;
 
         let server_running = adb
             .shell(&serial, "pgrep -f '[c]om.bizbox.boxagent.Server' || true")
@@ -195,7 +195,7 @@ impl RemoteSessionPool {
             thread::spawn(move || {
                 let _ = adb_bg.shell_long_lived(
                     &serial_bg,
-                    "CLASSPATH=/data/local/tmp/classes.dex app_process / com.bizbox.boxagent.Server /data/local/tmp/libbox_device_agent.so pixel5_remote_ctrl '' '' 1280",
+                    "CLASSPATH=/data/local/tmp/classes.dex app_process / com.bizbox.boxagent.Server /data/local/tmp/libbox_agent.so pixel5_remote_ctrl '' '' 1280",
                 );
             });
         }
@@ -218,7 +218,7 @@ impl RemoteSessionPool {
             thread::sleep(Duration::from_millis(120));
         }
         let _ = adb.kill_forward(&serial, &local_spec);
-        Err(format!("timed out starting box-device-agent on {serial}"))
+        Err(format!("timed out starting box-agent on {serial}"))
     }
 
     pub fn with_remote<T>(
@@ -283,7 +283,7 @@ fn with_cached_remote_with_serial<T>(
 /// Fall back only if an agent was unavailable before the operation started.
 fn with_agent_action<T>(
     serial: &str,
-    f: impl FnOnce(&mut RemoteClient) -> Result<T, box_device_client::RemoteError>,
+    f: impl FnOnce(&mut RemoteClient) -> Result<T, box_client::RemoteError>,
 ) -> Result<Option<T>, String> {
     if std::env::var_os("BOX_REMOTE_ADB_ONLY").is_some() {
         return Ok(None);
@@ -324,7 +324,7 @@ pub fn send_text_via_remote(
 
 fn send_text_action(
     r: &mut RemoteClient, text: &str, paste: bool, clear_first: bool,
-) -> Result<(), box_device_client::RemoteError> {
+) -> Result<(), box_client::RemoteError> {
     if clear_first {
         r.send_pipelined(&ControlMsg::InjectKeyMeta {
             keycode: KEYCODE_A,
@@ -436,7 +436,7 @@ fn general_shell_disabled() -> bool {
     std::env::var_os("BOX_REMOTE_READ_ONLY_SHELL").is_some()
 }
 
-fn snapshot_nodes(nodes: Vec<box_device_proto::UiNodeBin>) -> Vec<Value> {
+fn snapshot_nodes(nodes: Vec<box_proto::UiNodeBin>) -> Vec<Value> {
     nodes
         .into_iter()
         .filter(|node| node.clickable || !node.text.is_empty() || !node.desc.is_empty())
@@ -1336,7 +1336,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                     "adb"
                 } else if let Ok(display_id) = operations::physical_display_id(&adb, &serial) {
                     let enabled = state == "on";
-                    let mode = if enabled { box_device_proto::DisplayPowerMode::On } else { box_device_proto::DisplayPowerMode::Off };
+                    let mode = if enabled { box_proto::DisplayPowerMode::On } else { box_proto::DisplayPowerMode::Off };
                     if with_agent_action(&serial, |remote| remote.set_display_power(mode))?.is_some() {
                         operations::verify_physical_power(&adb, &serial, display_id, enabled)?;
                         "fast_socket"

@@ -649,9 +649,9 @@ fn opt_step2_box_adb_does_not_link_gui_gpu_audio_frameworks() {
 fn opt_step3_shm_jpeg_fast_path_and_direct_usb_devices() {
     // 1. SHM screenshot fast-path: publish a 4x4 frame and verify JPEG encoding succeeds.
     let serial = format!("SHMTEST{}", std::process::id());
-    let path = box_device_proto::shm::shm_frame_path(&serial);
+    let path = box_proto::shm::shm_frame_path(&serial);
     let pixels = vec![0x0012_3456u32; 16];
-    box_device_proto::shm::write_shm_frame(&path, 4, 4, &pixels).unwrap();
+    box_proto::shm::write_shm_frame(&path, 4, 4, &pixels).unwrap();
     let (w, h, jpeg) =
         box_device_cli::shm::read_fresh_jpeg(&serial, 5_000).expect("SHM JPEG fast path");
     assert_eq!((w, h), (4, 4));
