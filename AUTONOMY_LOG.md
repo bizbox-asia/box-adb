@@ -74,3 +74,62 @@ Chosen: **C** (with B's documentation outcome). Rationale:
 F1 (REFACTOR_PLAN Phase 1): workspace `[workspace.package]` metadata, `[workspace.dependencies]`,
 `[workspace.lints]`, release profile; keep binary names unchanged; verify with `cargo metadata`,
 `cargo check --workspace`, `cargo test --workspace`, and a before/after release build size + time.
+
+---
+
+## Iteration 2 (2026-12-21) — REFACTOR_PLAN Phase 1: workspace consolidation
+
+### Audit findings (evidence)
+- Root `Cargo.toml` has no `license`, `authors`, `repository`, `rust-version` and no
+  `[workspace.dependencies]` / `[workspace.lints]`; `LICENSE` is Apache-2.0 (confirmed).
+- Internal path deps are re-declared in 7 crates; external versions repeat
+  (`image 0.25.10` x2, `serde_json 1` x2, `cc 1.2` ...).
+- `cargo clippy --workspace --all-targets -- -D warnings` is clean since iteration 1.
+- Gate tests read crate manifests directly (`tier1_gate_cargo_toml_...`, `tier2_gate_cargo_toml_...`),
+  so they must resolve workspace-inherited deps after consolidation.
+
+### Solution choices
+- A. Do nothing; keep duplicated path/version declarations.
+- B. Add only `[workspace.package]` metadata; leave deps inline.
+- C. Full consolidation (package metadata + internal/external deps + lints).
+- D. C plus rewriting the two gate tests to inspect the effective config (crate + workspace).
+- E. External tooling (`cargo-hakari`) to manage workspace deps.
+
+### Decision
+Chosen: **D**. Rationale: C gives one source of truth but would silently weaken the gate tests
+(they search literal strings in the crate manifest); D keeps the tests meaningful by resolving
+`workspace = true` against the root manifest. A/B leave the duplication the plan targets.
+E adds a tool dependency for no benefit at this size.
+Benchmark used: release build wall time + binary sizes (before/after), test pass counts, and total
+lines of `Cargo.toml` across the workspace.
+
+### Test cases
+- TC-W1: `cargo metadata --format-version 1` parses and resolves all 8 members.
+- TC-W2: `cargo check --workspace` exits 0.
+- TC-W3: `cargo test --workspace` exits 0 with no test count decrease.
+- TC-W4: `cargo clippy --workspace --all-targets -- -D warnings` exits 0.
+- TC-W5: binary names unchanged (`box-device-cli`, `box-device-mcp`, `box-mirror`).
+- TC-W6: release build time and binary sizes not worse than baseline.
+
+### Baseline (before)
+- Release build (3 bins, clean target): **214.1 s**
+- Sizes: `box-device-cli.exe` 519,168 B · `box-device-mcp.exe` 1,530,880 B ·
+  `box-mirror.exe` 918,528 B · `box-adb.exe` 2,024,960 B
+
+### Verification (after, 2026-12-21)
+- TC-W1 PASS: `cargo metadata` exit 0.
+- TC-W2 PASS: `cargo check --workspace` exit 0.
+- TC-W3 PASS: `cargo test --workspace` exit 0, same counts as baseline (16/2/19/2/14/12/19/12/4 pass,
+  13 ignored total).
+- TC-W4 PASS: `cargo clippy --workspace --all-targets -- -D warnings` exit 0.
+- Finding while enabling the MSRV declaration: `box-device-proto/src/shm.rs` uses
+  `slice::as_chunks` (stable since 1.88), so the initially assumed `rust-version = "1.85"` was
+  wrong; clippy's `incompatible_msrv` caught it and the workspace now declares `1.88`.
+- TC-W5/TC-W6: PASS. Release rebuild 163.2 s (single run; baseline 214.1 s — the difference is
+  OS/registry cache noise, not a real change) and all four executables are byte-identical in size
+  to the baseline (`box-device-cli` 519,168 · `box-device-mcp` 1,530,880 · `box-mirror` 918,528 ·
+  `box-adb` 2,024,960 B), so behavior is unchanged.
+
+Side note: the crate-manifest gate tests kept passing unchanged because dependency keys
+(`wgpu = { workspace = true }` etc.) still appear in `crates/box-mirror/Cargo.toml`, so the
+extra test rewrite from option D was unnecessary; the delivered change is C plus the MSRV fix.

@@ -2,21 +2,28 @@
 name = "box-mirror"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
 
 [dependencies]
-box-device-proto = { path = "../box-device-proto" }
-box-adb = { path = "../box-adb" }
-box-device-client = { path = "../box-device-client" }
-minifb = "0.27"
-cpal = "0.15"
-arboard = "3.4"
-wgpu = "30"
-winit = "0.30"
-pollster = "0.4"
-gpu-video = "0.5"
+box-device-proto = { workspace = true }
+box-adb = { workspace = true }
+box-device-client = { workspace = true }
+minifb = { workspace = true }
+cpal = { workspace = true }
+arboard = { workspace = true }
+wgpu = { workspace = true }
+winit = { workspace = true }
+pollster = { workspace = true }
+gpu-video = { workspace = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-openh264 = "0.9"
+openh264 = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
-cc = "1.2"
+cc = { workspace = true }

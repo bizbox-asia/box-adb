@@ -2,13 +2,20 @@
 name = "box-device-agent"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
 
 [lib]
 name = "box_device_agent"
 crate-type = ["cdylib"]
 
 [dependencies]
-box-device-proto = { path = "../box-device-proto" }
+box-device-proto = { workspace = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-jni = "0.21"
+jni = { workspace = true }

@@ -2,13 +2,20 @@
 name = "box-device-cli"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
 default-run = "box-device-cli"
 
+[lints]
+workspace = true
+
 [dependencies]
-box-adb = { path = "../box-adb" }
-box-device-client = { path = "../box-device-client" }
-box-device-proto = { path = "../box-device-proto" }
-box-device-mcp = { path = "../box-device-mcp" }
-box-ui-tree = { path = "../box-ui-tree" }
-image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
-serde_json = "1"
+box-adb = { workspace = true }
+box-device-client = { workspace = true }
+box-device-proto = { workspace = true }
+box-device-mcp = { workspace = true }
+box-ui-tree = { workspace = true }
+image = { workspace = true, features = ["jpeg"] }
+serde_json = { workspace = true }

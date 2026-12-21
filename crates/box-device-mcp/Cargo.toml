@@ -2,13 +2,20 @@
 name = "box-device-mcp"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
 
 [dependencies]
-box-adb = { path = "../box-adb" }
-box-device-client = { path = "../box-device-client" }
-box-device-proto = { path = "../box-device-proto" }
-box-ui-tree = { path = "../box-ui-tree" }
-ctrlc = { version = "3", features = ["termination"] }
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
-serde_json = "1"
-shlex = "1"
+box-adb = { workspace = true }
+box-device-client = { workspace = true }
+box-device-proto = { workspace = true }
+box-ui-tree = { workspace = true }
+ctrlc = { workspace = true }
+image = { workspace = true, features = ["jpeg", "png"] }
+serde_json = { workspace = true }
+shlex = { workspace = true }

@@ -2,6 +2,13 @@
 name = "box-ui-tree"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
 
 [dependencies]
-box-adb = { path = "../box-adb" }
+box-adb = { workspace = true }
