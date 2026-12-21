@@ -397,3 +397,43 @@ Benchmark: largest file before ~1640 -> after 217; no test count change.
 - Open in the same crate: `lib.rs` 1096, `record.rs` 674, `bin/box-adb.rs` 574 (next iterations).
 - Fixups: `pub(crate)` visibility across daemon modules, imports corrected per module, and
   `cargo fix` removed the unused imports left by the extraction.
+
+---
+
+## Iteration 9 (2026-12-21) — REFACTOR_PLAN Phase 3: split box-device-cli lib.rs
+
+### Audit findings (evidence)
+- `crates/box-device-cli/src/lib.rs` was 1147 lines: alias store, target resolution, agent
+  push/connect, help text, UI helpers, a 620-line `run_with_prog_inner` with ~30 match arms,
+  record replay and tests.
+
+### Solution choices
+- A. No split.
+- B. Split by role (alias, target, agent, help, ui, run) and move the big match into
+  `commands/*` family handlers with a shared parameter list.
+- C. Split helpers only, keep the 620-line function.
+- D. Move the whole CLI to the daemon (remove the duplicate implementation).
+- E. Per-arm functions.
+
+### Decision
+Chosen: **B** for this iteration. D is the long-term direction (the daemon already implements
+the same commands) but changes runtime behavior and needs device E2E, which is not available on
+this headless host, so it is deferred. C leaves the large function; E is boilerplate.
+Arm bodies were moved verbatim with two rewrites (`global_target.as_deref()` ->
+`global_target`, `&aliases` -> `aliases`), and `&client` -> `client` for the now-borrowed
+parameter.
+
+### Test cases
+- TC-CL1: `cargo test -p box-device-cli` exit 0 (19 passed).
+- TC-CL2: `cargo clippy -p box-device-cli --all-targets -- -D warnings` exit 0.
+- TC-CL3: `cargo test --workspace` exit 0.
+
+### Result
+- TC-CL1 PASS: exit 0, `19 passed; 0 failed`.
+- TC-CL2 PASS: exit 0.
+- TC-CL3 PASS: exit 0.
+- Sizes: lib.rs 19, help.rs 46, target.rs 21, alias.rs 14, agent.rs 76, ui.rs 46, run.rs 224,
+  commands/{device 98, ports_text 169, system_apps 152, ui_input 159, mod 9}, tests.rs 207.
+- Open in the same crate: `record.rs` 674, `bin/box-adb.rs` 574 (next iterations).
+- Fixups: `pub(crate)` helpers and imports per module; cargo fix cleaned leftovers; one missing
+  function-closing brace in run.rs was caught by the compiler and fixed.
