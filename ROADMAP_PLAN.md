@@ -124,7 +124,7 @@ Kế hoạch triển khai chi tiết các tính năng `scrcpy` & UX còn thiếu
 2. **Mở lệnh `type` trong `box-device-cli`** (`crates/box-device-cli/src/main.rs`):
    - Thêm subcommand `type <text> [--no-paste] [--clear] [serial_or_alias]` gọi `RemoteClient::set_clipboard`.
 3. **Build, cài đặt & cập nhật Skill**:
-   - Build `cargo build --release -p box-device-mcp -p box-device-cli` và cập nhật binary MCP đang dùng.
+   - Build `cargo build --release -p box-mcp -p box-cli` và cập nhật binary MCP đang dùng.
    - Cập nhật `box-adb-remote` / `threads-adb-engagement` ưu tiên `box_text` cho mọi thao tác nhập liệu.
 
 ---

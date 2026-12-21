@@ -718,3 +718,41 @@ Benchmark: largest test file 607 -> 278; box-client tests 2 -> 4 with the featur
 - `connect_shim(adb, serial, max_size)` acquires a fresh forward, reuses a running shim after a
   ping, otherwise launches `app_process ... Server ... pixel5_remote_ctrl` and retries; the two
   tests cover both paths against an in-process mock ADB server and mock shim.
+
+---
+
+## Iteration 17 (2026-12-21) — REFACTOR_PLAN Phase 5: cleanup and docs
+
+### Audit findings (evidence)
+- README/README.vi crate tables still listed `box-device-cli`/`box-device-mcp` as packages;
+  ROADMAP_PLAN had `cargo build -p box-device-mcp -p box-device-cli`.
+- `android-shim/` and `pixel5-remote.sh` had no deprecation notice anywhere.
+- Other old-name hits in docs are binary names (`box-device-cli ...` commands, `box_device_*`
+  MCP tools) or historical documents (TEST_CASES.md), which must not change.
+
+### Solution choices
+- A. Skip docs.
+- B. Update crate tables and package refs, add deprecation notices (README, README.vi, DEVICES,
+  android-shim/DEPRECATED.md, stderr warning in pixel5-remote.sh) and a status block in
+  REFACTOR_PLAN.
+- C. Rewrite every old name including binary names.
+- D. Delete android-shim/pixel5-remote.sh now.
+
+### Decision
+Chosen: **B**. C breaks documented commands and MCP tool identities; D needs Delete permission on
+Administrator-owned files (not available to this session) and contradicts the one-release
+transition in the plan.
+Benchmark: docs grep for stale package refs = 0 (excluding the intentional status note).
+
+### Test cases
+- TC-P1: docs grep finds no `-p box-device-(cli|mcp)` or old crate names outside the
+  REFACTOR_PLAN status note and AUTONOMY_LOG.
+- TC-P2: deprecation markers present in README, README.vi, DEVICES, android-shim, pixel5-remote.sh.
+- TC-P3: `cargo test --workspace` exit 0.
+
+### Result
+- TC-P1 PASS.
+- TC-P2 PASS (5 files).
+- TC-P3 PASS: exit 0.
+- Pending (needs elevation): physical crate directory renames; removal of the deprecated shim
+  and `legacy-shim` feature is scheduled for after the next release.

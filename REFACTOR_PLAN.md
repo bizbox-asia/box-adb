@@ -2,6 +2,13 @@
 
 Mục tiêu: chuẩn hóa **thư viện**, **tên gọi**, **build file** cho gọn, thêm **adapter cho adb cũ**, không đổi hành vi người dùng.
 
+> [!NOTE]
+> **Trạng thái (2026-12-21)**: Phase 1 (build file), Phase 2 (đổi tên crate), Phase 3 (chia module) và Phase 4 (adapter legacy) đã triển khai và push trong chuỗi commit trên `main`. Phase 5 (dọn dẹp tài liệu) đã cập nhật README/DEVICES/ROADMAP và đánh dấu `android-shim/` + `pixel5-remote.sh` là deprecated. Còn chờ:
+> - Đổi tên **thư mục vật lý** của 4 crate cũ (`crates/box-device-proto` → `box-proto`, ...) bằng `git mv` trong phiên có quyền Administrator (workspace thuộc `BUILTIN\Administrators`, phiên hiện tại không có quyền Delete).
+> - Xóa `android-shim/`, `pixel5-remote.sh` và feature `legacy-shim` sau bản phát hành kế tiếp.
+>
+> Nhật ký từng bước và bằng chứng test nằm trong [AUTONOMY_LOG.md](AUTONOMY_LOG.md).
+
 ## 1. Hiện trạng
 
 | Vấn đề | Số liệu |

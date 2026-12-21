@@ -82,9 +82,13 @@ Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi l
 | `box-client` | Client phía host cho agent trên máy |
 | `box-ui` | Mô hình cây UI, selector và bộ đọc UI dump từ ADB |
 | `box-agent` | Agent Android chạy trên máy (JNI, cdylib) |
-| `box-device-cli` | CLI cho thiết bị, app, file, nhập chữ và kiểm tra UI |
+| `box-cli` | CLI cho thiết bị, app, file, nhập chữ và kiểm tra UI (binary: `box-device-cli`, `box-adb`) |
 | `box-mirror` | Chiếu màn hình kèm điều khiển, âm thanh và giải mã VideoToolbox trên macOS |
-| `box-device-mcp` | MCP server mở 30 công cụ cho AI agent |
+| `box-mcp` | MCP server mở 30 công cụ cho AI agent (binary: `box-device-mcp`) |
+
+## Thành phần đã ngừng dùng
+
+`android-shim/` (shim Java cũ) và `pixel5-remote.sh` đã ngừng dùng và sẽ bị xóa sau bản phát hành tiếp theo. Dùng `box-adb device ...` hoặc `box-mirror` thay thế; shim cũ chỉ còn truy cập được qua feature `legacy-shim` trong giai đoạn chuyển đổi.
 
 ## Bắt đầu nhanh
 

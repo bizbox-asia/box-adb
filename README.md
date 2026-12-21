@@ -82,9 +82,13 @@ The fine print: `adb` pays process startup on every command while `box-adb` keep
 | `box-client` | Host client for the on-device agent |
 | `box-ui` | UI hierarchy model, selectors and ADB UI dump parsing |
 | `box-agent` | On-device Android agent (JNI, cdylib) |
-| `box-device-cli` | Host CLI for devices, apps, files, text input and UI inspection |
+| `box-cli` | Host CLI for devices, apps, files, text input and UI inspection (binaries: `box-device-cli`, `box-adb`) |
 | `box-mirror` | Screen mirror with input, audio and macOS VideoToolbox decode |
-| `box-device-mcp` | MCP server exposing 30 tools to AI agents |
+| `box-mcp` | MCP server exposing 30 tools to AI agents (binary: `box-device-mcp`) |
+
+## Deprecated components
+
+`android-shim/` (the old Java shim) and `pixel5-remote.sh` are deprecated and will be removed after the next release. Use `box-adb device ...` or `box-mirror` instead; the legacy shim remains reachable only through the opt-in `legacy-shim` feature during the transition.
 
 ## Quick start
 

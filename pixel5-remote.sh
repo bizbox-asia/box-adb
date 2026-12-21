@@ -1,6 +1,9 @@
 #!/usr/bin/env zsh
 set -euo pipefail
 
+echo "pixel5-remote.sh is deprecated and will be removed after the next release." >&2
+echo "Use 'box-adb device ...' or 'box-mirror' instead." >&2
+
 SCRIPT_DIR="${0:A:h}"
 export PATH="$SCRIPT_DIR/.tools/scrcpy-macos-x86_64-v5.1:/usr/local/bin:/opt/homebrew/bin:$PATH"
 
