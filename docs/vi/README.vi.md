@@ -6,9 +6,7 @@
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
 
-[English](../../README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.vi.md)
-
-> **Lưu ý** — box-adb hiện chưa open source. Mọi người cứ thử nghiệm trong môi trường sandbox, và góp ý luôn tính năng bạn muốn có ở bản sau nhé.
+[English](../../README.md) · **Tiếng Việt** · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Русский](../ru/README.ru.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [हिन्दी](../hi/README.hi.md) · [العربية](../ar/README.ar.md) · [ไทย](../th/README.th.md) · [Changelog](CHANGELOG.vi.md)
 
 ![box-adb — Viết lại ADB bằng Rust. Nhanh hơn tới 823 lần.](../../pr-images/box-adb-pr-1-benchmark_vi.png)
 
@@ -89,17 +87,13 @@ Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi l
 | Crate | Chức năng |
 | :--- | :--- |
 | `box-adb` | ADB client qua ADB Server: shell, đồng bộ file, forward/reverse, logcat, pair Wi-Fi, cài app, theo dõi thiết bị, alias |
-| `box-proto` | Giao thức điều khiển dùng chung giữa host và agent trên máy |
-| `box-client` | Client phía host cho agent trên máy |
-| `box-ui` | Mô hình cây UI, selector và bộ đọc UI dump từ ADB |
-| `box-agent` | Agent Android chạy trên máy (JNI, cdylib) |
-| `box-cli` | CLI cho thiết bị, app, file, nhập chữ và kiểm tra UI (binary: `box-device-cli`, `box-adb`) |
+| `box-device-proto` | Giao thức điều khiển dùng chung giữa host và agent trên máy |
+| `box-device-client` | Client phía host cho agent trên máy |
+| `box-ui-tree` | Mô hình cây UI, selector và bộ đọc UI dump từ ADB |
+| `box-device-agent` | Agent Android chạy trên máy (JNI, cdylib) |
+| `box-device-cli` | CLI cho thiết bị, app, file, nhập chữ và kiểm tra UI |
 | `box-mirror` | Chiếu màn hình kèm điều khiển, âm thanh và giải mã VideoToolbox trên macOS |
-| `box-mcp` | MCP server mở 30 công cụ cho AI agent (binary: `box-device-mcp`) |
-
-## Thành phần đã ngừng dùng
-
-`android-shim/` (shim Java cũ) và `pixel5-remote.sh` đã ngừng dùng và sẽ bị xóa sau bản phát hành tiếp theo. Dùng `box-adb device ...` hoặc `box-mirror` thay thế; shim cũ chỉ còn truy cập được qua feature `legacy-shim` trong giai đoạn chuyển đổi.
+| `box-device-mcp` | MCP server mở 30 công cụ cho AI agent |
 
 ## Bắt đầu nhanh
 
@@ -147,56 +141,44 @@ Hãy tự cài đặt box-adb lên máy tôi và cấu hình luôn MCP server:
 4. Báo lại phiên bản đã cài, danh sách thiết bị đang kết nối (hoặc hướng dẫn bật USB Debugging nếu chưa thấy máy) và xác nhận MCP đã sẵn sàng.
 ```
 
-### Build từ mã nguồn
+### Các lệnh dùng hằng ngày
 
-Yêu cầu: Rust mới (workspace dùng edition 2024), ADB Server đang chạy, và điện thoại Android đã bật USB debugging.
-
-```sh
-git clone git@github.com:bizbox-asia/box-adb.git
-cd box-adb
-./scripts/build-box-adb-release.sh
-```
-
-Các lệnh dùng hằng ngày:
+Sau khi cài đặt (và điện thoại Android đã bật USB debugging):
 
 ```sh
 # thiết bị và alias
-./target/release/box-adb device devices
-./target/release/box-adb device alias set pixel5 08101FDD4000BP
-./target/release/box-adb device status pixel5
+box-adb device devices
+box-adb device alias set pixel5 08101FDD4000BP
+box-adb device status pixel5
 
 # app và nhập liệu
-./target/release/box-adb device apps
-./target/release/box-adb device launch com.instagram.barcelona pixel5
-./target/release/box-adb device type "Xin chào 👋" pixel5
+box-adb device apps
+box-adb device launch com.instagram.barcelona pixel5
+box-adb device type "Xin chào 👋" pixel5
 
 # file và UI
-./target/release/box-adb device ls /sdcard/Download
-./target/release/box-adb device pull /sdcard/Download/photo.jpg
-./target/release/box-adb device install app.apk
-./target/release/box-adb device dump-ui pixel5
-./target/release/box-adb device find-text "Threads" pixel5
+box-adb device ls /sdcard/Download
+box-adb device pull /sdcard/Download/photo.jpg
+box-adb device install app.apk
+box-adb device dump-ui pixel5
+box-adb device find-text "Threads" pixel5
 ```
 
-### Từ bản đóng gói phát hành
+### Cài thủ công từ gói phát hành
 
-Mỗi archive chứa một executable `box-adb` theo nền tảng, với agent Android ARM64 nhúng sẵn. Giải nén cùng các file giấy phép. ADB server do Android SDK Platform Tools cung cấp.
+Tải gói tương ứng với hệ điều hành tại [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases). Mỗi archive chứa `box-adb` (`box-adb.exe` trên Windows) đã nhúng sẵn agent Android ARM64 (kèm `box-mirror` trên macOS). Giải nén cùng các file giấy phép. ADB server do Android SDK Platform Tools cung cấp.
 
 ```sh
 ./box-adb devices -l
-./box-adb device --version
+./box-adb --box-version
 ./box-adb device status pixel5
 ./box-adb mcp
 ./box-adb mirror --serial pixel5
 ```
 
-Trên Windows dùng `box-adb.exe`. Chiếu màn hình hỗ trợ cả macOS (VideoToolbox), Windows và Linux (OpenH264 nhúng tĩnh). Lệnh ADB giữ cú pháp, đầu ra và mã thoát của Platform Tools — đồng thời `-s <alias>` và `ANDROID_SERIAL=<alias>` tự động giải mã alias đã lưu. Để chuyển đổi không cần đổi lệnh, thêm `alias adb="box-adb"` và `alias scrcpy="box-adb mirror"` (hoặc tạo symlink `adb`/`scrcpy` trỏ tới `box-adb`). Đặt `BOX_ADB_ADB_PATH` khi binary ADB chính thức nằm ngoài `PATH`. Kết nối thiết bị Android đã bật USB debugging.
-
-Để cài OpenCode, chạy `BOX_ADB_INSTALL_BINARY=/đường/dẫn/box-adb ./install-opencode-mcp.sh`. Installer tạo đường dẫn tương thích cho các tên cũ. Alias giữ tại `~/.config/box-adb/devices.conf`.
+Trên Windows dùng `box-adb.exe`. Chiếu màn hình hỗ trợ cả macOS (VideoToolbox), Windows và Linux (OpenH264 nhúng tĩnh). Lệnh ADB giữ cú pháp, đầu ra và mã thoát của Platform Tools — đồng thời `-s <alias>` và `ANDROID_SERIAL=<alias>` tự động giải mã alias đã lưu. Để chuyển đổi không cần đổi lệnh, thêm `alias adb="box-adb"` và `alias scrcpy="box-adb mirror"` (hoặc tạo symlink `adb`/`scrcpy` trỏ tới `box-adb`). Đặt `BOX_ADB_ADB_PATH` khi binary ADB chính thức nằm ngoài `PATH`. Alias được lưu tại `~/.config/box-adb/devices.conf`.
 
 Khi nâng cấp thiết bị đang chạy agent cũ, đóng cửa sổ chiếu màn hình cũ rồi chạy `box-adb device upgrade-agent SERIAL_HOẶC_ALIAS`. Lệnh bàn giao phiên điều khiển giao diện Android trên đúng thiết bị đã chọn.
-
-Build với `./scripts/build-box-adb-release.sh macos-universal` hoặc truyền Rust target cho Linux/Windows với linker tương ứng. Script build DEX và JNI trước host rồi ghi lại định danh agent.
 
 ## MCP server
 
@@ -211,7 +193,8 @@ MCP server mở **30 công cụ**:
 - **Cổng** (3): `box_reverse_list`, `box_reverse_add`, `box_reverse_remove`
 
 ```sh
-BOX_ADB_INSTALL_BINARY="$PWD/target/release/box-adb" ./install-opencode-mcp.sh
+# Chạy MCP server qua stdio
+box-adb mcp
 ```
 
 ## Dùng với a2a
@@ -239,16 +222,6 @@ Tài liệu: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 - [`CHANGELOG.vi.md`](CHANGELOG.vi.md) — nhật ký thay đổi các phiên bản ([English](../CHANGELOG.md))
 - [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md) — bảng lệnh `adb` | `scrcpy` | `box-adb`, hỗ trợ OS & hướng dẫn chuyển đổi ([English](../CLI_MATRIX.md))
 - [`BENCHMARK.vi.md`](BENCHMARK.vi.md) — số đo benchmark song ngữ ([English](../BENCHMARK.md))
-- [`DEVICES.md`](../DEVICES.md) — thiết bị, alias và app hỗ trợ
-
-## Kiểm thử
-
-```sh
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --all-features
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-```
 
 ## Giấy phép
 

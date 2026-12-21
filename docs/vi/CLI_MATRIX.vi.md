@@ -15,7 +15,6 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | **Daemon nền trên máy host** | `box-adb daemon [start\|stop\|status]` | ✅ | ✅ | ✅ | Giữ phiên nóng cho từng máy & danh sách thiết bị sống trong RAM |
 | **Tích hợp shell tăng tốc** | `box-adb init <zsh\|bash\|powershell>` | ✅ | ✅ | ✅ | Chuyển thẳng lệnh `box-adb` tới daemon nền (~1–12 ms) |
 | **Tìm thiết bị USB trực tiếp** | `box-adb device --direct-usb devices` | ✅ | ✅ | ✅ | Liệt kê điện thoại Android qua USB mà không cần ADB server |
-| **Chọn transport** | `box-adb device --transport <native\|legacy-cli\|legacy-shim> ...` | ✅ | ✅ | ✅ | `BOX_ADB_TRANSPORT` đặt mặc định; backend legacy cần bật feature `legacy-cli` / `legacy-shim` |
 | **MCP Server (30 công cụ AI)** | `box-adb mcp` | ✅ | ✅ | ✅ | JSON-RPC qua stdio (hỗ trợ `--help`); đa thiết bị qua `serial` |
 | **Tên ngắn (Alias) thiết bị** | `box-adb device alias ...` | ✅ | ✅ | ✅ | Lưu tại `~/.config/box-adb/devices.conf` (`%USERPROFILE%` trên Windows) |
 | **Chiếu màn hình + âm thanh đa OS** | `box-adb mirror [opts]` | ✅ | ✅ | ✅ | Gọi `box-mirror` đi kèm (`BOX_ADB_MIRROR_PATH`), không cần FFmpeg ngoài |

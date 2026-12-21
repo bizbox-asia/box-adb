@@ -7,8 +7,13 @@ dist/
 # macOS / editor
 .DS_Store
 
-# Local runtime / personal / scratch files
+# Local runtime / personal / internal docs
 docs/internal/
+AUTONOMY_LOG.md
+FEATURES_INTERNAL.md
+PR.md
+REFACTOR_PLAN.md
+SOCIAL_POST.md
 accounts.md
 automation-failure-notes.md
 session-log.json
