@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v0.2.1 — 2026-12-21
 
 ### What's New
 - **Live on-device UI search:** `box-adb device find-text <query>` now reads the current accessibility tree through `findUiNodeJson` instead of a cached snapshot, and `tap-text <query>` finds a node and taps its center in one agent connection.
@@ -15,6 +15,11 @@
 ### Improvements
 - Semantic replay prefers composite identity (id + text/description) over shared container ids such as `android:id/title`, and falls back to coordinates only when the element is gone.
 - `box-adb record show` prints the `wait` / `expect` guards attached to each step.
+- Runtime state (aliases, daemon info, recordings, agent shim files) now lives in `~/.config/box-adb` (`%USERPROFILE%` on Windows).
+
+### Fixes
+- Recording files are created with `0600` permissions, and `record start` tightens an existing recording file on Unix.
+- `box-device-mcp --help` prints usage instead of starting the server.
 
 ---
 

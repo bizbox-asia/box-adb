@@ -1,10 +1,10 @@
 fn main() {
-    #[cfg(target_os = "macos")]
-    link_videotoolbox();
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        link_videotoolbox();
+    }
 }
 
 /// Compile the VideoToolbox decoder shim and link the Apple media frameworks it uses.
-#[cfg(target_os = "macos")]
 fn link_videotoolbox() {
     println!("cargo:rerun-if-changed=src/vt_decode.c");
     cc::Build::new()

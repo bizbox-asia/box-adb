@@ -4,7 +4,7 @@
 
 ---
 
-## Chưa phát hành
+## v0.2.1 — 2026-12-21
 
 ### Tính năng mới
 - **Tìm UI trực tiếp trên máy:** `box-adb device find-text <query>` đọc cây accessibility hiện tại qua `findUiNodeJson` thay vì snapshot cache; `tap-text <query>` tìm node và tap tâm trong cùng một kết nối agent.
@@ -15,6 +15,11 @@
 ### Cải thiện
 - Replay semantic ưu tiên danh tính tổ hợp (id + text/desc) thay vì id container dùng chung như `android:id/title`; chỉ fallback toạ độ khi phần tử đã mất.
 - `box-adb record show` in cả guard `wait` / `expect` của từng step.
+- Trạng thái runtime (alias, thông tin daemon, bản ghi, file shim của agent) nay nằm ở `~/.config/box-adb` (`%USERPROFILE%` trên Windows).
+
+### Sửa lỗi
+- File ghi thao tác được tạo với quyền `0600`; `record start` siết quyền của file ghi sẵn có trên Unix.
+- `box-device-mcp --help` in hướng dẫn thay vì khởi động server.
 
 ---
 

@@ -4,7 +4,7 @@
 
 ---
 
-## 未リリース
+## v0.2.1 — 2026-12-21
 
 ### 新機能
 - **端末上のライブ UI 検索：** `box-adb device find-text <query>` はキャッシュされたスナップショットではなく、`findUiNodeJson` で現在のアクセシビリティツリーを読み取ります。`tap-text <query>` は 1 回の agent 接続でノードを探して中央をタップします。
@@ -15,6 +15,11 @@
 ### 改善
 - セマンティックリプレイは `android:id/title` のような共有コンテナ id より、複合アイデンティティ（id + テキスト/説明）を優先し、要素が見つからない場合のみ座標にフォールバックします。
 - `box-adb record show` が各ステップの `wait` / `expect` ガードを表示します。
+- ランタイム状態（エイリアス、daemon 情報、録画、agent shim ファイル）は `~/.config/box-adb`（Windows は `%USERPROFILE%`）に保存されます。
+
+### 修正
+- 録画ファイルは `0600` 権限で作成され、Unix では `record start` が既存の録画ファイルの権限を厳格化します。
+- `box-device-mcp --help` はサーバーを起動せずに使い方を表示します。
 
 ---
 

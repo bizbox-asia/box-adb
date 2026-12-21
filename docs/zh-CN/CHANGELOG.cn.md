@@ -4,7 +4,7 @@
 
 ---
 
-## 未发布
+## v0.2.1 — 2026-12-21
 
 ### 新功能
 - **设备端实时 UI 搜索：** `box-adb device find-text <query>` 现在通过 `findUiNodeJson` 读取当前无障碍树，而不再使用缓存快照；`tap-text <query>` 在一次 agent 连接中完成查找并点击节点中心。
@@ -15,6 +15,11 @@
 ### 改进
 - 语义 replay 优先使用组合标识（id + 文本/描述），而不是 `android:id/title` 这类共享容器 id；仅当元素消失时才回退到坐标。
 - `box-adb record show` 会打印每个步骤附带的 `wait` / `expect` guard。
+- 运行时状态（别名、daemon 信息、录制、agent shim 文件）现存放于 `~/.config/box-adb`（Windows 为 `%USERPROFILE%`）。
+
+### 修复
+- 录制文件以 `0600` 权限创建，`record start` 在 Unix 上会收紧已有录制文件的权限。
+- `box-device-mcp --help` 打印用法，而不是启动服务器。
 
 ---
 
