@@ -1,5 +1,5 @@
 [package]
-name = "box-device-cli"
+name = "box-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,11 +11,18 @@ default-run = "box-device-cli"
 [lints]
 workspace = true
 
+[lib]
+name = "box_cli"
+
+[[bin]]
+name = "box-device-cli"
+path = "src/main.rs"
+
 [dependencies]
 box-adb = { workspace = true }
 box-client = { workspace = true }
 box-proto = { workspace = true }
-box-device-mcp = { workspace = true }
+box-mcp = { workspace = true }
 box-ui = { workspace = true }
 image = { workspace = true, features = ["jpeg"] }
 serde_json = { workspace = true }

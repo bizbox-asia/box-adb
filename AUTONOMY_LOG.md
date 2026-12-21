@@ -545,3 +545,47 @@ continues, early returns) stayed inside the same function shapes.
 - Fixups: mixed line endings in gui.rs shifted index-based slices once (output was discarded,
   files restored); `keymap_state.as_mut()` replaced an implicitly-borrowing `ref mut` pattern
   (2024 edition); missing imports and one missing `Ok(window)` return were fixed.
+
+---
+
+## Iteration 13 (2026-12-21) — REFACTOR_PLAN Phase 2 remainder: rename cli/mcp packages
+
+### Audit findings (evidence)
+- Packages `box-device-cli` and `box-device-mcp` still carried the long names; the shipped
+  binaries of the same names are referenced 126 times across docs/scripts.
+- `tests/compat.rs` locates binaries by file name (`box-device-cli`, `box-device-mcp`) and
+  asserts their stdout; `CARGO_BIN_EXE_box-adb` is the only cargo-injected binary env var.
+- No code uses `CARGO_PKG_NAME`.
+
+### Solution choices
+- A. Leave the package names.
+- B. Rename packages to `box-cli`/`box-mcp`, set `[lib] name` and explicit `[[bin]]` entries,
+  rename library imports, and update only package-level script references.
+- C. Rename packages but keep old lib names.
+- D. Add alias packages.
+- E. Rename and also rewrite every doc occurrence, including binary-name references.
+
+### Decision
+Chosen: **B**. Binary names, `default-run`, MCP `serverInfo.name` and tool names are untouched,
+so the product surface is stable. C leaves the import names inconsistent; E would silently
+break documented commands. Package-level references were limited to the release script
+(`-p box-device-cli`, version metadata query) and one installer error message.
+
+### Test cases
+- TC-N1: `cargo metadata` lists `box-cli` and `box-mcp`.
+- TC-N2: `cargo check --workspace` exit 0.
+- TC-N3: `cargo test --workspace` exit 0 (compat tests still find `box-device-cli(.exe)`,
+  `box-device-mcp(.exe)` binaries).
+- TC-N4: `cargo clippy --workspace --all-targets -- -D warnings` exit 0.
+- TC-N5: built executables keep the names `box-adb`, `box-device-cli`, `box-device-mcp`, `box-mirror`.
+
+### Result
+- TC-N1 PASS: 8 packages: box-proto, box-adb, box-client, box-ui, box-agent, box-cli, box-mcp,
+  box-mirror.
+- TC-N2 PASS: exit 0.
+- TC-N3 PASS: exit 0.
+- TC-N4 PASS: exit 0.
+- TC-N5 PASS: target/debug contains box-adb.exe, box-device-cli.exe, box-device-mcp.exe,
+  box-mirror.exe.
+- Remaining: `box-device-client/src/lib.rs` is 401 lines (1 over the target) and two integration
+  test files exceed 400; REFACTOR_PLAN phases 4 (legacy adapters) and 5 (cleanup/docs) remain.

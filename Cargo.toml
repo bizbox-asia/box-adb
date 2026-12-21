@@ -25,7 +25,7 @@ box-adb = { path = "crates/box-adb" }
 box-proto = { path = "crates/box-device-proto" }
 box-client = { path = "crates/box-device-client" }
 box-ui = { path = "crates/box-ui-tree" }
-box-device-mcp = { path = "crates/box-device-mcp" }
+box-mcp = { path = "crates/box-device-mcp" }
 # External crates
 arboard = "3.4"
 cc = "1.2"

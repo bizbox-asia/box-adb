@@ -1,5 +1,5 @@
 [package]
-name = "box-device-mcp"
+name = "box-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,13 @@ rust-version.workspace = true
 
 [lints]
 workspace = true
+
+[lib]
+name = "box_mcp"
+
+[[bin]]
+name = "box-device-mcp"
+path = "src/main.rs"
 
 [dependencies]
 box-adb = { workspace = true }

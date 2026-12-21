@@ -73,7 +73,7 @@ ln -sfn libbox_agent.so "$agent_dir/libbox_device_agent.so"
 export BOX_ADB_AGENT_DIR="$agent_dir"
 
 version="$(cargo metadata --locked --no-deps --format-version 1 | python3 -c \
-    'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "box-device-cli"))')"
+    'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "box-cli"))')"
 package="box-adb-$version-$platform_name"
 mkdir -p "$work/$package"
 dest="$work/$package"
@@ -87,11 +87,11 @@ host_binaries=()
 mirror_binaries=()
 for target in "${targets[@]}"; do
     if [[ "$target" == "$build_host" && -z "${CARGO_BUILD_TARGET:-}" ]]; then
-        cargo build --locked --release -p box-device-cli --bin box-adb -p box-mirror --bin box-mirror
+        cargo build --locked --release -p box-cli --bin box-adb -p box-mirror --bin box-mirror
         host_binaries+=("$CARGO_TARGET_DIR/release/$exe")
         mirror_binaries+=("$CARGO_TARGET_DIR/release/$mirror_exe")
     else
-        cargo build --locked --release --target "$target" -p box-device-cli --bin box-adb -p box-mirror --bin box-mirror
+        cargo build --locked --release --target "$target" -p box-cli --bin box-adb -p box-mirror --bin box-mirror
         host_binaries+=("$CARGO_TARGET_DIR/$target/release/$exe")
         mirror_binaries+=("$CARGO_TARGET_DIR/$target/release/$mirror_exe")
     fi

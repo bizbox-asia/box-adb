@@ -29,7 +29,7 @@ fn run() -> Result<(), String> {
         .unwrap_or("box-adb");
     let mut args: Vec<_> = argv.collect();
     match name {
-        "box-device-cli" => return box_device_cli::run(&arguments(args)?),
+        "box-device-cli" => return box_cli::run(&arguments(args)?),
         "box-device-mcp" => {
             if args
                 .first()
@@ -39,7 +39,7 @@ fn run() -> Result<(), String> {
                 println!("Usage: box-device-mcp\nRun the box-device MCP server over stdio (30 tools).");
                 return Ok(());
             }
-            box_device_mcp::run_stdio();
+            box_mcp::run_stdio();
             return Ok(());
         }
         "box-mirror" | "scrcpy" => return mirror(name, args),
@@ -111,7 +111,7 @@ fn run() -> Result<(), String> {
             reordered.extend(rest);
             if is_device {
                 let dev_args = arguments(reordered)?;
-                return box_device_cli::run_with_prog("box-adb device", &dev_args);
+                return box_cli::run_with_prog("box-adb device", &dev_args);
             }
             return mirror("box-adb mirror", reordered);
         }
@@ -144,28 +144,28 @@ fn run() -> Result<(), String> {
                 None | Some("--help" | "-h" | "help") => {
                     println!(
                         "{}",
-                        box_device_cli::usage().replace("box-device-cli", "box-adb device")
+                        box_cli::usage().replace("box-device-cli", "box-adb device")
                     );
                     Ok(())
                 }
-                _ => box_device_cli::run_with_prog("box-adb device", &args),
+                _ => box_cli::run_with_prog("box-adb device", &args),
             }
         }
         Some("daemon") => {
             let sub = args.get(1).and_then(|a| a.to_str());
             match sub {
-                None => box_device_cli::daemon::run_daemon(),
+                None => box_cli::daemon::run_daemon(),
                 Some("start") => {
                     let exe = env::current_exe().map_err(|e| e.to_string())?;
-                    println!("{}", box_device_cli::daemon::daemon_start_detached(&exe)?);
+                    println!("{}", box_cli::daemon::daemon_start_detached(&exe)?);
                     Ok(())
                 }
                 Some("stop") => {
-                    println!("{}", box_device_cli::daemon::daemon_stop()?);
+                    println!("{}", box_cli::daemon::daemon_stop()?);
                     Ok(())
                 }
                 Some("status") => {
-                    println!("{}", box_device_cli::daemon::daemon_status()?);
+                    println!("{}", box_cli::daemon::daemon_status()?);
                     Ok(())
                 }
                 Some("--help" | "-h" | "help") => {
@@ -195,7 +195,7 @@ fn run() -> Result<(), String> {
                     Ok(())
                 }
                 Some(sh) => {
-                    print!("{}", box_device_cli::daemon::init_script(sh)?);
+                    print!("{}", box_cli::daemon::init_script(sh)?);
                     Ok(())
                 }
             }
@@ -212,7 +212,7 @@ fn run() -> Result<(), String> {
             if args.len() != 1 {
                 return Err("usage: box-adb mcp".to_owned());
             }
-            box_device_mcp::run_stdio();
+            box_mcp::run_stdio();
             Ok(())
         }
         Some("mirror") => mirror("box-adb mirror", args.split_off(1)),

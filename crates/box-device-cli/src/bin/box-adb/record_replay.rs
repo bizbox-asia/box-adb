@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use crate::help::{RECORD_HELP, REPLAY_HELP};
 
 pub(crate) fn record_command(args: &[String]) -> Result<(), String> {
-    use box_device_cli::record;
+    use box_cli::record;
     let sub = args.first().map(String::as_str).unwrap_or("status");
     match sub {
         "start" => {
@@ -98,11 +98,11 @@ pub(crate) fn replay_command(args: &[String]) -> Result<(), String> {
         println!("{REPLAY_HELP}");
         return Ok(());
     }
-    let (path, options) = box_device_cli::record::parse_replay_options(args)?;
+    let (path, options) = box_cli::record::parse_replay_options(args)?;
     let path = path
-        .or_else(box_device_cli::record::record_path)
+        .or_else(box_cli::record::record_path)
         .ok_or("no recording file: pass a path or run `box-adb record start`")?;
-    let summary = box_device_cli::replay_actions(&path, &options)?;
+    let summary = box_cli::replay_actions(&path, &options)?;
     if options.json {
         println!("{}", summary.to_json());
     } else if !options.quiet {

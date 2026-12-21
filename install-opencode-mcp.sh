@@ -38,7 +38,7 @@ else
 fi
 
 if [[ ! -x "${MCP_BIN}" ]]; then
-  echo "Error: ${MCP_BIN} not found. Run 'cargo build -p box-device-mcp --release' first." >&2
+  echo "Error: ${MCP_BIN} not found. Run 'cargo build -p box-mcp --release' first." >&2
   exit 1
 fi
 

@@ -247,6 +247,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "box-cli"
+version = "0.2.0"
+dependencies = [
+ "box-adb",
+ "box-client",
+ "box-mcp",
+ "box-proto",
+ "box-ui",
+ "image",
+ "serde_json",
+]
+
+[[package]]
 name = "box-client"
 version = "0.2.0"
 dependencies = [
@@ -255,20 +268,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "box-device-cli"
-version = "0.2.0"
-dependencies = [
- "box-adb",
- "box-client",
- "box-device-mcp",
- "box-proto",
- "box-ui",
- "image",
- "serde_json",
-]
-
-[[package]]
-name = "box-device-mcp"
+name = "box-mcp"
 version = "0.2.0"
 dependencies = [
  "box-adb",

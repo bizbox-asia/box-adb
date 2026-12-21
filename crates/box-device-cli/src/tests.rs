@@ -35,7 +35,7 @@ fn parse_wlan_ip_extracts_ipv4() {
 #[test]
 fn alias_roundtrip_and_resolution() {
     let mut dir = env::temp_dir();
-    dir.push("box_device_cli_alias_test.conf");
+    dir.push("box_cli_alias_test.conf");
     let mut map = BTreeMap::new();
     map.insert("pixel5-work".to_owned(), "08101FDD4000BP".to_owned());
     save_aliases(&dir, &map).unwrap();
@@ -161,7 +161,7 @@ fn issue_upgrade_agent_respects_global_dash_s() {
 
 #[test]
 fn issue_install_uninstall_logcat_accept_standard_adb_flags() {
-    let tmp_apk = env::temp_dir().join("box_device_cli_dummy_test.apk");
+    let tmp_apk = env::temp_dir().join("box_cli_dummy_test.apk");
     let _ = fs::write(&tmp_apk, b"PK\x03\x04");
 
     let install_err = run_with_prog(

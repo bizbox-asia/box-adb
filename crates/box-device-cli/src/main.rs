@@ -1,3 +1,3 @@
 fn main() {
-    box_device_cli::run_legacy();
+    box_cli::run_legacy();
 }
