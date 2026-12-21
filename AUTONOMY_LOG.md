@@ -192,3 +192,43 @@ byte-identical binaries after rebuild.
 Physical directories still needing an elevated rename: `crates/box-device-proto` -> `box-proto`,
 `crates/box-device-client` -> `box-client`, `crates/box-ui-tree` -> `box-ui`,
 `crates/box-device-agent` -> `box-agent`.
+
+---
+
+## Iteration 4 (2026-12-21) — REFACTOR_PLAN Phase 3 (first crate): split box-proto
+
+### Audit findings (evidence)
+- Largest sources after the rename: `box-device-mcp/src/lib.rs` 2181, `box-mirror/src/lib.rs`
+  1949, `box-adb/src/lib.rs` 1755, `box-device-cli/src/daemon.rs` 1590,
+  `box-device-proto/src/lib.rs` 1113. The plan targets every file < 400 lines and
+  `lib.rs` < 100.
+
+### Solution choices
+- A. No split; accept large files.
+- B. Split `box-proto` by concern: `consts`, `msg`, `codec`, `framing` (+ `tests.rs`).
+- C. Split all five large crates in one change.
+- D. Split `box-proto` by message family (control / video / audio / ui).
+- E. Split only `lib.rs` of box-proto into 2 files (msg+codec) and leave framing inline.
+
+### Decision
+Chosen: **B**. Rationale: it is the smallest crate and the plan's own module sketch
+(`lib.rs consts.rs msg.rs codec.rs framing.rs`), so it validates the move-and-test procedure
+with the least risk before C. D fragments shared helpers and `impl ControlMsg`; E still leaves a
+>500-line framing section. Measured after the split: `lib.rs` 19 lines, largest file
+`framing/decode.rs` 250 lines.
+
+### Test cases
+- TC-S1: `cargo test -p box-proto` green after each move (stage 1: consts+msg; stage 2: codec;
+  stage 3: framing + tests).
+- TC-S2: public API unchanged - dependents compile: `cargo test --workspace`.
+- TC-S3: `cargo clippy -p box-proto --all-targets -- -D warnings` exit 0.
+- TC-S4: no source file in box-proto > 400 lines; `lib.rs` < 100.
+
+### Result
+- TC-S1 PASS: stage 1 `12 passed; 0 failed; 1 ignored`; final `12 passed; 0 failed; 1 ignored`.
+- TC-S2 PASS: `cargo test --workspace` exit 0, identical counts.
+- TC-S3 PASS: clippy exit 0.
+- TC-S4 PASS: lib.rs 19, codec.rs 281, framing/decode.rs 250, framing/encode.rs 210,
+  tests.rs 212, shm.rs 156, msg.rs 105, consts.rs 5.
+- Note: the split was done with exact line-based extraction scripts; one fixup was needed
+  (decode.rs missing the `MAGIC` import).
