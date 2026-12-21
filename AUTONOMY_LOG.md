@@ -472,3 +472,38 @@ Benchmark: largest record file before 674 -> after 149 (test.rs), non-test max 1
 - Fixups: two range off-by-ones (truncate_chars end), `pub(crate)` for `MAX_ERR_CHARS`,
   `round2`, `resolve_setting`, `UiTarget::to_json/from_json`, `ActionStep::from_json`, and
   per-module imports.
+
+---
+
+## Iteration 11 (2026-12-21) — REFACTOR_PLAN Phase 3: split bin/box-adb.rs
+
+### Audit findings (evidence)
+- `crates/box-device-cli/src/bin/box-adb.rs` was 592 lines: adb-compat adapter, mirror
+  launcher, help text, record/replay subcommands and the top-level argument dispatch.
+
+### Solution choices
+- A. No split.
+- B. Submodule files in `src/bin/box-adb/` referenced with `#[path]` from the bin root.
+- C. Move the logic into the box-device-cli library.
+- D. Leave the file and accept > 400 lines.
+
+### Decision
+Chosen: **B**. Measured fact: rustc resolves `mod` entries of a bin root next to the root file
+(`src/bin/adb_compat.rs`), and plain `.rs` files in `src/bin/` become separate binaries, so a
+sibling directory plus `#[path]` attributes is the only layout that keeps the modules private
+to the `box-adb` target. C would be cleaner long-term but changes the public surface of the
+library and needs a separate design.
+Benchmark: largest file before 592 -> after 238.
+
+### Test cases
+- TC-B1: `cargo test -p box-device-cli` exit 0 (19 passed).
+- TC-B2: `cargo clippy -p box-device-cli --all-targets -- -D warnings` exit 0.
+- TC-B3: `cargo test --workspace` exit 0.
+
+### Result
+- TC-B1 PASS: exit 0, `19 passed; 0 failed`.
+- TC-B2 PASS: exit 0.
+- TC-B3 PASS: exit 0.
+- Sizes: bin/box-adb.rs 238, bin/box-adb/adb_compat.rs 136, help.rs 47, mirror.rs 71,
+  record_replay.rs 111.
+- Fixups: `pub(crate)` for cross-module items, per-module imports, cargo fix cleaned leftovers.
