@@ -273,3 +273,45 @@ Benchmark: largest file before 1895 -> after 300; lib.rs 30; test count unchange
 - Fixups during the move: `AdbClient` fields/`open_stream`/`send_cmd`/`open_transport` became
   `pub(crate)`, `sanitize_logcat_filter` became `pub(crate)` with a test-only root re-export,
   and imports were corrected per module.
+
+---
+
+## Iteration 6 (2026-12-21) — REFACTOR_PLAN Phase 3: split box-device-mcp
+
+### Audit findings (evidence)
+- `crates/box-device-mcp/src/lib.rs` was 2280 lines: session pool, agent helpers, input
+  helpers, validators, a 370-line tool catalog, a 571-line `call_tool` (30 match arms) and a
+  ~600-line test module.
+
+### Solution choices
+- A. No split.
+- B. Split by role: session, agent, input, validate, tool_definitions, jsonrpc, and
+  `tools/*` family handlers (per the plan sketch) with the dispatcher in `tools/mod.rs`.
+- C. Only move `tool_definitions` and leave `call_tool` whole.
+- D. One module per tool (30 files).
+- E. Split `call_tool` by prefix routing without family helpers.
+
+### Decision
+Chosen: **B**. Benchmark: largest file 2280 -> 373; `lib.rs` 20 lines; tool families 81-139
+lines each; every file < 400. C leaves a 571-line function; D is 30 tiny files; E does not
+shrink `call_tool`.
+The dispatcher keeps the original arm set: each family handler holds the same match arms
+verbatim and the fallback error text is unchanged.
+
+### Test cases
+- TC-M1: `cargo test -p box-device-mcp` green (14 passed + 3 ignored).
+- TC-M2: `cargo clippy -p box-device-mcp --all-targets -- -D warnings` exit 0.
+- TC-M3: `cargo test --workspace` exit 0, no test count change.
+- TC-M4: every file in the crate < 400 lines.
+
+### Result
+- TC-M1 PASS: exit 0, `14 passed; 0 failed; 3 ignored`.
+- TC-M2 PASS: exit 0.
+- TC-M3 PASS: workspace exit 0, identical counts.
+- TC-M4 PASS: lib.rs 20, tool_definitions.rs 372, tests.rs 373, operations.rs 340,
+  session.rs 200, device_flows.rs 189, validate.rs 158, host.rs 139, jsonrpc.rs 131,
+  input.rs 119, screen_fs.rs 115, ui.rs 102, apps.rs 92, device.rs 83, tool input.rs 81,
+  agent.rs 74, tools/mod.rs 21.
+- Fixups: visibility widened to `pub(crate)` for cross-module helpers, `CachedSession` and its
+  fields, `REMOTE_POOL`, `tool_definitions`; imports corrected per module. The test root stays
+  intact (shared mock helpers) and only the device-flow tests moved to `tests/device_flows.rs`.
