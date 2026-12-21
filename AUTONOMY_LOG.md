@@ -507,3 +507,41 @@ Benchmark: largest file before 592 -> after 238.
 - Sizes: bin/box-adb.rs 238, bin/box-adb/adb_compat.rs 136, help.rs 47, mirror.rs 71,
   record_replay.rs 111.
 - Fixups: `pub(crate)` for cross-module items, per-module imports, cargo fix cleaned leftovers.
+
+---
+
+## Iteration 12 (2026-12-21) — REFACTOR_PLAN Phase 3 completion: box-mirror gui.rs
+
+### Audit findings (evidence)
+- `gui.rs` held a 625-line `run_gui` with a 317-line input section inside the event loop.
+- This host is headless: the GUI loop cannot be E2E exercised, so only refactors the compiler and
+  the existing tests can validate are acceptable.
+
+### Solution choices
+- A. No change.
+- B. Extract only self-contained blocks (audio thread, video reader, window creation, keymap load).
+- C. Extract the loop input handling into `event::handle_input` with a `LoopState` struct.
+- D. Rewrite `run_gui` around a full session object (setup/loop/teardown phases).
+- E. Leave gui.rs over the target.
+
+### Decision
+Chosen: **B then C** in one iteration. D changes much more behavior for a headless-untestable
+path; E abandons the plan target. The C move used exact line-range extraction plus a
+word-boundary rewrite of the 10 mutable locals to `state.<field>`; all control flow (breaks,
+continues, early returns) stayed inside the same function shapes.
+
+### Test cases
+- TC-G1: `cargo test -p box-mirror` exit 0 (19 passed + 2 ignored + 12 integration).
+- TC-G2: `cargo clippy -p box-mirror --all-targets -- -D warnings` exit 0.
+- TC-G3: `cargo test --workspace` exit 0.
+- TC-G4: every Rust file in box-mirror < 400 lines.
+
+### Result
+- TC-G1 PASS: exit 0.
+- TC-G2 PASS: exit 0.
+- TC-G3 PASS: exit 0.
+- TC-G4 PASS: gui.rs 185, event.rs 374, input.rs 143, stream.rs 112, audio.rs 96, args.rs 220,
+  keymap.rs 238, tests.rs 301, ui.rs 57, decoder.rs 133, gpu.rs 304 (pre-existing), others small.
+- Fixups: mixed line endings in gui.rs shifted index-based slices once (output was discarded,
+  files restored); `keymap_state.as_mut()` replaced an implicitly-borrowing `ref mut` pattern
+  (2024 edition); missing imports and one missing `Ok(window)` return were fixed.

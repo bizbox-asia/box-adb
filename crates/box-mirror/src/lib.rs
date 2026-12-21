@@ -14,6 +14,7 @@ mod clipboard;
 mod decoder;
 mod device;
 mod entry;
+mod event;
 mod gui;
 mod input;
 mod legacy;

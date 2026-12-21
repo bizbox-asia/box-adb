@@ -1,6 +1,8 @@
 //! On-screen quick bar drawing.
 
+use crate::args::MirrorArgs;
 use crate::input::BAR_HEIGHT;
+use minifb::{Window, WindowOptions};
 
 pub(crate) fn draw_quick_bar(buf: &mut [u32], width: usize, video_h: usize, screen_is_off: bool) {
     if width == 0 {
@@ -35,4 +37,26 @@ pub(crate) fn draw_quick_bar(buf: &mut [u32], width: usize, video_h: usize, scre
     for dest in rest.chunks_exact_mut(width) {
         dest.copy_from_slice(row);
     }
+}
+
+/// Create the mirror window with the configured title, size and FPS.
+pub(crate) fn create_window(opts: &MirrorArgs, serial: &str) -> Result<minifb::Window, String> {
+    let title = opts
+        .window_title
+        .clone()
+        .unwrap_or_else(|| format!("{serial} (box-mirror: Back | Home | Screen-Off | Shot)"));
+    let mut window = Window::new(
+        &title,
+        450,
+        1005,
+        WindowOptions {
+            resize: true,
+            topmost: opts.always_on_top,
+            scale_mode: minifb::ScaleMode::AspectRatioStretch,
+            ..WindowOptions::default()
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    window.set_target_fps(opts.max_fps.unwrap_or(60).max(1));
+    Ok(window)
 }

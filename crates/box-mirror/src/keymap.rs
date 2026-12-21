@@ -238,3 +238,16 @@ impl KeymapState {
         out
     }
 }
+
+/// Load and parse an optional keymap profile from disk.
+pub(crate) fn load_keymap(path: Option<&str>) -> Result<Option<KeymapState>, String> {
+    match path {
+        Some(p) => {
+            let src = std::fs::read_to_string(p).map_err(|e| format!("read keymap {p}: {e}"))?;
+            let prof = KeymapProfile::parse(&src)
+                .map_err(|e| format!("parse keymap {p}: {e}"))?;
+            Ok(Some(KeymapState::new(prof)))
+        }
+        None => Ok(None),
+    }
+}
