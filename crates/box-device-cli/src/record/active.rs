@@ -5,7 +5,7 @@ use std::fmt::Display;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -103,11 +103,25 @@ impl Active {
         {
             let _ = fs::create_dir_all(parent);
         }
-        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&self.path) {
+        if let Ok(mut file) = open_private_append(&self.path) {
             // One write per line keeps concurrent daemon workers from interleaving.
             let _ = file.write_all(&line);
         }
     }
+}
+
+/// Open a recording file for appending, creating it with owner-only permissions.
+///
+/// Recorded `type` steps may contain sensitive text, so new files are `0600`.
+pub(crate) fn open_private_append(path: &Path) -> std::io::Result<fs::File> {
+    let mut open = OpenOptions::new();
+    open.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o600);
+    }
+    open.open(path)
 }
 
 pub(crate) fn round2(value: f64) -> f64 {

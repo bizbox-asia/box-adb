@@ -21,7 +21,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 | :--- | ---: | ---: | ---: | ---: |
 | Device & connection | 6 | 0 | 4 | 0 |
 | UI automation | 9 | 1 | 1 | 0 |
-| Recording & learning | 5 | 8 | 1 | 1 |
+| Recording & learning | 6 | 7 | 1 | 1 |
 | MCP / agent | 4 | 2 | 2 | 0 |
 | Mirroring | 10 | 0 | 11 | 0 |
 | Files & apps | 5 | 0 | 1 | 1 |
@@ -63,7 +63,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ `wait` / `expect` guards + replay metrics
 - [x] ✅ Composite target identity (id + text/desc)
 - [x] ✅ UTF-8 text preserved in recordings
-- [ ] 🧪 0600 recording files (only on `feat/app-automation-memory`)
+- [x] ✅ 0600 recording files (new files are created owner-only; `record start` also fixes an existing file)
 - [ ] 🧪 MCP tool-call step replay
 - [ ] 🧪 Screen-signature capture for app maps
 - [ ] 🧪 `learn` / `tasks` / `recall` / `forget`
