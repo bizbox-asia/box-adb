@@ -61,6 +61,12 @@ pub fn start(file: Option<&Path>) -> Result<String, String> {
             .map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
     fs::create_dir_all(state_dir()).map_err(|e| format!("create {}: {e}", state_dir().display()))?;
+    // Older recordings may have been created with a permissive umask.
+    #[cfg(unix)]
+    if path.exists() {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
     fs::write(state_path(), format!("{}\n", path.display()))
         .map_err(|e| format!("write {}: {e}", state_path().display()))?;
     Ok(format!("Recording device actions -> {}", path.display()))

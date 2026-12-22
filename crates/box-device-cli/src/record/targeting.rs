@@ -28,20 +28,44 @@ pub fn target_at(nodes: &[UiNode], x: i32, y: i32) -> Option<UiTarget> {
     })
 }
 
-/// Find a recorded target again in a fresh UI tree, preferring id, then
-/// content description, then text. Returns the element center.
+/// Find a recorded target again in a fresh UI tree. Composite identity
+/// (id + text/desc) is preferred over a bare id, because container ids such as
+/// `android:id/title` are shared by every row on a screen.
 pub fn find_target(nodes: &[UiNode], target: &UiTarget) -> Option<(i32, i32)> {
-    let matchers: [fn(&UiNode, &UiTarget) -> bool; 3] = [
-        |node, target| !target.id.is_empty() && node.resource_id == target.id,
+    let area = |bounds: &Rect| {
+        i64::from((bounds.right - bounds.left).max(0)) * i64::from((bounds.bottom - bounds.top).max(0))
+    };
+    let usable = || {
+        nodes
+            .iter()
+            .filter(|node| node.bounds.is_some_and(|b| b.right > b.left && b.bottom > b.top))
+    };
+    let matchers: [fn(&UiNode, &UiTarget) -> bool; 5] = [
+        |node, target| {
+            !target.id.is_empty() && !target.text.is_empty()
+                && node.resource_id == target.id && node.text == target.text
+        },
+        |node, target| {
+            !target.id.is_empty() && !target.desc.is_empty()
+                && node.resource_id == target.id && node.content_desc == target.desc
+        },
         |node, target| !target.desc.is_empty() && node.content_desc == target.desc,
         |node, target| !target.text.is_empty() && node.text == target.text,
+        |node, target| !target.id.is_empty() && node.resource_id == target.id,
     ];
-    for matches in matchers {
-        if let Some(bounds) = nodes
-            .iter()
-            .find(|node| node.bounds.is_some() && matches(node, target))
-            .and_then(|node| node.bounds)
-        {
+    for (index, matches) in matchers.iter().enumerate() {
+        let found: Vec<&UiNode> = usable().filter(|node| matches(node, target)).collect();
+        let bounds = match found.as_slice() {
+            [] => None,
+            [node] => node.bounds,
+            // A shared id alone is ambiguous: prefer coordinates over a wrong tap.
+            _ if index == 4 => None,
+            _ => found
+                .iter()
+                .filter_map(|node| node.bounds)
+                .min_by_key(|bounds| area(bounds)),
+        };
+        if let Some(bounds) = bounds {
             return Some(bounds.center());
         }
     }

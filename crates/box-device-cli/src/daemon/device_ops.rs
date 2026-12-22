@@ -154,7 +154,7 @@ pub(crate) fn run_device_in_daemon(
     }
 
     match cmd {
-        "devices" | "tap" | "key" | "swipe" | "long-press" | "dump-ui" | "find-text" => {
+        "devices" | "tap" | "key" | "swipe" | "long-press" | "dump-ui" | "find-text" | "tap-text" => {
             screen::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out, transport)?
         }
         "screenshot" | "screencap" | "screen" | "clipboard" | "type" => {
