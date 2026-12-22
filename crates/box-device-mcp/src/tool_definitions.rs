@@ -39,10 +39,11 @@ pub(crate) fn tool_definitions() -> Value {
         },
         {
             "name": "box_ui_snapshot",
-            "description": "Snapshot the active window, optionally refreshing the Android cache.",
+            "description": "Snapshot the active window, optionally refreshing the Android cache. Pass delta=true with since=<seq from the previous reply> to receive only the changed middle of the node list: splice it as base[..prefix] + nodes + base[old_count-suffix..]; an unchanged screen returns {unchanged:true}. A stale since returns the full list with since_mismatch=true.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "serial": { "type": "string" }, "refresh": { "type": "boolean", "default": false } }
+                "properties": { "serial": { "type": "string" }, "refresh": { "type": "boolean", "default": false },
+                    "delta": { "type": "boolean", "default": false }, "since": { "type": "integer" } }
             }
         },
         {
@@ -68,6 +69,28 @@ pub(crate) fn tool_definitions() -> Value {
                     "desc_contains": { "type": "string" },
                     "x": { "type": "integer" },
                     "y": { "type": "integer" },
+                    "serial": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "box_ui_act",
+            "description": "One-call UI interaction: find a node by selector (or use x,y), tap/long-press (or just wait), then poll until the expect predicate holds and return only a compact delta instead of full trees.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id_suffix": { "type": "string" },
+                    "text_contains": { "type": "string" },
+                    "desc_contains": { "type": "string" },
+                    "x": { "type": "integer" },
+                    "y": { "type": "integer" },
+                    "action": { "type": "string", "enum": ["tap", "long_press", "wait"], "default": "tap" },
+                    "duration_ms": { "type": "integer", "default": 600 },
+                    "expect": { "type": "string", "enum": ["change", "gone", "appeared", "package_change"], "default": "change" },
+                    "expect_text": { "type": "string" },
+                    "timeout_ms": { "type": "integer", "default": 1500 },
+                    "poll_ms": { "type": "integer", "default": 100 },
+                    "include_snapshot": { "type": "boolean", "default": false },
                     "serial": { "type": "string" }
                 }
             }

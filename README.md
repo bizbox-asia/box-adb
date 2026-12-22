@@ -4,7 +4,7 @@
 
 > Yes, the benchmark is unfair. So is waiting 2.4 seconds for a UI dump.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× best case`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
 **English** · [Tiếng Việt](docs/vi/README.vi.md) · [简体中文](docs/zh-CN/README.zh-CN.md) · [繁體中文 (香港)](docs/zh-HK/README.zh-HK.md) · [日本語](docs/ja/README.ja.md) · [한국어](docs/ko/README.ko.md) · [Русский](docs/ru/README.ru.md) · [Español](docs/es/README.es.md) · [Português](docs/pt-BR/README.pt-BR.md) · [Bahasa Indonesia](docs/id/README.id.md) · [Français](docs/fr/README.fr.md) · [Deutsch](docs/de/README.de.md) · [हिन्दी](docs/hi/README.hi.md) · [العربية](docs/ar/README.ar.md) · [ไทย](docs/th/README.th.md) · [Changelog](docs/CHANGELOG.md)
 
@@ -39,7 +39,7 @@ It is built for teams that drive real Android phones from a Mac: Pixel 5 (`redfi
 - **Flawless Vietnamese & emoji input** — direct UTF-8 injection (`tap`, `swipe`, `long-press`, `key`, clipboard) with zero Telex keyboard mangling.
 - **Zero-fork drop-in CLI** — `init zsh|bash|powershell`, friendly aliases (`pixel5`, `zfold3`), multi-device targeting (`-s`, `-d`, `-e`), wireless pairing, direct USB discovery, `push`/`pull`/`ls`, `install` (`-r -t -d -g -l`), `upgrade-agent`.
 - **Built-in `box-mirror`** — low-latency video + audio + mouse/keyboard + two-way clipboard + `-r` recording + custom keymaps (`-S`, `-w`, `-t`, `--max-fps`) across macOS, Linux, and Windows.
-- **AI-agent native (30 MCP tools)** — stdio JSON-RPC server with multi-device `serial` routing and `BOX_REMOTE_READ_ONLY_SHELL` safety lock.
+- **AI-agent native (31 MCP tools)** — stdio JSON-RPC server with multi-device `serial` routing and `BOX_REMOTE_READ_ONLY_SHELL` safety lock.
 
 ## Benchmark
 
@@ -93,7 +93,7 @@ The fine print: `adb` pays process startup on every command while `box-adb` keep
 | `box-device-agent` | On-device Android agent (JNI, cdylib) |
 | `box-device-cli` | Host CLI for devices, apps, files, text input and UI inspection |
 | `box-mirror` | Screen mirror with input, audio and macOS VideoToolbox decode |
-| `box-device-mcp` | MCP server exposing 30 tools to AI agents |
+| `box-device-mcp` | MCP server exposing 31 tools to AI agents |
 
 ## Quick start
 
@@ -182,10 +182,10 @@ When upgrading a device that has an older Box agent running, close the legacy mi
 
 ## MCP server
 
-The MCP server exposes **30 tools**:
+The MCP server exposes **31 tools**:
 
 - **Devices** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
-- **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
+- **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
 - **Screen** (2): `box_screenshot`, `box_screen`
 - **Apps** (5): `box_device_apps`, `box_device_launch`, `box_device_force_stop`, `box_app_install`, `box_app_uninstall`
 - **Files** (3): `box_fs_list`, `box_fs_pull`, `box_fs_push`
