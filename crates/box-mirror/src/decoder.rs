@@ -1,7 +1,7 @@
 //! Platform video decoders (VideoToolbox on macOS, OpenH264 elsewhere).
 
 #[cfg(target_os = "macos")]
-mod vt {
+pub(super) mod vt {
     use std::ffi::c_void;
 
     #[repr(C)]

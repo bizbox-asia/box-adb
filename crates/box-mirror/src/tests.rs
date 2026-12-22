@@ -1,14 +1,16 @@
 //! Unit tests for the mirror crate.
 
-use super::*;
 use std::io::{self, Read};
 
 use box_proto::{ControlMsg, TouchAction};
 
-use crate::args::*;
-use crate::audio::*;
-use crate::clipboard::*;
-use crate::input::*;
+use crate::args::parse_args_from;
+use crate::audio::AudioRingBuffer;
+use crate::clipboard::ClipboardLoopGuard;
+#[cfg(target_os = "macos")]
+use crate::decoder::vt;
+use crate::input::{QuickAction, ShortcutAction, match_shortcut, pinch_points, quick_bar_hit_test};
+use crate::keymap;
 
 mod cli_args;
 mod packets;
@@ -152,14 +154,12 @@ tap=space,0.85,0.80
 #[cfg(target_os = "macos")]
 #[test]
 fn t4_02_videotoolbox_configures_sps_pps_cleanly() {
-    use super::vt::VideoDecoder;
-
     let sps_pps: &[u8] = &[
         0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xC0, 0x0D, 0xD9, 0x01, 0x41, 0xFB, 0x01, 0x10,
         0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x03, 0x03, 0x20, 0xF1, 0x42, 0xA4, 0x80,
         0x00, 0x00, 0x00, 0x01, 0x68, 0xCB, 0x83, 0xCB, 0x20,
     ];
-    let mut dec = VideoDecoder::new().expect("VideoToolbox decoder allocation");
+    let mut dec = vt::VideoDecoder::new().expect("VideoToolbox decoder allocation");
     dec.configure(sps_pps).expect("SPS/PPS configuration must succeed");
 }
 
@@ -167,7 +167,12 @@ fn t4_02_videotoolbox_configures_sps_pps_cleanly() {
 #[test]
 #[ignore]
 fn t4_03_live_server_ping_and_first_video_frame_on_pixel5() {
-    use super::vt::VideoDecoder;
+    use std::{net::TcpStream, path::Path, thread, time::Duration};
+
+    use box_adb::AdbClient;
+    use box_client::RemoteClient;
+
+    use crate::{device::push_if_needed, stream::read_video_packet};
 
     let adb = AdbClient::connect_default().unwrap();
     let serial = "08101FDD4000BP";
@@ -226,7 +231,7 @@ fn t4_03_live_server_ping_and_first_video_frame_on_pixel5() {
     }
     let mut vid_sock = vid_sock.expect("device-server video socket should accept");
 
-    let mut dec = VideoDecoder::new().unwrap();
+    let mut dec = vt::VideoDecoder::new().unwrap();
     let mut configured = false;
     let mut decoded_frame = None;
     for _ in 0..30 {
@@ -295,20 +300,20 @@ fn t13_08_annexb_to_avcc_mixed_start_codes_and_many_small_nals() {
     }
 
     let mut calc_len = 0usize;
-    let rc_sz = unsafe { super::vt::vt_annexb_avcc_size(annexb.as_ptr(), annexb.len(), &mut calc_len) };
+    let rc_sz = unsafe { vt::vt_annexb_avcc_size(annexb.as_ptr(), annexb.len(), &mut calc_len) };
     assert_eq!(rc_sz, 0);
     assert_eq!(calc_len, expected.len());
 
     let mut out_ptr: *mut u8 = std::ptr::null_mut();
     let mut out_len = 0usize;
     let rc = unsafe {
-        super::vt::vt_annexb_to_avcc(annexb.as_ptr(), annexb.len(), &mut out_ptr, &mut out_len)
+        vt::vt_annexb_to_avcc(annexb.as_ptr(), annexb.len(), &mut out_ptr, &mut out_len)
     };
     assert_eq!(rc, 0);
     assert!(!out_ptr.is_null());
     assert_eq!(out_len, calc_len);
     let got = unsafe { std::slice::from_raw_parts(out_ptr, out_len) }.to_vec();
-    unsafe { super::vt::vt_avcc_free(out_ptr) };
+    unsafe { vt::vt_avcc_free(out_ptr) };
     assert_eq!(got, expected);
 }
 
@@ -316,17 +321,17 @@ fn t13_08_annexb_to_avcc_mixed_start_codes_and_many_small_nals() {
 #[test]
 fn t13_09_and_t13_10_avcc_empty_boundary_and_recovery() {
     let mut calc_len = 123usize;
-    let rc_empty = unsafe { super::vt::vt_annexb_avcc_size(std::ptr::null(), 0, &mut calc_len) };
+    let rc_empty = unsafe { vt::vt_annexb_avcc_size(std::ptr::null(), 0, &mut calc_len) };
     assert_eq!(rc_empty, -3);
     assert_eq!(calc_len, 0);
 
     let no_sc = [0x11u8, 0x22, 0x33, 0x44];
     assert_eq!(
-        unsafe { super::vt::vt_annexb_avcc_size(no_sc.as_ptr(), no_sc.len(), &mut calc_len) },
+        unsafe { vt::vt_annexb_avcc_size(no_sc.as_ptr(), no_sc.len(), &mut calc_len) },
         -3
     );
 
-    let mut dec = super::vt::VideoDecoder::new().expect("VideoDecoder");
+    let mut dec = vt::VideoDecoder::new().expect("VideoDecoder");
     // Valid 64x64 baseline SPS/PPS + IDR slice (or configure + empty input recovery check)
     let sps_pps = [
         0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xC0, 0x0D, 0xD9, 0x01, 0x41, 0xFB, 0x01, 0x10,

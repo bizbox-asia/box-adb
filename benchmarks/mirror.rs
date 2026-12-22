@@ -5,7 +5,7 @@ use std::hint::black_box;
 
 use super::AudioRingBuffer;
 #[cfg(target_os = "macos")]
-use super::BAR_HEIGHT;
+use crate::{input::BAR_HEIGHT, ui::draw_quick_bar};
 use samples::{clock_ns, compare};
 
 #[inline(never)]
@@ -78,7 +78,7 @@ fn baseline_bar(buf: &mut [u32], width: usize, video_h: usize, screen_is_off: bo
 #[cfg(target_os = "macos")]
 #[inline(never)]
 fn current_bar(buf: &mut [u32], width: usize, video_h: usize, screen_is_off: bool) {
-    super::draw_quick_bar(buf, width, video_h, screen_is_off);
+    draw_quick_bar(buf, width, video_h, screen_is_off);
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn bar_matches_original_pixels() {
                 let mut expected = vec![42; width * (video_h + BAR_HEIGHT) + 9];
                 let mut observed = expected.clone();
                 baseline_bar(&mut expected, width, video_h, off);
-                super::draw_quick_bar(&mut observed, width, video_h, off);
+                draw_quick_bar(&mut observed, width, video_h, off);
                 assert_eq!(
                     expected, observed,
                     "width {width}, height {video_h}, off {off}"
