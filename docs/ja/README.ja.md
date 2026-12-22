@@ -4,7 +4,7 @@
 
 > 確かにベンチマークは不公平です。UI ダンプに 2.4 秒待たされるのと同じくらい。
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× best case`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · **日本語** · [한국어](../ko/README.ko.md) · [Русский](../ru/README.ru.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [हिन्दी](../hi/README.hi.md) · [العربية](../ar/README.ar.md) · [ไทย](../th/README.th.md) · [Changelog](../CHANGELOG.md)
 
@@ -82,7 +82,7 @@ Mac から実機 Android スマートフォン（Pixel 5 `redfin` Android 14 / G
 | `box-device-agent` | Android デバイス側エージェント (JNI, cdylib) |
 | `box-device-cli` | デバイス・アプリ・ファイル・文字入力・UI 検査用ホスト CLI |
 | `box-mirror` | 入力・音声・macOS VideoToolbox デコード対応の画面ミラーリング |
-| `box-device-mcp` | AI エージェントに 30 個のツールを公開する MCP サーバー |
+| `box-device-mcp` | AI エージェントに 31 個のツールを公開する MCP サーバー |
 
 ## クイックスタート
 
@@ -171,7 +171,7 @@ Windows では `box-adb.exe` を使用します。画面ミラーリングは ma
 
 ## MCP サーバー
 
-MCP サーバーは **30 個のツール** を公開します：
+MCP サーバーは **31 個のツール** を公開します：
 
 - **Devices** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
 - **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`

@@ -4,7 +4,7 @@
 
 > हाँ, बेंचमार्क "अन्यायपूर्ण" है। बिल्कुल वैसे ही जैसे UI डंप के लिए 2.4 सेकंड इंतज़ार करना।
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× अधिकतम`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× अधिकतम`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [Русский](../ru/README.ru.md) · **हिन्दी** · [ภาษาไทย](../th/README.th.md) · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
@@ -12,7 +12,7 @@
 
 ## box-adb क्या है?
 
-`box-adb` एक शुद्ध Rust ADB क्लाइंट और डिवाइस ऑटोमेशन टूलकिट है। यह आपकी मशीन पर पहले से चल रहे ADB सर्वर (`127.0.0.1:5037`) के ज़रिए मानक ADB प्रोटोकॉल से बात करता है और चार रूपों में आता है: Rust लाइब्रेरी, CLI, AI एजेंट्स के लिए MCP सर्वर (30 टूल्स), और स्क्रीन मिरर (`box-mirror`)।
+`box-adb` एक शुद्ध Rust ADB क्लाइंट और डिवाइस ऑटोमेशन टूलकिट है। यह आपकी मशीन पर पहले से चल रहे ADB सर्वर (`127.0.0.1:5037`) के ज़रिए मानक ADB प्रोटोकॉल से बात करता है और चार रूपों में आता है: Rust लाइब्रेरी, CLI, AI एजेंट्स के लिए MCP सर्वर (31 टूल्स), और स्क्रीन मिरर (`box-mirror`)।
 
 ## मुख्य विशेषताएँ
 

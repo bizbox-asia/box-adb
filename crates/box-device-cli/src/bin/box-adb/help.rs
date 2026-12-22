@@ -14,7 +14,7 @@ pub(crate) fn box_help() {
                                     Replay recorded steps, re-resolving tap targets by UI identity\n  \
            box-adb init <zsh|bash|powershell>\n  \
                                     Print zero-fork shell integration hook (eval \"$(box-adb init zsh)\")\n  \
-           box-adb mcp              Run MCP stdio server (30 AI agent tools)\n  \
+           box-adb mcp              Run MCP stdio server (31 AI agent tools)\n  \
            box-adb mirror [opts]    Screen mirror with mouse/keyboard/audio (macOS/Windows/Linux via sibling box-mirror)\n  \
            box-adb agent-info       Print embedded Android agent build ID\n  \
            box-adb --box-help       Show this Box help without invoking Platform Tools adb\n  \

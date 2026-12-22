@@ -4,7 +4,7 @@
 
 > Oui, le benchmark est injuste. Tout comme attendre 2.4 secondes pour un dump UI.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× max`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× max`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · **Français** · [Deutsch](../de/README.de.md) · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · [ภาษาไทย](../th/README.th.md) · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
@@ -12,7 +12,7 @@
 
 ## Qu'est-ce que box-adb ?
 
-`box-adb` est un client ADB et kit d'automatisation d'appareils en Rust pur. Il parle le protocole ADB standard via le serveur ADB déjà actif (`127.0.0.1:5037`) sans remplacer le démon, et se décline en bibliothèque Rust, CLI, serveur MCP (30 outils pour agents IA) et miroir d'écran (`box-mirror`).
+`box-adb` est un client ADB et kit d'automatisation d'appareils en Rust pur. Il parle le protocole ADB standard via le serveur ADB déjà actif (`127.0.0.1:5037`) sans remplacer le démon, et se décline en bibliothèque Rust, CLI, serveur MCP (31 outils pour agents IA) et miroir d'écran (`box-mirror`).
 
 ## Points forts
 

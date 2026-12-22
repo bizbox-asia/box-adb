@@ -4,7 +4,7 @@
 
 > ใช่ เบนช์มาร์กนี้ไม่ยุติธรรม เช่นเดียวกับการต้องรอ 2.4 วินาทีเพื่อดึง UI dump
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× สูงสุด`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× สูงสุด`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · **ภาษาไทย** · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
@@ -12,7 +12,7 @@
 
 ## box-adb คืออะไร?
 
-`box-adb` คือ ADB client และชุดเครื่องมือควบคุมอุปกรณ์อัตโนมัติที่เขียนด้วย Rust ล้วน สื่อสารผ่าน ADB server ที่รันอยู่บนเครื่อง (`127.0.0.1:5037`) โดยไม่แทนที่ daemon เดิม มาพร้อม 4 รูปแบบ: Rust library, CLI, MCP server (30 เครื่องมือสำหรับ AI Agent) และตัวสะท้อนหน้าจอ (`box-mirror`)
+`box-adb` คือ ADB client และชุดเครื่องมือควบคุมอุปกรณ์อัตโนมัติที่เขียนด้วย Rust ล้วน สื่อสารผ่าน ADB server ที่รันอยู่บนเครื่อง (`127.0.0.1:5037`) โดยไม่แทนที่ daemon เดิม มาพร้อม 4 รูปแบบ: Rust library, CLI, MCP server (31 เครื่องมือสำหรับ AI Agent) และตัวสะท้อนหน้าจอ (`box-mirror`)
 
 ## จุดเด่น
 

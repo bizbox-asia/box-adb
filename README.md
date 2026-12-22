@@ -182,7 +182,7 @@ When upgrading a device that has an older Box agent running, close the legacy mi
 
 ## MCP server
 
-The MCP server exposes **31 tools**:
+The MCP server exposes **31 tools** (full reference with parameters: [`MCP_TOOLS.md`](MCP_TOOLS.md)):
 
 - **Devices** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
 - **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
