@@ -4,7 +4,7 @@
 
 > Đúng, benchmark không công bằng. Chờ 2.4 giây để đọc cây UI cũng vậy.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `31 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.vi.md)
 
@@ -84,7 +84,7 @@ Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi l
 | `box-agent` | Agent Android chạy trên máy (JNI, cdylib) |
 | `box-cli` | CLI cho thiết bị, app, file, nhập chữ và kiểm tra UI (binary: `box-device-cli`, `box-adb`) |
 | `box-mirror` | Chiếu màn hình kèm điều khiển, âm thanh và giải mã VideoToolbox trên macOS |
-| `box-mcp` | MCP server mở 30 công cụ cho AI agent (binary: `box-device-mcp`) |
+| `box-mcp` | MCP server mở 31 công cụ cho AI agent (binary: `box-device-mcp`) |
 
 ## Thành phần đã ngừng dùng
 
@@ -189,10 +189,10 @@ Build với `./scripts/build-box-adb-release.sh macos-universal` hoặc truyền
 
 ## MCP server
 
-MCP server mở **30 công cụ**:
+MCP server mở **31 công cụ**:
 
 - **Thiết bị** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
-- **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
+- **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
 - **Màn hình** (2): `box_screenshot`, `box_screen`
 - **App** (5): `box_device_apps`, `box_device_launch`, `box_device_force_stop`, `box_app_install`, `box_app_uninstall`
 - **File** (3): `box_fs_list`, `box_fs_pull`, `box_fs_push`

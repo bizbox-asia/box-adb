@@ -11,7 +11,9 @@ use std::sync::Mutex;
 
 use crate::input::{META_CTRL_ON, adb_key_command, parse_key_metastate};
 
+mod act_flows;
 mod device_flows;
+mod snapshot_flows;
 
 #[test]
 fn mcp_binary_help_is_recognized() {
@@ -34,9 +36,10 @@ fn mcp_initialize_and_tools_list() {
     let list_req = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
     let list_resp = handle_json_rpc(&list_req).unwrap();
     let tools = list_resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 30);
+    assert_eq!(tools.len(), 31);
     assert!(tools.iter().any(|t| t["name"] == "box_shell"));
     assert!(tools.iter().any(|t| t["name"] == "box_text"));
+    assert!(tools.iter().any(|t| t["name"] == "box_ui_act"));
     assert!(tools.iter().any(|t| t["name"] == "box_ui_find"));
     assert!(tools.iter().any(|t| t["name"] == "box_fs_list"));
     assert!(tools.iter().any(|t| t["name"] == "box_fs_pull"));
@@ -331,7 +334,7 @@ fn t14_01_and_t14_05_screenshot_default_native_and_tools_list() {
     let list_req = json!({ "jsonrpc": "2.0", "id": 1405, "method": "tools/list" });
     let list_resp = handle_json_rpc(&list_req).unwrap();
     let tools = list_resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 30);
+    assert_eq!(tools.len(), 31);
     let box_text = tools.iter().find(|t| t["name"] == "box_text").unwrap();
     assert_eq!(box_text["inputSchema"]["required"], json!(["text"]));
     let box_shot = tools.iter().find(|t| t["name"] == "box_screenshot").unwrap();
@@ -405,7 +408,7 @@ fn t15_01_to_t15_08_validators_and_tool_schemas() {
     // I15-08 tools/list includes all 19 tools
     let list_resp = handle_json_rpc(&json!({ "jsonrpc": "2.0", "id": 1500, "method": "tools/list" })).unwrap();
     let tools = list_resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 30);
+    assert_eq!(tools.len(), 31);
     for name in [
         "box_long_press",
         "box_shell_ro",
@@ -417,4 +420,60 @@ fn t15_01_to_t15_08_validators_and_tool_schemas() {
     ] {
         assert!(tools.iter().any(|t| t["name"] == name), "missing tool {name}");
     }
+}
+
+fn bin_node(id: &str, text: &str, desc: &str, clickable: bool, bounds: [i32; 4]) -> box_proto::UiNodeBin {
+    box_proto::UiNodeBin {
+        id: id.to_owned(),
+        text: text.to_owned(),
+        desc: desc.to_owned(),
+        clickable,
+        bounds,
+    }
+}
+
+#[test]
+fn delta_summarizes_added_removed_moved_and_caps_lists() {
+    let before = vec![
+        bin_node("a:id/like", "Like", "", true, [0, 0, 100, 100]),
+        bin_node("a:id/post", "Post", "", false, [0, 100, 100, 200]),
+        bin_node("a:id/old", "Old", "", false, [0, 200, 100, 300]),
+    ];
+    let after = vec![
+        bin_node("a:id/like", "Like", "", true, [500, 500, 600, 600]), // moved
+        bin_node("a:id/post", "Post", "", false, [0, 100, 100, 200]),  // unchanged
+        bin_node("a:id/new", "New", "", true, [0, 300, 100, 400]),     // added
+    ];
+    let delta = crate::delta::node_delta(&before, &after, 8);
+    assert_eq!(delta["counts"], json!({ "added": 1, "removed": 1, "moved": 1 }));
+    assert_eq!(delta["added"]["items"][0]["text"], "New");
+    assert_eq!(delta["removed"]["items"][0]["text"], "Old");
+    assert_eq!(delta["moved"]["items"][0]["from"], json!([50, 50]));
+    assert_eq!(delta["moved"]["items"][0]["center"], json!([550, 550]));
+    // Empty fields are omitted from summaries.
+    assert!(delta["removed"]["items"][0].get("desc").is_none());
+    assert_eq!(delta["added"]["items"][0]["clickable"], true);
+
+    let mut many = Vec::new();
+    for i in 0..12 {
+        many.push(bin_node(&format!("a:id/{i}"), &format!("N{i}"), "", false, [0, i, 10, i + 10]));
+    }
+    let capped = crate::delta::node_delta(&[], &many, 8);
+    assert_eq!(capped["counts"]["added"], 12);
+    assert_eq!(capped["added"]["items"].as_array().unwrap().len(), 8);
+    assert_eq!(capped["added"]["total"], 12);
+}
+
+#[test]
+fn delta_changed_ignores_invisible_nodes() {
+    let visible = bin_node("a:id/x", "X", "", false, [0, 0, 10, 10]);
+    let invisible = bin_node("a:id/layout", "", "", false, [0, 0, 10, 10]);
+    assert!(!crate::delta::changed(std::slice::from_ref(&visible), std::slice::from_ref(&visible)));
+    assert!(!crate::delta::changed(
+        std::slice::from_ref(&visible),
+        &[visible.clone(), invisible.clone()]
+    ));
+    let mut moved = visible.clone();
+    moved.bounds = [5, 5, 15, 15];
+    assert!(crate::delta::changed(std::slice::from_ref(&visible), &[moved]));
 }

@@ -36,7 +36,7 @@ fn run() -> Result<(), String> {
                 .and_then(|a| a.to_str())
                 .is_some_and(|a| matches!(a, "--help" | "-h" | "help"))
             {
-                println!("Usage: box-device-mcp\nRun the box-device MCP server over stdio (30 tools).");
+                println!("Usage: box-device-mcp\nRun the box-device MCP server over stdio (31 tools).");
                 return Ok(());
             }
             box_mcp::run_stdio();
@@ -206,7 +206,7 @@ fn run() -> Result<(), String> {
                 .and_then(|a| a.to_str())
                 .is_some_and(|a| matches!(a, "--help" | "-h" | "help"))
             {
-                println!("Usage: box-adb mcp\nRun the box-device MCP server over stdio (30 tools).");
+                println!("Usage: box-adb mcp\nRun the box-device MCP server over stdio (31 tools).");
                 return Ok(());
             }
             if args.len() != 1 {

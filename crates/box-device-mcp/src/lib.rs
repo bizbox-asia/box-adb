@@ -3,10 +3,12 @@
 //! with automatic fallback to `box-adb` when the on-device agent is unavailable.
 
 mod agent;
+mod delta;
 mod input;
 mod jsonrpc;
 mod operations;
 mod session;
+mod snapshot_delta;
 mod tool_definitions;
 mod tools;
 mod validate;
