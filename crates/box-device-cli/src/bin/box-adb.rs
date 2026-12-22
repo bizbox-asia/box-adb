@@ -52,6 +52,7 @@ fn run() -> Result<(), String> {
     {
         let mut idx = 0usize;
         let mut pre_targets = Vec::new();
+        let mut pre_flags: Vec<OsString> = Vec::new();
         let mut server_host: Option<OsString> = None;
         let mut server_port_raw: Option<String> = None;
         let mut server_socket: Option<OsString> = None;
@@ -62,6 +63,13 @@ fn run() -> Result<(), String> {
             };
             if matches!(cur, "tcpip" | "usb") {
                 // Keep the command token: the device CLI dispatches it.
+                route = Some(cur.to_owned());
+                break;
+            }
+            if native_socket_supported(server_socket.as_deref())
+                && (is_native_route(cur)
+                    || (cur == "shell" && shell_wants_native(&args[idx + 1..])))
+            {
                 route = Some(cur.to_owned());
                 break;
             }
@@ -78,6 +86,10 @@ fn run() -> Result<(), String> {
                 .or_else(|| cur.strip_prefix("-s").filter(|v| !v.is_empty()))
             {
                 pre_targets.push(OsString::from(val));
+                idx += 1;
+            } else if matches!(cur, "-d" | "-e") {
+                // Re-inserted in front of the routed command.
+                pre_flags.push(args[idx].clone());
                 idx += 1;
             } else if cur == "-H" && idx + 1 < args.len() {
                 server_host = Some(args[idx + 1].clone());
@@ -153,10 +165,13 @@ fn run() -> Result<(), String> {
                 }
             }
             let rest = args.split_off(idx);
-            let mut reordered = Vec::with_capacity(rest.len() + pre_targets.len() * 2);
+            let mut reordered = Vec::with_capacity(
+                rest.len() + pre_targets.len() * 2 + pre_flags.len(),
+            );
             if sub == "mirror" && pre_targets.len() > 1 {
                 pre_targets.drain(..pre_targets.len() - 1);
             }
+            reordered.extend(pre_flags);
             for target in pre_targets {
                 reordered.push(OsString::from("-s"));
                 reordered.push(target);
@@ -298,4 +313,33 @@ fn main() {
         eprintln!("box-adb: {error}");
         process::exit(1);
     }
+}
+
+/// Commands implemented natively instead of delegated to Platform Tools.
+fn is_native_route(token: &str) -> bool {
+    matches!(token, "get-state" | "get-serialno" | "get-devpath" | "exec-out")
+        || token.starts_with("wait-for-")
+}
+
+/// The native client speaks TCP to the ADB server; Unix sockets stay with
+/// Platform Tools, which handles them already.
+fn native_socket_supported(socket: Option<&OsStr>) -> bool {
+    socket
+        .map(OsStr::to_owned)
+        .or_else(|| env::var_os("ADB_SERVER_SOCKET"))
+        .is_none_or(|socket| socket.to_string_lossy().starts_with("tcp:"))
+}
+
+/// `shell` is native only for adb-compatible PTY flags with a command; plain or
+/// interactive shells stay with Platform Tools for full stdin/PTY behavior.
+fn shell_wants_native(rest: &[OsString]) -> bool {
+    let mut saw_flag = false;
+    for arg in rest {
+        match arg.to_str() {
+            Some("-t" | "-T" | "-n") => saw_flag = true,
+            Some(_) => return saw_flag,
+            None => return false,
+        }
+    }
+    false
 }

@@ -1,11 +1,12 @@
 //! Parse the global device options shared by live, daemon and replay dispatch.
 
-use box_adb::Transport;
+use box_adb::{HostTransport, Transport};
 
 pub(crate) struct DeviceArgs<'a> {
     pub(crate) argv: Vec<String>,
     pub(crate) target_flags: Vec<&'a str>,
     pub(crate) direct_usb: bool,
+    pub(crate) host_transport: HostTransport,
     pub(crate) transport: Transport,
 }
 
@@ -17,6 +18,7 @@ impl<'a> DeviceArgs<'a> {
     ) -> Result<Self, String> {
         let mut target_flags = Vec::new();
         let mut direct_usb = false;
+        let mut host_transport = HostTransport::Any;
         let mut explicit_transport = false;
         let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
         let mut idx = 0;
@@ -27,6 +29,15 @@ impl<'a> DeviceArgs<'a> {
                 .is_some_and(|c| matches!(c.as_str(), "shell" | "type"));
             if !is_pass_subcmd && a == "--direct-usb" {
                 direct_usb = true;
+                idx += 1;
+                continue;
+            }
+            if !is_pass_subcmd && matches!(a.as_str(), "-d" | "-e") {
+                host_transport = if a == "-d" {
+                    HostTransport::Usb
+                } else {
+                    HostTransport::Local
+                };
                 idx += 1;
                 continue;
             }
@@ -77,6 +88,7 @@ impl<'a> DeviceArgs<'a> {
             argv: rest_owned,
             target_flags,
             direct_usb,
+            host_transport,
             transport,
         };
         let command = parsed.command();

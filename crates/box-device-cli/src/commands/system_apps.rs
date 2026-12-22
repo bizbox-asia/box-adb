@@ -1,11 +1,12 @@
 //! `box-adb device` CLI command handlers (system_apps).
 
 use std::collections::BTreeMap;
+use std::io::{IsTerminal, Read};
 use std::path::Path;
 
-use box_adb::{AdbClient, InstallOptions};
+use box_adb::{AdbClient, HostTransport, InstallOptions, ShellOptions};
 
-use crate::target::{pick_serial, pick_serial_for_mode_switch};
+use crate::target::{pick_serial, pick_serial_for_mode_switch, pick_serial_with_transport};
 
 pub(crate) fn run(
     client: &AdbClient,
@@ -13,22 +14,58 @@ pub(crate) fn run(
     global_target: Option<&str>,
     aliases: &BTreeMap<String, String>,
     prog: &str,
+    host_transport: HostTransport,
 ) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     match cmd {
         "shell" => {
-            if args.len() < 2 {
-                return Err(format!("usage: {prog} [-s <serial_or_alias>] shell <command...>"));
+            let shell = crate::shell_args::parse(&args[1..]);
+            if shell.command.is_empty() {
+                return Err(format!(
+                    "usage: {prog} [-s <serial_or_alias>] shell [-t|-T|-n] <command...>"
+                ));
             }
-            let shell_cmd = args[1..].join(" ");
-            let serial = pick_serial(client, global_target, aliases)?;
-            let res = client.shell_v2(&serial, &shell_cmd).map_err(|e| e.to_string())?;
-            print!("{}", res.stdout_lossy());
-            let err = res.stderr_lossy();
-            if !err.is_empty() {
-                eprint!("{err}");
+            let serial =
+                pick_serial_with_transport(client, global_target, aliases, host_transport)?;
+            let (pty, warn) = crate::shell_args::resolve_pty(
+                shell.pty_requests,
+                shell.no_pty,
+                std::io::stdin().is_terminal(),
+            );
+            if warn {
+                eprintln!(
+                    "Remote PTY will not be allocated because stdin is not a terminal.\n\
+                     Use multiple -t options to force remote PTY allocation"
+                );
             }
-            if let Some(code) = res.exit_code
+            let options = ShellOptions {
+                pty,
+                term: Some(
+                    std::env::var("TERM")
+                        .ok()
+                        .filter(|term| !term.is_empty())
+                        .unwrap_or_else(|| "dumb".to_owned()),
+                ),
+                close_stdin: shell.close_stdin,
+            };
+            let stdin: Option<Box<dyn Read + Send>> = if shell.close_stdin {
+                None
+            } else {
+                Some(Box::new(std::io::stdin()))
+            };
+            let mut stdout = std::io::stdout();
+            let mut stderr = std::io::stderr();
+            let code = client
+                .shell_v2_with_options(
+                    &serial,
+                    &shell.command,
+                    &options,
+                    stdin,
+                    &mut stdout,
+                    &mut stderr,
+                )
+                .map_err(|e| e.to_string())?;
+            if let Some(code) = code
                 && code != 0
             {
                 return Err(format!("shell exited with code {code}"));

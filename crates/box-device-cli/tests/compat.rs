@@ -90,6 +90,8 @@ impl Drop for TempDir {
 
 #[path = "compat/adb_compat.rs"]
 mod adb_compat;
+#[path = "compat/host_services.rs"]
+mod host_services;
 #[path = "compat/opt.rs"]
 mod opt;
 #[path = "compat/pkg.rs"]

@@ -39,8 +39,8 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Resident daemon + zero-fork shell integration (`init zsh|bash|powershell`)
 - [x] ✅ `tcpip` / `usb` toggle (switch a USB device to TCP and back)
 - [ ] ⬜ `mdns services` discovery
-- [ ] ⬜ `wait-for-*` states/transports
-- [ ] ⬜ `get-state` / `get-serialno` / `get-devpath`
+- [x] ✅ `wait-for-*` states/transports
+- [x] ✅ `get-state` / `get-serialno` / `get-devpath`
 
 ## 2. UI automation
 
@@ -125,9 +125,9 @@ Ranked by value for this project, not by upstream popularity. Priority:
 
 | # | Feature | From | Why it matters here | Status | Priority | Effort | Risk |
 | ---: | :--- | :---: | :--- | :---: | :---: | :---: | :---: |
-| 1 | `wait-for-*` (device/recovery/usb/local/any) + `get-state`/`get-serialno`/`get-devpath` | adb | Scripting/CI primitives; pairs naturally with `--direct-usb` and the daemon device cache | ⬜ | **P1** | S | Low |
+| 1 | `wait-for-*` (device/recovery/usb/local/any) + `get-state`/`get-serialno`/`get-devpath` | adb | Scripting/CI primitives; pairs naturally with `--direct-usb` and the daemon device cache | ✅ | **P1** | S | Low |
 | 2 | `tcpip <port>` / `usb` toggle + `mdns services` | adb | Wireless is half done (pair/connect); this adds discovery and switching back | ⬜ | **P1** | S | Low |
-| 3 | `exec-out` + shell pty flags (`-t`, `-T`, `-n`) | adb | Binary-safe output avoids PTY newline corruption; useful for screenshots/tar/forensics | ⬜ | **P1** | S–M | Low |
+| 3 | `exec-out` + shell pty flags (`-t`, `-T`, `-n`) | adb | Binary-safe output avoids PTY newline corruption; useful for screenshots/tar/forensics | ✅ | **P1** | S–M | Low |
 | 4 | `reboot [bootloader\|recovery\|sideload]` + wait-for-reboot | adb | Device lifecycle automation; required for agent upgrade/CI flows | ⬜ | **P2** | S | Medium |
 | 5 | `--otg` + UHID input (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Control without adb/debugging; works on locked-down devices | ⬜ | **P2** | M | Low |
 | 6 | Virtual / secondary display (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Very relevant for Fold/tablet and headless app automation | ⬜ | **P2** | M | Medium |

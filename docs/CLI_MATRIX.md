@@ -70,6 +70,10 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | Wireless connect / disconnect | `adb connect <ip:port>` | `scrcpy --tcpip` | `box-adb device connect <ip:port>`<br>`box-adb device disconnect <ip:port>` |
 | Wireless mode toggle | `adb tcpip [port]` / `adb usb` | `scrcpy --tcpip` | `box-adb tcpip [port]`<br>`box-adb usb` (native with a running TCP ADB server; Platform Tools can start a local server or handle a Unix server socket) |
 | Agent build ID / upgrade | ❌ | ❌ | `box-adb agent-info`<br>`box-adb device upgrade-agent <target>` |
+| Wait for device state | `adb wait-for-device` / `adb wait-for-recovery` / `adb -s <ser> wait-for-usb-device` | — | `box-adb wait-for-device` / `box-adb wait-for-recovery` / `box-adb -s <target> wait-for-usb-device` (also sideload, bootloader, rescue, disconnect) |
+| Device state / serial / path | `adb get-state` / `get-serialno` / `get-devpath` | — | `box-adb get-state` / `get-serialno` / `get-devpath` (alias-aware, `-d` / `-e`) |
+| Binary-safe command output | `adb exec-out screencap -p > out.png` | — | `box-adb -s <target> exec-out screencap -p > out.png` |
+| Shell with explicit PTY | `adb shell -t <cmd>` / `-T` / `-n` | — | `box-adb -s <target> shell -t <cmd>` / `-T` / `-n` |
 
 ### B. UI Inspection & Input (Fast Agent vs `adb` / `scrcpy`)
 

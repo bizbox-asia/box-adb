@@ -70,6 +70,10 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | Kết nối / ngắt Wi-Fi | `adb connect <ip:port>` | `scrcpy --tcpip` | `box-adb device connect <ip:port>`<br>`box-adb device disconnect <ip:port>` |
 | Chuyển chế độ không dây | `adb tcpip [port]` / `adb usb` | `scrcpy --tcpip` | `box-adb tcpip [port]`<br>`box-adb usb` (chạy native khi có ADB server TCP đang hoạt động, dùng Platform Tools để khởi động ADB server cục bộ hoặc kết nối qua socket Unix) |
 | Xem build ID / nâng cấp agent | ❌ | ❌ | `box-adb agent-info`<br>`box-adb device upgrade-agent <target>` |
+| Chờ trạng thái thiết bị | `adb wait-for-device` / `adb wait-for-recovery` / `adb -s <ser> wait-for-usb-device` | — | `box-adb wait-for-device` / `box-adb wait-for-recovery` / `box-adb -s <target> wait-for-usb-device` (cả sideload, bootloader, rescue, disconnect) |
+| Trạng thái / serial / devpath | `adb get-state` / `get-serialno` / `get-devpath` | — | `box-adb get-state` / `get-serialno` / `get-devpath` (hỗ trợ alias, `-d` / `-e`) |
+| Output nhị phân an toàn | `adb exec-out screencap -p > out.png` | — | `box-adb -s <target> exec-out screencap -p > out.png` |
+| Shell với PTY tường minh | `adb shell -t <cmd>` / `-T` / `-n` | — | `box-adb -s <target> shell -t <cmd>` / `-T` / `-n` |
 
 ### B. Đọc UI & Điều khiển nhập liệu
 
