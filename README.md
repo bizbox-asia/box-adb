@@ -4,7 +4,7 @@
 
 > Yes, the benchmark is unfair. So is waiting 2.4 seconds for a UI dump.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× best case`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.md)
 
@@ -84,7 +84,7 @@ The fine print: `adb` pays process startup on every command while `box-adb` keep
 | `box-agent` | On-device Android agent (JNI, cdylib) |
 | `box-cli` | Host CLI for devices, apps, files, text input and UI inspection (binaries: `box-device-cli`, `box-adb`) |
 | `box-mirror` | Screen mirror with input, audio and macOS VideoToolbox decode |
-| `box-mcp` | MCP server exposing 30 tools to AI agents (binary: `box-device-mcp`) |
+| `box-mcp` | MCP server exposing 31 tools to AI agents (binary: `box-device-mcp`) |
 
 ## Deprecated components
 
@@ -189,10 +189,10 @@ Build a release with `./scripts/build-box-adb-release.sh macos-universal` or pas
 
 ## MCP server
 
-The MCP server exposes **30 tools**:
+The MCP server exposes **31 tools**:
 
 - **Devices** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
-- **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
+- **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
 - **Screen** (2): `box_screenshot`, `box_screen`
 - **Apps** (5): `box_device_apps`, `box_device_launch`, `box_device_force_stop`, `box_app_install`, `box_app_uninstall`
 - **Files** (3): `box_fs_list`, `box_fs_pull`, `box_fs_push`

@@ -13,7 +13,7 @@ use crate::tools::call_tool;
 pub fn print_help_if_requested(args: &[String]) -> bool {
     match args.first().map(String::as_str) {
         Some("--help" | "-h" | "help") => {
-            println!("Usage: box-device-mcp\nRun the box-device MCP server over stdio (30 tools).");
+            println!("Usage: box-device-mcp\nRun the box-device MCP server over stdio (31 tools).");
             true
         }
         _ => false,

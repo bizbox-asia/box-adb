@@ -16,7 +16,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | **Zero-Fork Shell Integration** | `box-adb init <zsh\|bash\|powershell>` | ✅ | ✅ | ✅ | Routes `box-adb` CLI commands straight to the daemon (~1–12 ms) |
 | **Direct USB Discovery** | `box-adb device --direct-usb devices` | ✅ | ✅ | ✅ | Lists USB Android devices directly without Platform Tools ADB server |
 | **Transport Selection** | `box-adb device --transport <native\|legacy-cli\|legacy-shim> ...` | ✅ | ✅ | ✅ | `BOX_ADB_TRANSPORT` sets the default; legacy backends require the `legacy-cli` / `legacy-shim` cargo features |
-| **MCP Server (30 AI tools)** | `box-adb mcp` | ✅ | ✅ | ✅ | JSON-RPC over stdio (`--help` supported); multi-device via `serial` |
+| **MCP Server (31 AI tools)** | `box-adb mcp` | ✅ | ✅ | ✅ | JSON-RPC over stdio (`--help` supported); multi-device via `serial` |
 | **Device Aliases** | `box-adb device alias ...` | ✅ | ✅ | ✅ | Stored in `~/.config/box-remote/devices.conf` (`%USERPROFILE%` on Windows) |
 | **Cross-OS Screen Mirror + Audio** | `box-adb mirror [opts]` | ✅ | ✅ | ✅ | Launches sibling `box-mirror` (`BOX_ADB_MIRROR_PATH`), zero external FFmpeg |
 | **Box Help, Version & Agent ID** | `box-adb --box-help`, `--box-version`, `agent-info` | ✅ | ✅ | ✅ | Works even without Platform Tools `adb` installed |
@@ -118,7 +118,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | Forward ports | `adb forward [--no-rebind] <local> <remote>`<br>`adb forward --list`<br>`adb forward --remove <local>` / `--remove-all` | Via `adb` | `box-adb -s <target> device forward [--no-rebind] <local> <remote>`<br>`box-adb -s <target> device forward --list` (or `forwards`)<br>`box-adb -s <target> device forward --remove <local>` / `--remove-all` (or `kill-forward`) |
 | Reverse ports | `adb reverse [--no-rebind] <remote> <local>`<br>`adb reverse --list`<br>`adb reverse --remove <remote>` / `--remove-all` | Via `adb` | `box-adb -s <target> device reverse [--no-rebind] <remote> <local>`<br>`box-adb -s <target> device reverse --list` (or `reverses`)<br>`box-adb -s <target> device reverse --remove <remote>` / `--remove-all` (or `kill-reverse`) |
 | Drive 2+ phones in parallel | Multiple `adb -s <ser>` processes (4.18 s / 10 ops) | Separate windows | Concurrent `box-adb -s pixel5 ...` & `box-adb -s zfold3 ...` via daemon (44.5 ms / 10 ops) |
-| AI Agent MCP Server | ❌ | ❌ | `box-adb mcp` (30 tools over stdio, multi-device `serial` support) |
+| AI Agent MCP Server | ❌ | ❌ | `box-adb mcp` (31 tools over stdio, multi-device `serial` support) |
 
 ---
 
