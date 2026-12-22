@@ -175,20 +175,6 @@ fn find_target_does_not_confuse_shared_container_ids() {
     assert_eq!(find_target(&nodes, &bare), None);
 }
 
-#[cfg(unix)]
-#[test]
-fn recording_file_is_created_with_0600() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mut path = env::temp_dir();
-    path.push(format!("box_record_perm_{}.jsonl", std::process::id()));
-    let _ = fs::remove_file(&path);
-    drop(open_private_append(&path).unwrap());
-    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600, "recording file should be owner-only");
-    let _ = fs::remove_file(&path);
-}
-
 #[test]
 fn load_steps_skips_blank_lines_and_reports_line_numbers() {
     let mut path = env::temp_dir();
@@ -205,5 +191,19 @@ fn load_steps_skips_blank_lines_and_reports_line_numbers() {
     fs::write(&path, "{\"argv\":[\"ok\"]}\nnot-json\n").unwrap();
     let err = load_steps(&path).unwrap_err();
     assert!(err.contains(":2:"), "expected line number in error, got {err}");
+    let _ = fs::remove_file(&path);
+}
+
+#[cfg(unix)]
+#[test]
+fn recording_file_is_created_with_0600() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut path = env::temp_dir();
+    path.push(format!("box_record_perm_{}.jsonl", std::process::id()));
+    let _ = fs::remove_file(&path);
+    drop(open_private_append(&path).unwrap());
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "recording file should be owner-only");
     let _ = fs::remove_file(&path);
 }

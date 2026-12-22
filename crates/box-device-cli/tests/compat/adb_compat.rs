@@ -364,12 +364,14 @@ fn tcpip_and_usb_toggle_natively_with_alias_targeting() {
         Command::new(BOX)
             .env("HOME", &dir.0)
             .env("BOX_ADB_ADB_PATH", &fake_adb)
+            .env("ANDROID_ADB_SERVER_ADDRESS", "localhost")
+            .env("ADB_SERVER_SOCKET", "localfilesystem:/tmp/box-adb-unused.sock")
             .args(args)
             .output()
             .unwrap()
     };
 
-    let tcpip = run(&["-P", &port, "-s", "pixel5", "tcpip", "5555"]);
+    let tcpip = run(&["-P", &port, "-s", "pixel5", "tcpip", "5555", "SER"]);
     assert!(
         tcpip.status.success(),
         "box-adb tcpip failed: {}",
