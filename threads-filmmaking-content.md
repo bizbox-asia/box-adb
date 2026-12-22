@@ -1,0 +1,54 @@
+# Threads — Kiến thức làm phim (content queue)
+
+Tài khoản: `@khanh.phamle.1694` (Threads) · Giọng: tiếng Việt, thực chiến, cụ thể · Caption ≤ 500 ký tự · Có tag chủ đề (Threads Topic + hashtag cuối bài) · Không link · Không nhắc automation/agent/bot/log.
+
+Ảnh tạo bằng ChatGPT trên Pixel 5, dạng lưới **2x4** (8 khung, 2 cột × 4 hàng) hoặc **3x3** (9 khung), tải qua Share → Download.
+
+## Đã đăng
+
+- `[posted 2026-12-22 11:45]` **#1 Storyboard 4x2 trước khi prompt** — ảnh: `/Users/vongthai/Downloads/wuxia-storyboard-4x2.png` (ChatGPT "Wuxia Swordplay: Sunset and Rain", 941×1672). Caption: "Làm short film kiếm hiệp bằng AI, khâu tốn thời gian nhất không phải prompt cho đẹp mà là giữ 8 cảnh liên tục giống cùng một bộ phim..." (đầy đủ trong social-activity-log.md).
+- `[posted 2026-12-22 11:56]` **#1 phần 2 (reply trong thread)** — 3 lỗi khi làm phim AI + câu hỏi mời góp mẹo.
+- `[posted 2026-12-22 15:44]` **Video 48s "8 cỡ cảnh & góc máy"** — ChatGPT 6.3 Astra Extra High dựng từ plan G2 + clip gốc `LuaDoHoangHon.mp4`; file `/Users/vongthai/Downloads/8CoCanhVaGocMay.mp4` (30,2MB, 1080×1920, 24fps, 48.0s, H.264 + AAC stereo, voiceover nữ AI tiếng Việt, phụ đề). Topic tag: **Filmmaking**. Caption: "8 cỡ cảnh & góc máy mình viết vào prompt để AI ra đúng khung — giờ dựng thành video 48 giây cho dễ nhớ hơn: Extreme wide → Wide → Medium → Medium close-up → Close-up → Extreme close-up → Low angle → High angle. Một cảnh chỉ cần một cỡ cảnh. Ghi cỡ cảnh + góc máy thành câu riêng trước khi tả hành động. Bạn hay dùng góc máy nào nhất? #Filmmaking #AIFilm"
+
+## Batch mới — lưới 2x4 / 3x3 (đăng hôm nay)
+
+### G1 [posted 2026-12-22 12:10] — Quy trình 9 bước làm short film AI (lưới 3x3)
+- Ảnh: `/Users/vongthai/Downloads/threads-g1-9buoc-3x3.png` (máy: `/sdcard/Pictures/a5b2ba6b764011a115ba71fcbe38f19168b58001308b5a8949012635c38af476.png`, 2.44MB) — ChatGPT "Rainy Saigon Memories: A Cinematic Storyboard" (3 cột × 3 hàng, 9 khung).
+- Topic tag: **Film Threads** (347K thành viên). Hashtag: #AIFilm #Filmmaking.
+- image_prompt: "Generate one image: a vertical 9:16 storyboard sheet in a 3x3 grid (3 columns, 3 rows, 9 equal panels with thin dark gutters), no text or watermark. It tells a short film story in 9 sequential cinematic frames: 1) extreme wide shot of a young Vietnamese woman in a yellow raincoat at her tiny street-food stall in rainy Saigon at night, neon signs; 2) close-up of her noticing a vintage film camera left on a plastic stool; 3) medium shot of her holding the old camera, rain falling; 4) low-angle point-of-view through the camera viewfinder at a mysterious customer in a long coat; 5) wide shot following the customer through a narrow alley; 6) over-the-shoulder shot of her returning the camera to the customer on a rooftop; 7) close-up of a warm smile and handshake; 8) two-shot watching an old home movie on the camera screen; 9) high-angle wide shot of the two sharing bowls of noodles under city lights. Consistent characters, yellow raincoat, cinematic teal-orange grade, 35mm film stills."
+- caption: "Quy trình 9 bước làm short film AI:\n\n1. Logline 1 câu: nhân vật muốn gì, gì cản trở.\n2. 3 mốc cảm xúc: mở, biến cố, kết.\n3. Storyboard 9 khung, ghi cỡ cảnh + hướng sáng.\n4. Khoá nhân vật, trang phục, màu phim bằng đoạn mô tả nguyên văn.\n5. Test 1 cảnh, chốt style rồi render.\n6. Mỗi shot 3-5s chỉ 1 hành động; lỗi shot nào sửa shot đó.\n7. Dựng nháp, thay shot yếu bằng match cut hoặc cận cảnh.\n8. Âm thanh 3 lớp: nền, hành động, cảm xúc.\n9. Xem trên điện thoại, cắt chỗ thấy chán.\n\n#AIFilm #Filmmaking"
+
+### G2 [posted 2026-12-22 12:16] — 8 cỡ cảnh & góc máy (lưới 2x4)
+- Ảnh: `/Users/vongthai/Downloads/threads-g2-8shot-2x4.png` (máy: `/sdcard/Pictures/7f0aa5425f67d6b126178394e6f88313ececb929896564bf5d8fd2ac6199aa8a.png`, 2.36MB) — ChatGPT "Sunset Swordswoman Among Misty Mountains" (2 cột × 4 hàng, 8 khung).
+- Topic tag: **Filmmaking**. Hashtag: #Filmmaking #AIFilm.
+- image_prompt: "Generate one image: a vertical 9:16 reference sheet in a 2x4 grid (2 columns, 4 rows, 8 equal panels with thin dark gutters), no text or watermark. Every panel shows the same young wuxia swordswoman in a white robe with a red hair ribbon, on a misty mountain cliff at sunset, same face, costume and lighting, cinematic 35mm film stills. In reading order every panel is a different camera shot: 1) extreme wide establishing shot, she is tiny in the vast mountain landscape; 2) wide full-body shot; 3) medium shot from the waist up; 4) medium close-up from the chest up; 5) close-up of her face; 6) extreme close-up of her eyes and hand gripping the sword guard; 7) low-angle hero shot looking up at her; 8) high-angle wide shot looking down at her alone. Consistent identity, white robe, red ribbon, golden sunset teal-orange grade."
+- caption: "8 cỡ cảnh & góc máy mình viết vào prompt để AI ra đúng khung (mẫu 2x4):\n\n- Extreme wide: người nhỏ giữa cảnh, mở phim.\n- Wide: toàn thân, thấy bối cảnh.\n- Medium: từ hông lên, rõ hành động.\n- Medium close-up: ngực lên, đọc được cảm xúc.\n- Close-up: đặc tả gương mặt.\n- Extreme close-up: chi tiết mắt, tay, kiếm.\n- Low angle: từ dưới lên, tăng uy lực.\n- High angle: từ trên xuống, nhấn cô đơn.\n\nMẹo: ghi cỡ cảnh + góc máy thành câu riêng trước khi tả hành động. #Filmmaking #AIFilm"
+
+### G3 [posted 2026-12-22 12:32] — 9 kiểu ánh sáng điện ảnh (lưới 3x3)
+- Ảnh: `/Users/vongthai/Downloads/threads-g3-9anhsang-3x3.png` (máy: `/sdcard/Pictures/file_00000000533c821195dba22f3e3deba5.png`, 2.30MB) — ChatGPT tạo qua ảnh lưới 3x3, 9 kiểu sáng khác nhau (Save trong trình xem ảnh).
+- Topic tag: **AI Threads** (1.7M thành viên). Hashtag: #Filmmaking #AIFilm.
+- image_prompt: "Generate one image: a vertical 9:16 reference sheet in a 3x3 grid (3 columns, 3 rows, 9 equal panels with thin dark gutters), no text or watermark. Every panel shows the same young male wuxia swordsman in a dark blue robe inside a wooden temple hall at night, same face, costume and camera position, cinematic 35mm film stills, but each panel demonstrates a different lighting setup: 1) hard side key light from the left with sharp shadows; 2) soft diffused key light, gentle contrast; 3) strong warm rim/backlight behind him with a glowing silhouette edge; 4) golden hour warm sunlight streaming through wooden window slats; 5) cold blue moonlight through a window at blue hour; 6) top overhead light straight down from above; 7) warm lantern light from below, upward shadows; 8) split lighting, exactly half his face lit and half in deep shadow; 9) high-key bright even soft light, clean and airy."
+- caption: "9 kiểu ánh sáng mình hay dùng khi prompt cảnh điện ảnh (lưới 3x3):\n\n- Hard light: bóng gắt, kịch tính.\n- Soft light: da mịn, dịu, gần gũi.\n- Rim/back light: viền sáng sau lưng, tách khỏi nền.\n- Golden hour: nắng vàng ấm, hoài niệm.\n- Blue hour: xanh lạnh, cô đơn.\n- Top light: sáng từ trên đầu.\n- Lantern từ dưới: ấm, bí ẩn.\n- Split light: nửa sáng nửa tối, giằng xé.\n- High-key: sáng đều, tươi sạch.\n\nGhi rõ hướng + chất sáng trong prompt: hard side light from left... #Filmmaking #AIFilm"
+- topic dự kiến: **Filmmaking** (hoặc Film Threads) — đã dùng **AI Threads**.
+
+## Backlog (chưa dùng — không tự động đăng)
+
+### #2 [backlog] — Một cảnh = một hành động (minh hoạ bằng 3 khung)
+- image_prompt: "Vertical 9:16 triptych of three cinematic stills, no text, same wuxia swordsman in white robe with a jian sword in a rainy bamboo forest, same teal-grey color grade: top panel wide shot standing still under rain, middle panel medium shot stepping forward and raising sword, bottom panel close-up of eyes and sword guard catching a rain drop. Film grain, 35mm anamorphic, dramatic soft backlight."
+- caption: "Mẹo nhỏ khi làm cảnh hành động bằng AI: một cảnh chỉ nên có MỘT hành động. Thay vì nhồi 'quay người, rút kiếm, lao tới, chém' vào 5 giây, mình tách thành 3 shot: toàn (đứng dưới mưa) → trung (bước tới, nâng kiếm) → cận (mũi kiếm hứng giọt mưa). Mỗi shot một việc, AI dễ làm đúng hơn, dựng cũng có nhịp hơn. Bạn hay chia cảnh hành động của mình thành mấy shot?"
+
+### #3 [backlog] — Ánh sáng ngược trong cảnh mưa (rim light)
+- image_prompt: "Vertical 9:16 cinematic still, no text: wuxia swordsman in dark robe seen from behind at night in rain, strong warm rim light from a paper lantern behind him, cool blue fill from moonlight on the left, wet bamboo leaves in foreground, shallow depth of field, 35mm film look, chiaroscuro."
+- caption: "Cảnh mưa đêm nhìn 'điện ảnh' hay không thường do một thứ: ánh sáng ngược. Mình đặt nguồn sáng ấm phía sau nhân vật để hắt viền vai + vành nón, bên hông để ánh lạnh mờ làm fill. Nước mưa sẽ bắt sáng và tách nhân vật khỏi nền. Trong prompt nhớ ghi rõ hướng sáng: rim light from behind, cool fill from left. Bạn thường đặt sáng kiểu gì cho cảnh đêm?"
+
+### #4 [backlog] — 5 góc máy nên biết trước khi prompt
+- image_prompt: "Vertical 9:16 contact sheet, 5 horizontal panels stacked, no text, same young wuxia swordswoman with red ribbon in a misty mountain pass, cinematic teal-orange grade: (1) low angle hero shot, (2) over-the-shoulder shot, (3) dolly-in medium shot, (4) Dutch tilt action shot, (5) high angle wide shot. Each panel different framing, consistent face and costume."
+- caption: "5 từ khoá góc máy giúp prompt ra đúng khung hình mình muốn, thay vì để AI tự đoán: low angle (anh hùng), over-the-shoulder (đối thoại), dolly in (nhấn cảm xúc), Dutch tilt (bất an), high angle wide (cô đơn giữa khung cảnh). Mình thường ghi góc máy + cỡ cảnh + hướng nhìn thành một câu riêng trước khi tả hành động. Bạn hay dùng góc nào nhất?"
+
+### #5 [backlog] — Bảng màu nóng/lạnh để kể chuyện
+- image_prompt: "Vertical 9:16 split diptych, no text, same wuxia swordsman, two color grades: top half warm golden sunset on a cliff with amber sky, bottom half cold blue rainy bamboo forest with cyan mist. Cinematic film stills, consistent costume."
+- caption: "Bảng màu cũng là kể chuyện. Cùng một nhân vật, mình cho nửa phim ánh vàng hoàng hôn (yên bình, ký ức) và nửa sau xanh lạnh mưa (nguy hiểm, mất mát). Khi prompt, khoá luôn cụm 'warm golden sunset grade' hoặc 'cold blue rainy grade' cho từng đoạn phim để người xem cảm nhận được sự đổi thay mà không cần lời thoại. Bạn có hay đổi tông màu theo mạch cảm xúc không?"
+
+### #6 [backlog] — Âm thanh trước khi render
+- image_prompt: "Vertical 9:16 cinematic moody still, no text: close-up of a sword blade stuck in wet mud, red ribbon fluttering, rain drops rippling in a puddle, shallow depth of field, dusk light."
+- caption: "Cắt xong video AI hay bị 'rời rạc' dù hình đẹp? Nguyên nhân thường nằm ở âm thanh, không phải hình. Mình ghi 3 lớp tiếng cho từng shot trước khi render: tiếng nền (mưa, gió, lá), tiếng hành động (kiếm chạm, bước chân), tiếng cảm xúc (nhịp tim, tiếng thở, dây đàn). Có danh sách này rồi mới chọn clip, dựng và mix. Bạn hay xử lý âm thanh trước hay sau khi cắt hình?"
