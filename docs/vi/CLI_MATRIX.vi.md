@@ -15,7 +15,7 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | **Daemon nền trên máy host** | `box-adb daemon [start\|stop\|status]` | ✅ | ✅ | ✅ | Giữ phiên nóng cho từng máy & danh sách thiết bị sống trong RAM |
 | **Tích hợp shell tăng tốc** | `box-adb init <zsh\|bash\|powershell>` | ✅ | ✅ | ✅ | Chuyển thẳng lệnh `box-adb` tới daemon nền (~1–12 ms) |
 | **Tìm thiết bị USB trực tiếp** | `box-adb device --direct-usb devices` | ✅ | ✅ | ✅ | Liệt kê điện thoại Android qua USB mà không cần ADB server |
-| **MCP Server (30 công cụ AI)** | `box-adb mcp` | ✅ | ✅ | ✅ | JSON-RPC qua stdio (hỗ trợ `--help`); đa thiết bị qua `serial` |
+| **MCP Server (31 công cụ AI)** | `box-adb mcp` | ✅ | ✅ | ✅ | JSON-RPC qua stdio (hỗ trợ `--help`); đa thiết bị qua `serial` |
 | **Tên ngắn (Alias) thiết bị** | `box-adb device alias ...` | ✅ | ✅ | ✅ | Lưu tại `~/.config/box-adb/devices.conf` (`%USERPROFILE%` trên Windows) |
 | **Chiếu màn hình + âm thanh đa OS** | `box-adb mirror [opts]` | ✅ | ✅ | ✅ | Gọi `box-mirror` đi kèm (`BOX_ADB_MIRROR_PATH`), không cần FFmpeg ngoài |
 | **Trợ giúp, phiên bản & thông tin agent** | `box-adb --box-help`, `--box-version`, `agent-info` | ✅ | ✅ | ✅ | Chạy được ngay cả khi máy chưa cài Platform Tools `adb` |
@@ -118,7 +118,7 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | Forward cổng | `adb forward [--no-rebind] <local> <remote>`<br>`adb forward --list`<br>`adb forward --remove <local>` / `--remove-all` | Qua `adb` | `box-adb -s <target> device forward [--no-rebind] <local> <remote>`<br>`box-adb -s <target> device forward --list` (hoặc `forwards`)<br>`box-adb -s <target> device forward --remove <local>` / `--remove-all` (hoặc `kill-forward`) |
 | Reverse cổng | `adb reverse [--no-rebind] <remote> <local>`<br>`adb reverse --list`<br>`adb reverse --remove <remote>` / `--remove-all` | Qua `adb` | `box-adb -s <target> device reverse [--no-rebind] <remote> <local>`<br>`box-adb -s <target> device reverse --list` (hoặc `reverses`)<br>`box-adb -s <target> device reverse --remove <remote>` / `--remove-all` (hoặc `kill-reverse`) |
 | Chạy song song 2+ điện thoại | Mở nhiều tiến trình `adb -s <ser>` (4.18 s / 10 lệnh) | Mở nhiều cửa sổ rời | Chạy đồng thời `box-adb -s pixel5 ...` & `box-adb -s zfold3 ...` qua daemon (44.5 ms / 10 lệnh) |
-| MCP Server cho AI Agent | ❌ | ❌ | `box-adb mcp` (30 công cụ qua stdio, hỗ trợ chọn nhiều máy theo `serial`) |
+| MCP Server cho AI Agent | ❌ | ❌ | `box-adb mcp` (31 công cụ qua stdio, hỗ trợ chọn nhiều máy theo `serial`) |
 
 ---
 

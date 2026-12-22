@@ -4,7 +4,7 @@
 
 > Đúng, benchmark không công bằng. Chờ 2.4 giây để đọc cây UI cũng vậy.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `31 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
 
 [English](../../README.md) · **Tiếng Việt** · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Русский](../ru/README.ru.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [हिन्दी](../hi/README.hi.md) · [العربية](../ar/README.ar.md) · [ไทย](../th/README.th.md) · [Changelog](CHANGELOG.vi.md)
 
@@ -39,7 +39,7 @@ ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự �
 - **Gõ tiếng Việt có dấu & emoji chuẩn xác** — bơm thẳng UTF-8 (`tap`, `swipe`, `long-press`, `key`, clipboard), không bị bàn phím Telex làm biến dạng chữ.
 - **Thay thế `adb` không cần đổi thói quen** — `init zsh|bash|powershell` zero-fork, alias thiết bị (`pixel5`, `zfold3`), đa thiết bị (`-s`, `-d`, `-e`), pair Wi-Fi, dò USB trực tiếp, `push`/`pull`/`ls`, `install` (`-r -t -d -g -l`), `upgrade-agent`.
 - **Tích hợp sẵn `box-mirror`** — truyền hình + âm thanh độ trễ thấp, chuột/bàn phím, clipboard 2 chiều, quay màn hình (`-r`), keymap tuỳ chỉnh (`-S`, `-w`, `-t`, `--max-fps`) trên macOS, Linux và Windows.
-- **Sinh ra cho AI agent (30 công cụ MCP)** — server stdio JSON-RPC hỗ trợ đa thiết bị qua `serial` và khoá an toàn chỉ đọc (`BOX_REMOTE_READ_ONLY_SHELL`).
+- **Sinh ra cho AI agent (31 công cụ MCP)** — server stdio JSON-RPC hỗ trợ đa thiết bị qua `serial` và khoá an toàn chỉ đọc (`BOX_REMOTE_READ_ONLY_SHELL`).
 
 ## Benchmark
 
@@ -93,7 +93,7 @@ Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi l
 | `box-device-agent` | Agent Android chạy trên máy (JNI, cdylib) |
 | `box-device-cli` | CLI cho thiết bị, app, file, nhập chữ và kiểm tra UI |
 | `box-mirror` | Chiếu màn hình kèm điều khiển, âm thanh và giải mã VideoToolbox trên macOS |
-| `box-device-mcp` | MCP server mở 30 công cụ cho AI agent |
+| `box-device-mcp` | MCP server mở 31 công cụ cho AI agent |
 
 ## Bắt đầu nhanh
 
@@ -182,10 +182,10 @@ Khi nâng cấp thiết bị đang chạy agent cũ, đóng cửa sổ chiếu m
 
 ## MCP server
 
-MCP server mở **30 công cụ**:
+MCP server mở **31 công cụ**:
 
 - **Thiết bị** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
-- **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
+- **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
 - **Màn hình** (2): `box_screenshot`, `box_screen`
 - **App** (5): `box_device_apps`, `box_device_launch`, `box_device_force_stop`, `box_app_install`, `box_app_uninstall`
 - **File** (3): `box_fs_list`, `box_fs_pull`, `box_fs_push`
