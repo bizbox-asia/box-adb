@@ -22,7 +22,12 @@ pub(crate) fn box_help() {
          Drop-in ADB & alias features:\n  \
            box-adb -s <alias> <adb-cmd>      Auto-resolves saved device aliases before calling adb\n  \
            box-adb -s <target> device|mirror Target a device before device/mirror subcommands\n  \
-           box-adb tcpip [port] | usb       Switch adbd to TCP (wireless) or USB mode natively\n\n\
+           box-adb tcpip [port] | usb       Switch adbd to TCP (wireless) or USB mode natively\n  \
+           box-adb wait-for-<state>         Wait natively for device/recovery/sideload/bootloader/rescue/disconnect\n  \
+           box-adb get-state|get-serialno|get-devpath\n  \
+                                    Query the selected device natively (supports -s, -d, -e)\n  \
+           box-adb exec-out <cmd>           Run a command with binary-safe output (no PTY)\n  \
+           box-adb shell -t|-T|-n <cmd>      Native shell with explicit PTY control\n\n\
          Environment:\n  \
            BOX_ADB_ADB_PATH         Override path to Platform Tools adb executable\n  \
            BOX_ADB_MIRROR_PATH      Override path to sibling box-mirror executable\n\n\

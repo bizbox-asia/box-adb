@@ -5,6 +5,7 @@ use std::io::Read;
 use std::net::TcpStream;
 
 mod mock_forward_apps;
+mod mock_host_services;
 mod mock_sync_shell;
 mod mock_wireless_mode;
 

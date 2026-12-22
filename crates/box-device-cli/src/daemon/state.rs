@@ -102,6 +102,20 @@ impl DaemonState {
         resolve_target(&devices, aliases, target).map_err(|e| e.to_string())
     }
 
+    /// Like [`Self::pick_serial`], but `-d` / `-e` restrict auto-selection.
+    pub(crate) fn pick_serial_with_transport(
+        &self,
+        explicit: Option<&str>,
+        aliases: &BTreeMap<String, String>,
+        transport: box_adb::HostTransport,
+    ) -> Result<String, String> {
+        let devices = self.current_devices()?;
+        let env_serial = env::var("ANDROID_SERIAL").ok().filter(|s| !s.is_empty());
+        let target = explicit.or(env_serial.as_deref());
+        box_adb::resolve_target_with_transport(&devices, aliases, target, transport)
+            .map_err(|e| e.to_string())
+    }
+
     pub(crate) fn with_warm_remote<T, F>(&self, serial: &str, mut f: F) -> Result<T, String>
     where
         F: FnMut(&mut RemoteClient) -> Result<T, String>,

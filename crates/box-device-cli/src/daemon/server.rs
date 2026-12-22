@@ -112,7 +112,13 @@ pub fn send_daemon_command(
     )
     .map_err(|e| format!("connect daemon: {e}"))?;
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    // Waiting commands can legitimately block for a long time.
+    let read_timeout = if args.iter().any(|arg| arg.starts_with("wait-for")) {
+        None
+    } else {
+        Some(Duration::from_secs(10))
+    };
+    let _ = stream.set_read_timeout(read_timeout);
 
     let mut req = format!("{token}\t{}", escape_field(cwd));
     for a in args {

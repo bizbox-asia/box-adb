@@ -1,7 +1,7 @@
 //! Usage text and per-subcommand help.
 
 pub fn usage() -> &'static str {
-    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [--direct-usb] [--transport <native|legacy-cli|legacy-shim>] <devices|alias|pair|connect|disconnect|tcpip|usb|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|upgrade-agent>"
+    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [-d|-e] [--direct-usb] [--transport <native|legacy-cli|legacy-shim>] <devices|alias|pair|connect|disconnect|tcpip|usb|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|upgrade-agent|get-state|get-serialno|get-devpath|exec-out|wait-for-*>"
 }
 
 pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
@@ -28,7 +28,7 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "swipe" => format!("Usage: {prog} swipe <x1> <y1> <x2> <y2> [duration_ms] [serial_or_alias]\nSwipe between screen coordinates (default 300 ms)."),
         "key" => format!("Usage: {prog} key <keycode> [serial_or_alias]\nSend an Android KeyEvent keycode."),
         "type" => format!("Usage: {prog} type <text> [--clear] [--no-paste] [serial_or_alias]\nType UTF-8 text on the device via clipboard paste."),
-        "shell" => format!("Usage: {prog} [-s <serial_or_alias>] shell <command...>\nRun a shell command on the device."),
+        "shell" => format!("Usage: {prog} [-s <serial_or_alias>] shell [-t|-T|-n] <command...>\nRun a shell command on the device. -t forces a PTY (twice forces it without a terminal), -T disables it, -n closes stdin."),
         "logcat" => format!("Usage: {prog} logcat [filter] [-d] [-t N|--lines N] [serial_or_alias]\nPrint recent logcat lines (default 50)."),
         "install" => format!("Usage: {prog} install [-r|-t|-d|-g|-l] <apk_path> [serial_or_alias]\nInstall an APK onto the device."),
         "uninstall" => format!("Usage: {prog} uninstall [-k] <package> --yes [serial_or_alias]\nUninstall a package (requires --yes)."),
@@ -42,6 +42,13 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "find-text" => format!("Usage: {prog} find-text <query> [serial_or_alias]\nFind a UI node by text/desc/id with the live on-device search."),
         "tap-text" => format!("Usage: {prog} tap-text <query> [serial_or_alias]\nFind a UI node on-device and tap its center."),
         "upgrade-agent" => format!("Usage: {prog} upgrade-agent <serial_or_alias>\nHand off and upgrade the on-device agent."),
+        "get-state" => format!("Usage: {prog} [-s <serial_or_alias>] [-d|-e] get-state\nPrint the device state (device, offline, unauthorized, recovery, ...)."),
+        "get-serialno" => format!("Usage: {prog} [-s <serial_or_alias>] [-d|-e] get-serialno\nPrint the device serial number."),
+        "get-devpath" => format!("Usage: {prog} [-s <serial_or_alias>] [-d|-e] get-devpath\nPrint the device path (for example usb:1-1)."),
+        "exec-out" => format!("Usage: {prog} [-s <serial_or_alias>] exec-out <command...>\nRun a command with binary-safe output and no PTY."),
+        cmd if cmd.starts_with("wait-for-") => format!(
+            "Usage: {prog} [-s <serial_or_alias>] [-d|-e] wait-for-[<transport>-]<state> [command...]\nWait for device, recovery, sideload, bootloader, rescue or disconnect; transport is any, usb or local. A trailing command runs once the wait succeeds."
+        ),
         _ => return None,
     };
     Some(msg)

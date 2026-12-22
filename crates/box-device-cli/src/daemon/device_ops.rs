@@ -112,7 +112,21 @@ pub(crate) fn run_device_in_daemon(
             capture::run(state, cwd, args, global_target, &aliases, &mut out)?
         }
         "status" | "apps" | "shell" | "logcat" | "ls" | "pull" | "push" => {
-            host::run(state, cwd, args, global_target, &aliases, &mut out)?
+            host::run(
+                state,
+                cwd,
+                args,
+                global_target,
+                &aliases,
+                &mut out,
+                parsed.host_transport,
+            )?
+        }
+        "get-state" | "get-serialno" | "get-devpath" => {
+            host::run_host_query(state, cmd, global_target, &aliases, &mut out, parsed.host_transport)?
+        }
+        wait if crate::commands::parse_wait_command(wait).is_some() => {
+            host::run_wait(state, wait, global_target, &aliases, &mut out, parsed.host_transport)?
         }
         "forwards" | "forward" | "reverses" | "reverse" => {
             ports::run(state, cwd, args, global_target, &aliases, &mut out)?

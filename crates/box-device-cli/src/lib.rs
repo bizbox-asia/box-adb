@@ -12,6 +12,7 @@ mod device_args;
 mod help;
 mod mode_switch;
 mod run;
+mod shell_args;
 mod target;
 mod ui;
 

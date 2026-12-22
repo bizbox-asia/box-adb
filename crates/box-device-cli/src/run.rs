@@ -29,6 +29,7 @@ pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
     })
 }
 
+#[derive(Clone, Copy)]
 enum ServerContext<'a> {
     Live,
     Replay(&'a record::ActionStep),
@@ -156,7 +157,13 @@ fn run_with_prog_inner(
             }
         }
         .map_err(|error| error.to_string())?;
-        commands::print_devices(devices, &aliases);
+        commands::print_devices(
+            devices
+                .into_iter()
+                .filter(|device| parsed.host_transport.matches(device))
+                .collect(),
+            &aliases,
+        );
         return Ok(());
     }
 
@@ -165,7 +172,44 @@ fn run_with_prog_inner(
         None => AdbClient::connect_default(),
     }
     .map_err(|e| e.to_string())?;
+
+    let is_host_command = matches!(cmd, "get-state" | "get-serialno" | "get-devpath" | "exec-out")
+        || commands::parse_wait_command(cmd).is_some();
+    if is_host_command {
+        crate::server::ensure_adb_server(&client, box_adb::server_socket_is_explicit())?;
+    }
+    if commands::parse_wait_command(cmd).is_some() {
+        commands::run_wait(&client, cmd, global_target, parsed.host_transport, &aliases)?;
+        let rest = &args[1..];
+        if rest.is_empty() {
+            return Ok(());
+        }
+        // adb allows chaining: `wait-for-device shell ...`. Rebuild the
+        // remaining command with the selectors that were parsed out of it.
+        let mut next: Vec<String> = Vec::new();
+        for target in &parsed.target_flags {
+            next.push("-s".to_owned());
+            next.push((*target).to_owned());
+        }
+        match parsed.host_transport {
+            box_adb::HostTransport::Usb => next.push("-d".to_owned()),
+            box_adb::HostTransport::Local => next.push("-e".to_owned()),
+            box_adb::HostTransport::Any => {}
+        }
+        next.extend(rest.iter().cloned());
+        return run_with_prog_inner(prog, &next, server);
+    }
+
     match cmd {
+        "get-state" | "get-serialno" | "get-devpath" | "exec-out" => commands::run_host(
+            &client,
+            cmd,
+            args,
+            global_target,
+            parsed.host_transport,
+            &aliases,
+            prog,
+        )?,
         "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
             commands::run_device(&client, args, global_target, &aliases, prog)?
         }
@@ -177,7 +221,14 @@ fn run_with_prog_inner(
         | "clipboard" => commands::run_ports_text(&client, args, global_target, &aliases, prog)?,
         "shell" | "upgrade-agent" | "disconnect" | "install" | "uninstall" | "reverses"
         | "reverse" | "kill-reverse" => {
-            commands::run_system_apps(&client, args, global_target, &aliases, prog)?
+            commands::run_system_apps(
+                &client,
+                args,
+                global_target,
+                &aliases,
+                prog,
+                parsed.host_transport,
+            )?
         }
         _ => {
             return Err(format!(

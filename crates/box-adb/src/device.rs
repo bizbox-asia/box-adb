@@ -126,6 +126,25 @@ pub fn resolve_target(
     }
 }
 
+/// Like [`resolve_target`], but an explicit selector wins while otherwise only
+/// devices of the requested host transport (`-d` / `-e`) are considered.
+pub fn resolve_target_with_transport(
+    devices: &[DeviceInfo],
+    aliases: &BTreeMap<String, String>,
+    explicit: Option<&str>,
+    transport: crate::host::HostTransport,
+) -> Result<String, TargetError> {
+    if explicit.is_some() {
+        return resolve_target(devices, aliases, explicit);
+    }
+    let filtered: Vec<DeviceInfo> = devices
+        .iter()
+        .filter(|device| transport.matches(device))
+        .cloned()
+        .collect();
+    resolve_target(&filtered, aliases, None)
+}
+
 /// Parse `host:devices-l` output lines into `DeviceInfo` entries.
 pub fn parse_devices_l(output: &str) -> Vec<DeviceInfo> {
     output
