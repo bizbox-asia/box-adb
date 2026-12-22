@@ -4,7 +4,7 @@
 
 > Sí, el benchmark es injusto. Igual que esperar 2.4 segundos por un volcado de UI.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× mejor caso`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× mejor caso`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · **Español** · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · [ภาษาไทย](../th/README.th.md) · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
@@ -82,7 +82,7 @@ La letra pequeña: `adb` paga el arranque de proceso en cada comando mientras `b
 | `box-device-agent` | Agente Android en el dispositivo (JNI, cdylib) |
 | `box-device-cli` | CLI host para dispositivos, apps, archivos, texto e inspección UI |
 | `box-mirror` | Espejo de pantalla con entrada, audio y decodificación macOS VideoToolbox |
-| `box-device-mcp` | Servidor MCP que expone 30 herramientas a agentes IA |
+| `box-device-mcp` | Servidor MCP que expone 31 herramientas a agentes IA |
 
 ## Inicio rápido
 
@@ -155,7 +155,7 @@ Para migrar sin fricción, añade `alias adb="box-adb"` y `alias scrcpy="box-adb
 
 ## Servidor MCP
 
-El servidor MCP expone **30 herramientas**:
+El servidor MCP expone **31 herramientas**:
 
 - **Dispositivos** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
 - **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`

@@ -4,7 +4,7 @@
 
 > 맞습니다, 이 벤치마크는 불공정합니다. UI 덤프를 2.4초씩 기다리는 것도 마찬가지죠.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× best case`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · **한국어** · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · [ภาษาไทย](../th/README.th.md) · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
@@ -82,7 +82,7 @@ Mac에서 실제 Android 스마트폰(Pixel 5 `redfin` Android 14 / Galaxy Z Fol
 | `box-device-agent` | Android 디바이스 에이전트 (JNI, cdylib) |
 | `box-device-cli` | 디바이스, 앱, 파일, 텍스트 입력 및 UI 검사용 호스트 CLI |
 | `box-mirror` | 입력, 오디오 및 macOS VideoToolbox 디코딩 지원 화면 미러링 |
-| `box-device-mcp` | AI 에이전트에 30개 도구를 제공하는 MCP 서버 |
+| `box-device-mcp` | AI 에이전트에 31개 도구를 제공하는 MCP 서버 |
 
 ## 빠른 시작
 
@@ -171,7 +171,7 @@ Windows에서는 `box-adb.exe`를 사용합니다. 화면 미러링은 macOS (Vi
 
 ## MCP 서버
 
-MCP 서버는 **30개 도구**를 제공합니다:
+MCP 서버는 **31개 도구**를 제공합니다:
 
 - **디바이스** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
 - **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`

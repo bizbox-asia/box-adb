@@ -4,7 +4,7 @@
 
 > 沒錯，這基準測試「不公平」。就像每次匯出 UI 樹都要等 2.4 秒一樣不公平。
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× 最佳提速`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× 最佳提速`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · **繁體中文 (香港)** · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Русский](../ru/README.ru.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [हिन्दी](../hi/README.hi.md) · [العربية](../ar/README.ar.md) · [ไทย](../th/README.th.md) · [Changelog](../CHANGELOG.md)
 
@@ -82,7 +82,7 @@
 | `box-device-agent` | Android 裝置端代理 (JNI, cdylib) |
 | `box-device-cli` | 主機 CLI：裝置、應用、檔案、文字輸入與 UI 檢查 |
 | `box-mirror` | 支援輸入、音訊與 macOS VideoToolbox 硬體解碼的螢幕鏡像 |
-| `box-device-mcp` | 向 AI Agent 暴露 30 個工具的 MCP 伺服器 |
+| `box-device-mcp` | 向 AI Agent 暴露 31 個工具的 MCP 伺服器 |
 
 ## 快速開始
 
@@ -171,7 +171,7 @@ Windows 請使用 `box-adb.exe`。螢幕鏡像支援 macOS (VideoToolbox)、Wind
 
 ## MCP 伺服器
 
-MCP 伺服器提供 **30 個工具**：
+MCP 伺服器提供 **31 個工具**：
 
 - **裝置** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
 - **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`

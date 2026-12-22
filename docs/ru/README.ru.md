@@ -4,7 +4,7 @@
 
 > Да, бенчмарк «нечестный». Как и ожидание 2.4 секунды ради одного дампа UI.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× в пике`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× в пике`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · **Русский** · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [हिन्दी](../hi/README.hi.md) · [العربية](../ar/README.ar.md) · [ไทย](../th/README.th.md) · [Changelog](../CHANGELOG.md)
 
@@ -82,7 +82,7 @@
 | `box-device-agent` | Агент на Android-устройстве (JNI, cdylib) |
 | `box-device-cli` | Хост-CLI для устройств, приложений, файлов, ввода текста и инспекции UI |
 | `box-mirror` | Зеркало экрана с вводом, звуком и аппаратным декодированием macOS VideoToolbox |
-| `box-device-mcp` | MCP-сервер с 30 инструментами для AI-агентов |
+| `box-device-mcp` | MCP-сервер с 31 инструментами для AI-агентов |
 
 ## Быстрый старт
 
@@ -171,7 +171,7 @@ box-adb device find-text "Threads" pixel5
 
 ## MCP-сервер
 
-MCP-сервер предоставляет **30 инструментов**:
+MCP-сервер предоставляет **31 инструментов**:
 
 - **Устройства** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
 - **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`

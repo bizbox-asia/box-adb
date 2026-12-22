@@ -4,7 +4,7 @@
 
 > نعم، المقارنة غير عادلة. تماماً مثل انتظار 2.4 ثانية للحصول على شجرة الواجهة UI.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× كحد أقصى`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× كحد أقصى`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · [ภาษาไทย](../th/README.th.md) · **العربية** · [Changelog](../CHANGELOG.md)
 
@@ -12,7 +12,7 @@
 
 ## ما هي أداة box-adb؟
 
-`box-adb` هو عميل ADB ومجموعة أدوات أتمتة أجهزة مكتوبة بالكامل بلغة Rust. تتحدث الأداة ببروتوكول ADB القياسي عبر خادم ADB العامل على جهازك (`127.0.0.1:5037`) دون استبدال الخدمة الخلفية، وتتوفر بأربعة أشكال: مكتبة Rust، واجهة سطر أوامر CLI، خادم MCP لوكلاء الذكاء الاصطناعي (30 أداة)، وعكس الشاشة (`box-mirror`).
+`box-adb` هو عميل ADB ومجموعة أدوات أتمتة أجهزة مكتوبة بالكامل بلغة Rust. تتحدث الأداة ببروتوكول ADB القياسي عبر خادم ADB العامل على جهازك (`127.0.0.1:5037`) دون استبدال الخدمة الخلفية، وتتوفر بأربعة أشكال: مكتبة Rust، واجهة سطر أوامر CLI، خادم MCP لوكلاء الذكاء الاصطناعي (31 أداة)، وعكس الشاشة (`box-mirror`).
 
 ## أبرز المزايا
 

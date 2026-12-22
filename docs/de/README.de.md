@@ -4,7 +4,7 @@
 
 > Ja, der Benchmark ist unfair. Genau wie 2,4 Sekunden auf einen UI-Dump zu warten.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× Bestwert`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× Bestwert`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · **Deutsch** · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · [ภาษาไทย](../th/README.th.md) · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
@@ -12,7 +12,7 @@
 
 ## Was ist box-adb?
 
-`box-adb` ist ein reiner Rust-ADB-Client und ein Toolkit für Geräteautomatisierung. Es spricht das Standard-ADB-Protokoll über den bereits laufenden ADB-Server (`127.0.0.1:5037`) — ohne den Daemon zu ersetzen — und erscheint in vier Formen: Rust-Bibliothek, Host-CLI, MCP-Server für KI-Agenten (30 Tools) und Screen-Mirror (`box-mirror`).
+`box-adb` ist ein reiner Rust-ADB-Client und ein Toolkit für Geräteautomatisierung. Es spricht das Standard-ADB-Protokoll über den bereits laufenden ADB-Server (`127.0.0.1:5037`) — ohne den Daemon zu ersetzen — und erscheint in vier Formen: Rust-Bibliothek, Host-CLI, MCP-Server für KI-Agenten (31 Tools) und Screen-Mirror (`box-mirror`).
 
 ## Highlights
 
