@@ -152,6 +152,44 @@ fn parse_replay_options_mixes_path_and_flags() {
 }
 
 #[test]
+fn find_target_does_not_confuse_shared_container_ids() {
+    let target = UiTarget {
+        id: "android:id/title".to_owned(),
+        text: "Network & internet".to_owned(),
+        desc: String::new(),
+        bounds: [0, 0, 1, 1],
+    };
+    let nodes = vec![
+        node("android:id/title", "Wi-Fi", "", false, [0, 0, 100, 50]),
+        node("android:id/title", "Network & internet", "", false, [0, 100, 300, 150]),
+        node("android:id/title", "Battery", "", false, [0, 200, 100, 250]),
+    ];
+    assert_eq!(find_target(&nodes, &target), Some((150, 125)));
+
+    let bare = UiTarget {
+        id: "android:id/title".to_owned(),
+        text: String::new(),
+        desc: String::new(),
+        bounds: [0, 0, 1, 1],
+    };
+    assert_eq!(find_target(&nodes, &bare), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn recording_file_is_created_with_0600() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut path = env::temp_dir();
+    path.push(format!("box_record_perm_{}.jsonl", std::process::id()));
+    let _ = fs::remove_file(&path);
+    drop(open_private_append(&path).unwrap());
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "recording file should be owner-only");
+    let _ = fs::remove_file(&path);
+}
+
+#[test]
 fn load_steps_skips_blank_lines_and_reports_line_numbers() {
     let mut path = env::temp_dir();
     path.push(format!("box_record_test_{}.jsonl", std::process::id()));

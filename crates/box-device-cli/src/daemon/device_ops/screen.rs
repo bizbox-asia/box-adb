@@ -174,16 +174,47 @@ pub(crate) fn run(
                 .ok_or_else(|| format!("usage: {prog} find-text <query> [serial_or_alias]"))?;
             let serial =
                 state.pick_serial(args.get(2).map(String::as_str).or(global_target), aliases)?;
-            let nodes = state.fast_ui_nodes(&serial)?;
-            let mut matches = find_all(&nodes, &By::TextContains(query));
-            matches.extend(find_all(&nodes, &By::DescContains(query)));
-            for m in matches {
-                let pt = m.bounds.map(|b| b.jittered_point(1));
-                out.push_str(&format!(
-                    "tap={pt:?} id={} desc={:?} text={:?}\n",
-                    m.resource_id, m.content_desc, m.text
-                ));
+            match state.with_warm_remote(&serial, |remote| crate::ui::find_node_fast(remote, query)) {
+                Ok(Some(node)) => {
+                    let (x, y) = node.bounds.center();
+                    out.push_str(&format!(
+                        "tap=({x}, {y}) id={:?} desc={:?} text={:?} clickable={}\n",
+                        node.id, node.desc, node.text, node.clickable
+                    ));
+                }
+                Ok(None) => out.push_str(&format!("no match for {query:?}\n")),
+                Err(_) => {
+                    let nodes = state.fast_ui_nodes(&serial)?;
+                    let mut matches = find_all(&nodes, &By::TextContains(query));
+                    matches.extend(find_all(&nodes, &By::DescContains(query)));
+                    for m in matches {
+                        let pt = m.bounds.map(|b| b.jittered_point(1));
+                        out.push_str(&format!(
+                            "tap={pt:?} id={} desc={:?} text={:?}\n",
+                            m.resource_id, m.content_desc, m.text
+                        ));
+                    }
+                }
             }
+        }
+        "tap-text" => {
+            let query = args
+                .get(1)
+                .ok_or_else(|| format!("usage: {prog} tap-text <query> [serial_or_alias]"))?;
+            let serial =
+                state.pick_serial(args.get(2).map(String::as_str).or(global_target), aliases)?;
+            let (node, x, y) = state.with_warm_remote(&serial, |remote| {
+                let node = crate::ui::find_node_fast(remote, query)?
+                    .ok_or_else(|| format!("no UI node matches {query:?}"))?;
+                let (x, y) = node.bounds.center();
+                crate::ui::note_pointer_target_on(remote, x, y);
+                remote.tap_fast(x, y).map_err(|e| format!("{e:?}"))?;
+                Ok((node, x, y))
+            })?;
+            out.push_str(&format!(
+                "Tapped {} at ({x}, {y}) on {serial}\n",
+                crate::ui::found_label(&node)
+            ));
         }
         _ => unreachable!("routed by dispatcher"),
     }

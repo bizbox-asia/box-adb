@@ -10,6 +10,7 @@
 //! Recording is opt-in and costs one small file append per command.
 
 mod active;
+mod guard;
 mod replay;
 mod state;
 mod step;
@@ -21,6 +22,9 @@ mod ui_target;
 mod test;
 
 pub use active::{is_active, note_target, with_recording, without_recording};
+#[cfg(test)]
+pub(crate) use active::open_private_append;
+pub use guard::{DEFAULT_POLL_MS, DEFAULT_SETTLE_MS, DEFAULT_TIMEOUT_MS, Selector, StepFailure, StepOutcome, UiCondition, run_step_guarded};
 pub use replay::{ReplayOptions, parse_replay_options};
 pub use state::{
     DEFAULT_FILE, RECORD_ENV, STATE_FILE, clear, default_record_path, record_path, start,

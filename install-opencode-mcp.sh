@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="${0:A:h}"
 BIN_DIR="${HOME}/bin"
-BOX_CFG_DIR="${HOME}/.config/box-remote"
+BOX_CFG_DIR="${HOME}/.config/box-adb"
 OPENCODE_CFG="${HOME}/.config/opencode/opencode.jsonc"
 MCP_BIN="${BIN_DIR}/box-device-mcp"
 
