@@ -123,8 +123,7 @@ fn opt_step1_daemon_loop_handles_ping_auth_version_devices_and_stop() {
 
     // 1. Unauthorized token must fail.
     let (_, err_unauth, code_unauth) =
-        box_cli::daemon::send_daemon_command(port, "wrong-token", ".", &["__PING__"])
-            .unwrap();
+        box_cli::daemon::send_daemon_command(port, "wrong-token", ".", &["__PING__"]).unwrap();
     assert_ne!(code_unauth, 0);
     assert!(err_unauth.contains("unauthorized"));
 
@@ -135,26 +134,20 @@ fn opt_step1_daemon_loop_handles_ping_auth_version_devices_and_stop() {
     assert_eq!(pong.trim(), "PONG");
 
     let (ver, _, code) =
-        box_cli::daemon::send_daemon_command(port, &token, ".", &["--box-version"])
-            .unwrap();
+        box_cli::daemon::send_daemon_command(port, &token, ".", &["--box-version"]).unwrap();
     assert_eq!(code, 0);
     assert!(ver.starts_with("box-adb "));
 
     // 3. Cached RAM `device devices` returns MOCKSER99 without failing.
     let (devs, _, code) =
-        box_cli::daemon::send_daemon_command(port, &token, ".", &["device", "devices"])
-            .unwrap();
+        box_cli::daemon::send_daemon_command(port, &token, ".", &["device", "devices"]).unwrap();
     assert_eq!(code, 0);
     assert!(devs.contains("MOCKSER99"), "got: {devs:?}");
 
     // 3b. Daemon handles `device alias list` and `device --direct-usb devices`.
-    let (_, alias_err, alias_code) = box_cli::daemon::send_daemon_command(
-        port,
-        &token,
-        ".",
-        &["device", "alias", "list"],
-    )
-    .unwrap();
+    let (_, alias_err, alias_code) =
+        box_cli::daemon::send_daemon_command(port, &token, ".", &["device", "alias", "list"])
+            .unwrap();
     assert_eq!(alias_code, 0, "daemon alias list failed: {alias_err}");
 
     let (_, usb_err, usb_code) = box_cli::daemon::send_daemon_command(
@@ -203,8 +196,7 @@ fn opt_step3_shm_jpeg_fast_path_and_direct_usb_devices() {
     let path = box_proto::shm::shm_frame_path(&serial);
     let pixels = vec![0x0012_3456u32; 16];
     box_proto::shm::write_shm_frame(&path, 4, 4, &pixels).unwrap();
-    let (w, h, jpeg) =
-        box_cli::shm::read_fresh_jpeg(&serial, 5_000).expect("SHM JPEG fast path");
+    let (w, h, jpeg) = box_cli::shm::read_fresh_jpeg(&serial, 5_000).expect("SHM JPEG fast path");
     assert_eq!((w, h), (4, 4));
     assert!(jpeg.starts_with(&[0xFF, 0xD8]), "valid JPEG SOI marker");
     let _ = fs::remove_file(&path);
