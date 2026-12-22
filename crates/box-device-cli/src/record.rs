@@ -21,6 +21,7 @@ mod ui_target;
 #[cfg(test)]
 mod test;
 
+pub(crate) use active::note_adb_target;
 pub use active::{is_active, note_target, with_recording, without_recording};
 #[cfg(test)]
 pub(crate) use active::open_private_append;

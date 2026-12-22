@@ -1,13 +1,36 @@
 //! ADB server discovery, auto-start and Platform Tools lookup.
 
+use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsString;
 use std::fs;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use box_adb::AdbClient;
+
+const ADAPTER_ACTIVE: &str = "BOX_ADB_ADAPTER_ACTIVE";
+
+/// Build a Platform Tools invocation that inherits the selected server.
+pub fn platform_adb_command(
+    args: Vec<OsString>,
+    aliases: &BTreeMap<String, String>,
+) -> Result<Command, String> {
+    if env::var_os(ADAPTER_ACTIVE).is_some() {
+        return Err("recursive Platform Tools adapter invocation".to_owned());
+    }
+    let mut command = Command::new(platform_adb()?);
+    command.args(args).env(ADAPTER_ACTIVE, "1");
+    if let Ok(env_serial) = env::var("ANDROID_SERIAL")
+        && let Some(resolved) = aliases.get(&env_serial)
+    {
+        command.env("ANDROID_SERIAL", resolved);
+    }
+    Ok(command)
+}
 
 /// Locate the Platform Tools `adb` executable, skipping box-adb itself.
 pub fn platform_adb() -> Result<PathBuf, String> {
@@ -57,34 +80,20 @@ pub fn same_executable(left: &Path, right: &Path) -> bool {
 
 /// Make sure the ADB server is reachable, starting the local server when needed.
 ///
-/// With an explicit `ADB_SERVER_SOCKET` (from `-L` or the environment) the configured
-/// address is used as-is: if it cannot be reached the command fails instead of
-/// talking to the default server, which could restart adbd on the wrong device.
-pub fn ensure_adb_server() -> Result<(), String> {
-    let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
+/// An explicit socket or recorded replay endpoint pins the client to that server.
+/// If it cannot be reached, stop before starting a different server.
+pub(crate) fn ensure_adb_server(client: &AdbClient, pinned: bool) -> Result<(), String> {
     if client.probe().is_ok() {
         return Ok(());
     }
-    if box_adb::server_socket_is_explicit() {
-        let socket = env::var("ADB_SERVER_SOCKET").unwrap_or_default();
-        return Err(format!(
-            "cannot reach ADB server at {socket:?}; refusing to fall back to the default server \
-             (unset ADB_SERVER_SOCKET or fix the -L value)"
-        ));
-    }
-    if !client.addr().ip().is_loopback() {
-        return Err(format!(
-            "cannot reach ADB server at {}; refusing to start a local server for a remote address",
-            client.addr()
-        ));
-    }
+    check_startable(client, pinned)?;
     let adb = platform_adb().map_err(|e| format!("ADB server is not running and {e}"))?;
-    let mut command = Command::new(&adb);
-    if client.addr().port() != 5037 {
-        command.arg("-P").arg(client.addr().port().to_string());
-    }
-    let status = command
-        .arg("start-server")
+    // Without a hostname Platform Tools starts its normal local loopback listener.
+    let status = Command::new(&adb)
+        .env_remove("ADB_SERVER_SOCKET")
+        .env_remove("ANDROID_ADB_SERVER_ADDRESS")
+        .env_remove("ANDROID_ADB_SERVER_PORT")
+        .args(["-P", &client.addr().port().to_string(), "start-server"])
         .status()
         .map_err(|e| format!("start ADB server with {}: {e}", adb.display()))?;
     if !status.success() {
@@ -105,5 +114,78 @@ pub fn ensure_adb_server() -> Result<(), String> {
             ));
         }
         thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Decide whether a stopped server may be started for this endpoint.
+///
+/// A pinned socket, a remote address or a loopback address Platform Tools cannot
+/// bind (`::1`) all stop here with an explicit error instead of starting a
+/// different server.
+fn check_startable(client: &AdbClient, pinned: bool) -> Result<(), String> {
+    if pinned {
+        return Err(format!(
+            "cannot reach the selected ADB server at {}; refusing to fall back to the default server",
+            client.addr()
+        ));
+    }
+    if !client.addr().ip().is_loopback() {
+        return Err(format!(
+            "cannot reach ADB server at {}; refusing to start a local server for a remote address",
+            client.addr()
+        ));
+    }
+    if client.addr().ip() != Ipv4Addr::LOCALHOST {
+        return Err(format!(
+            "cannot auto-start Platform Tools adb at {}; start the server at that address first",
+            client.addr()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_startable, ensure_adb_server};
+    use box_adb::AdbClient;
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    #[test]
+    fn start_is_refused_for_pinned_remote_or_ipv6_loopback_endpoints() {
+        let localhost = AdbClient::new("127.0.0.1:5037").unwrap();
+        assert!(
+            check_startable(&localhost, true)
+                .unwrap_err()
+                .contains("refusing to fall back")
+        );
+        assert!(check_startable(&localhost, false).is_ok());
+
+        let remote = AdbClient::new("192.0.2.1:5037").unwrap();
+        assert!(
+            check_startable(&remote, false)
+                .unwrap_err()
+                .contains("remote address")
+        );
+
+        let ipv6 = AdbClient::new("[::1]:5037").unwrap();
+        assert!(
+            check_startable(&ipv6, false)
+                .unwrap_err()
+                .contains("cannot auto-start")
+        );
+    }
+
+    #[test]
+    fn probe_connects_to_the_supplied_client_endpoint() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let client = AdbClient::new(listener.local_addr().unwrap()).unwrap();
+
+        ensure_adb_server(&client, false).unwrap();
+
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_nonblocking(false).unwrap();
+        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
     }
 }
