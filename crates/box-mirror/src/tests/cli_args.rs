@@ -1,9 +1,10 @@
 //! CLI argument and shortcut tests.
 
-use super::*;
-
 use crate::args::parse_args_from;
-use crate::input::{META_CTRL_ON, META_SHIFT_ON, compute_key_metastate};
+use crate::input::{
+    META_CTRL_ON, META_SHIFT_ON, compute_key_metastate, is_window_close_shortcut,
+    map_minifb_key, match_shortcut, should_repeat_key,
+};
 
 #[test]
 fn issue_scrcpy_unknown_flag_values_do_not_hijack_serial() {
