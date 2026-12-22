@@ -1,11 +1,12 @@
 //! Packet reader tests.
 
-use super::*;
-use std::io::{self};
+use std::io;
 
 use box_proto::{AudioPacket, VideoPacket};
 
 use crate::stream::{read_audio_packet, read_video_packet};
+
+use super::ChunkedReader;
 
 #[test]
 fn t13_05_read_video_and_audio_packets_short_reads_and_empty_payload() {
