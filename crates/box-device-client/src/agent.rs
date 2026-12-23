@@ -9,6 +9,9 @@ use box_adb::{AdbClient, ForwardLease};
 
 use crate::RemoteClient;
 
+const BACKUP_DEX: &str = "/data/local/tmp/box-adb-rollback.dex";
+const BACKUP_SO: &str = "/data/local/tmp/box-adb-rollback.so";
+
 pub struct AgentBundle {
     pub id: &'static str,
     dex: &'static [u8],
@@ -101,8 +104,100 @@ impl AgentBundle {
         wait_for_control_at(lease.addr()).map(|client| (client, lease))
     }
 
+    /// Newest running box agent (highest PID), so a rollback restores the
+    /// agent that was actually current, not some stale one from another build.
+    fn newest_control_socket(adb: &AdbClient, serial: &str) -> Result<Option<String>, String> {
+        let output = checked_shell(adb, serial, "ps -A -o PID,ARGS")?;
+        let mut newest: Option<(u32, String)> = None;
+        for line in output.lines() {
+            let mut fields = line.split_whitespace();
+            let Some(pid) = fields.next().and_then(|value| value.parse::<u32>().ok()) else {
+                continue;
+            };
+            let args: Vec<&str> = fields.collect();
+            if !args.contains(&"com.bizbox.boxagent.Server") {
+                continue;
+            }
+            let Some(so_index) = args.iter().position(|arg| arg.ends_with(".so")) else {
+                continue;
+            };
+            let Some(socket) = args.get(so_index + 1) else {
+                continue;
+            };
+            let Some(id) = socket
+                .strip_prefix("box_adb_")
+                .and_then(|name| name.strip_suffix("_ctrl"))
+            else {
+                continue;
+            };
+            if id.len() != 24 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                continue;
+            }
+            if newest.as_ref().is_none_or(|(best, _)| pid > *best) {
+                newest = Some((pid, (*socket).to_owned()));
+            }
+        }
+        Ok(newest.map(|(_, socket)| socket))
+    }
+
+    /// Keep the currently running agent image so `rollback_control` can restore it.
+    fn backup_current_control(&self, adb: &AdbClient, serial: &str) -> Result<(), String> {
+        let Some(socket) = Self::newest_control_socket(adb, serial)? else {
+            // Nothing running: keep any existing backup untouched.
+            return Ok(());
+        };
+        let Some(id) = socket
+            .strip_prefix("box_adb_")
+            .and_then(|name| name.strip_suffix("_ctrl"))
+        else {
+            return Ok(());
+        };
+        let dex = format!("/data/local/tmp/box-adb-{id}.dex");
+        let native = format!("/data/local/tmp/box-adb-{id}.so");
+        if checked_shell(adb, serial, &format!("test -f '{dex}' && test -f '{native}'")).is_err() {
+            return Ok(());
+        }
+        checked_shell(
+            adb,
+            serial,
+            &format!(
+                "cp -f '{dex}' {BACKUP_DEX} && cp -f '{native}' {BACKUP_SO} \
+                 && chmod 644 {BACKUP_DEX} && chmod 755 {BACKUP_SO}"
+            ),
+        )?;
+        Ok(())
+    }
+
+    /// Restore the image saved by the last `upgrade_control`.
+    pub fn rollback_control(&self, adb: &AdbClient, serial: &str) -> Result<(), String> {
+        checked_shell(
+            adb,
+            serial,
+            &format!("test -f {BACKUP_DEX} && test -f {BACKUP_SO}"),
+        )
+        .map_err(|_| "no rollback image on this device (run upgrade-agent first)".to_owned())?;
+        let socket = self.control_socket();
+        for running in control_processes(&checked_shell(adb, serial, "ps -A -o ARGS")?)? {
+            stop_control(adb, serial, &running)?;
+        }
+        let dex = format!("/data/local/tmp/box-adb-{}.dex", self.id);
+        let native = format!("/data/local/tmp/box-adb-{}.so", self.id);
+        checked_shell(
+            adb,
+            serial,
+            &format!(
+                "cp -f {BACKUP_DEX} '{dex}' && cp -f {BACKUP_SO} '{native}' \
+                 && chmod 644 '{dex}' && chmod 755 '{native}'"
+            ),
+        )?;
+        let lease = forward(adb, serial, &socket)?;
+        launch(adb, serial, &dex, &native, [&socket, "", ""], 1280)?;
+        wait_for_control_at(lease.addr()).map(|_| ())
+    }
+
     /// Hand off Android's single UiAutomation session on an explicitly selected device.
     pub fn upgrade_control(&self, adb: &AdbClient, serial: &str) -> Result<(), String> {
+        self.backup_current_control(adb, serial)?;
         let current = self.control_socket();
         let sockets = control_processes(&checked_shell(adb, serial, "ps -A -o ARGS")?)?;
         let previous: Vec<_> = sockets

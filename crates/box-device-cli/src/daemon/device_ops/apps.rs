@@ -151,8 +151,11 @@ pub(crate) fn run(
             out.push_str(&format!("Removed reverse {remote} on {serial}\n"));
         }
         "upgrade-agent" => {
+            let rollback = args.iter().any(|arg| arg == "--rollback");
             let target = args
-                .get(1)
+                .iter()
+                .skip(1)
+                .find(|arg| !arg.starts_with('-'))
                 .map(String::as_str)
                 .or(global_target);
             let serial = state.pick_serial(target, aliases)?;
@@ -161,8 +164,13 @@ pub(crate) fn run(
             }
             let agent = box_client::agent::embedded()
                 .ok_or("this build has no embedded Android agent")?;
-            agent.upgrade_control(&state.adb, &serial)?;
-            out.push_str(&format!("Agent {} ready on {serial}\n", agent.id));
+            if rollback {
+                agent.rollback_control(&state.adb, &serial)?;
+                out.push_str(&format!("Agent rolled back on {serial}\n"));
+            } else {
+                agent.upgrade_control(&state.adb, &serial)?;
+                out.push_str(&format!("Agent {} ready on {serial}\n", agent.id));
+            }
         }
         _ => unreachable!("routed by dispatcher"),
     }

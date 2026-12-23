@@ -72,14 +72,22 @@ pub(crate) fn run(
             }
         }
         "upgrade-agent" => {
+            let rollback = args.iter().any(|arg| arg == "--rollback");
             let target = args
-                .get(1)
+                .iter()
+                .skip(1)
+                .find(|arg| !arg.starts_with('-'))
                 .map(String::as_str)
                 .or(global_target);
             let serial = pick_serial(client, target, aliases)?;
             let agent = box_client::agent::embedded().ok_or("this build has no embedded Android agent")?;
-            agent.upgrade_control(client, &serial)?;
-            println!("Agent {} ready on {serial}", agent.id);
+            if rollback {
+                agent.rollback_control(client, &serial)?;
+                println!("Agent rolled back on {serial}");
+            } else {
+                agent.upgrade_control(client, &serial)?;
+                println!("Agent {} ready on {serial}", agent.id);
+            }
         }
         "disconnect" => {
             let addr = args.get(1).map(String::as_str).unwrap_or("");
