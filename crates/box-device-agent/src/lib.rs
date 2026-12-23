@@ -474,6 +474,91 @@ mod android_bridge {
 
     static VIDEO_STREAM: Mutex<Option<UnixStream>> = Mutex::new(None);
     static AUDIO_STREAM: Mutex<Option<UnixStream>> = Mutex::new(None);
+
+    #[repr(C)]
+    struct ANativeWindow {
+        _private: [u8; 0],
+    }
+    #[repr(C)]
+    struct AMediaCodec {
+        _private: [u8; 0],
+    }
+    #[repr(C)]
+    struct AMediaFormat {
+        _private: [u8; 0],
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct NdkBufferInfo {
+        offset: i32,
+        size: i32,
+        presentation_time_us: i64,
+        flags: u32,
+    }
+    struct NdkVideo {
+        codec: *mut AMediaCodec,
+        window: *mut ANativeWindow,
+    }
+    // The codec is only touched while holding NDK_VIDEO.
+    unsafe impl Send for NdkVideo {}
+    static NDK_VIDEO: Mutex<Option<NdkVideo>> = Mutex::new(None);
+
+    const COLOR_FORMAT_SURFACE: i32 = 0x7f_0007_89;
+    const CONFIGURE_FLAG_ENCODE: u32 = 1;
+
+    #[link(name = "android")]
+    unsafe extern "C" {
+        fn ANativeWindow_toSurface(
+            env: *mut jni::sys::JNIEnv,
+            window: *mut ANativeWindow,
+        ) -> jni::sys::jobject;
+    }
+
+    #[link(name = "mediandk")]
+    unsafe extern "C" {
+        fn AMediaCodec_createEncoderByType(mime: *const std::ffi::c_char) -> *mut AMediaCodec;
+        fn AMediaCodec_configure(
+            codec: *mut AMediaCodec,
+            format: *const AMediaFormat,
+            surface: *mut std::ffi::c_void,
+            crypto: *mut std::ffi::c_void,
+            flags: u32,
+        ) -> i32;
+        fn AMediaCodec_createInputSurface(
+            codec: *mut AMediaCodec,
+            surface: *mut *mut ANativeWindow,
+        ) -> i32;
+        fn AMediaCodec_start(codec: *mut AMediaCodec) -> i32;
+        fn AMediaCodec_stop(codec: *mut AMediaCodec) -> i32;
+        fn AMediaCodec_delete(codec: *mut AMediaCodec) -> i32;
+        fn AMediaCodec_dequeueOutputBuffer(
+            codec: *mut AMediaCodec,
+            info: *mut NdkBufferInfo,
+            timeout_us: i64,
+        ) -> isize;
+        fn AMediaCodec_releaseOutputBuffer(
+            codec: *mut AMediaCodec,
+            index: usize,
+            render: bool,
+        ) -> i32;
+        fn AMediaFormat_new() -> *mut AMediaFormat;
+        fn AMediaFormat_setString(
+            format: *mut AMediaFormat,
+            key: *const std::ffi::c_char,
+            value: *const std::ffi::c_char,
+        );
+        fn AMediaFormat_setInt32(
+            format: *mut AMediaFormat,
+            key: *const std::ffi::c_char,
+            value: i32,
+        );
+        fn AMediaFormat_setInt64(
+            format: *mut AMediaFormat,
+            key: *const std::ffi::c_char,
+            value: i64,
+        );
+        fn AMediaFormat_delete(format: *mut AMediaFormat);
+    }
     /// Accessibility-event journal owned by Rust; Java only forwards events.
     static UI_EVENTS: Mutex<Option<UiEventBuffer>> = Mutex::new(None);
 
@@ -1308,6 +1393,140 @@ mod android_bridge {
             0
         }))
         .unwrap_or(-99)
+    }
+
+    /// Create an H.264 encoder and return its input surface as an
+    /// `ANativeWindow*` (0 on failure). Java wraps it in a `Surface` and hands
+    /// it to `VirtualDisplay`.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoStart<'local>(
+        env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        width: jint,
+        height: jint,
+        bitrate: jint,
+        fps: jint,
+    ) -> jni::sys::jobject {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: handles are checked; the codec stays owned by NDK_VIDEO.
+            unsafe {
+                let mime = c"video/avc";
+                let codec = AMediaCodec_createEncoderByType(mime.as_ptr());
+                if codec.is_null() {
+                    return std::ptr::null_mut();
+                }
+                let format = AMediaFormat_new();
+                AMediaFormat_setString(format, c"mime".as_ptr(), mime.as_ptr());
+                AMediaFormat_setInt32(format, c"width".as_ptr(), width);
+                AMediaFormat_setInt32(format, c"height".as_ptr(), height);
+                AMediaFormat_setInt32(format, c"bitrate".as_ptr(), bitrate);
+                AMediaFormat_setInt32(format, c"frame-rate".as_ptr(), fps);
+                AMediaFormat_setInt32(format, c"i-frame-interval".as_ptr(), 2);
+                AMediaFormat_setInt64(format, c"repeat-previous-frame-after".as_ptr(), 100_000);
+                AMediaFormat_setInt32(format, c"color-format".as_ptr(), COLOR_FORMAT_SURFACE);
+                let code = AMediaCodec_configure(
+                    codec,
+                    format,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    CONFIGURE_FLAG_ENCODE,
+                );
+                AMediaFormat_delete(format);
+                if code != 0 {
+                    AMediaCodec_delete(codec);
+                    return std::ptr::null_mut();
+                }
+                let mut window: *mut ANativeWindow = std::ptr::null_mut();
+                if AMediaCodec_createInputSurface(codec, &mut window) != 0
+                    || window.is_null()
+                    || AMediaCodec_start(codec) != 0
+                {
+                    AMediaCodec_delete(codec);
+                    return std::ptr::null_mut();
+                }
+                if let Ok(mut guard) = NDK_VIDEO.lock() {
+                    if let Some(old) = guard.take() {
+                        AMediaCodec_stop(old.codec);
+                        AMediaCodec_delete(old.codec);
+                    }
+                    *guard = Some(NdkVideo { codec, window });
+                }
+                // Hand Java a real Surface for this ANativeWindow; VirtualDisplay
+                // can render into it directly.
+                ANativeWindow_toSurface(env.get_native_interface(), window)
+            }
+        }))
+        .unwrap_or(std::ptr::null_mut())
+    }
+
+    /// Drain encoded H.264 output for `timeout_ms` and return frame/byte/FPS stats.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoDrain<'local>(
+        env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        timeout_ms: jint,
+    ) -> jni::sys::jstring {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(guard) = NDK_VIDEO.lock() else {
+                return std::ptr::null_mut();
+            };
+            let Some(video) = guard.as_ref() else {
+                return std::ptr::null_mut();
+            };
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms.max(1) as u64);
+            let mut info = NdkBufferInfo::default();
+            let mut frames = 0u32;
+            let mut total = 0i64;
+            let mut first_pts: Option<i64> = None;
+            let mut last_pts = 0i64;
+            while std::time::Instant::now() < deadline {
+                // SAFETY: the codec is alive while NDK_VIDEO holds it.
+                let index = unsafe {
+                    AMediaCodec_dequeueOutputBuffer(video.codec, &mut info, 200_000)
+                };
+                if index >= 0 {
+                    if info.size > 0 {
+                        frames += 1;
+                        total += i64::from(info.size);
+                        if first_pts.is_none() {
+                            first_pts = Some(info.presentation_time_us);
+                        }
+                        last_pts = info.presentation_time_us;
+                    }
+                    unsafe { AMediaCodec_releaseOutputBuffer(video.codec, index as usize, false) };
+                } else if index != -2 && index != -3 {
+                    break;
+                }
+            }
+            let fps = match first_pts {
+                Some(first) if frames > 1 && last_pts > first => {
+                    f64::from(frames - 1) * 1_000_000.0 / (last_pts - first) as f64
+                }
+                _ => 0.0,
+            };
+            let summary = format!("frames={frames} bytes={total} fps={fps:.1}");
+            env.new_string(summary)
+                .map(|text| text.into_raw())
+                .unwrap_or(std::ptr::null_mut())
+        }))
+        .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoStop<'local>(
+        _env: JNIEnv<'local>,
+        _class: JClass<'local>,
+    ) {
+        if let Ok(mut guard) = NDK_VIDEO.lock()
+            && let Some(video) = guard.take()
+        {
+            // SAFETY: we own the codec once it is taken out of the mutex.
+            unsafe {
+                AMediaCodec_stop(video.codec);
+                AMediaCodec_delete(video.codec);
+            }
+        }
     }
 
     #[unsafe(no_mangle)]

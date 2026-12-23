@@ -101,6 +101,9 @@ public final class Server {
     private static native int nativeSendVideoFrame(
         int width, int height, long ptsUs, boolean isConfig, boolean isKeyframe, byte[] data
     );
+    private static native Surface nativeVideoStart(int width, int height, int bitrate, int fps);
+    private static native String nativeVideoDrain(int timeoutMs);
+    private static native void nativeVideoStop();
     private static native int nativeAcceptAudioClient(String audSocket);
     private static native int nativeSendAudioFrame(
         int sampleRate, int channels, long ptsUs, byte[] data
@@ -156,6 +159,19 @@ public final class Server {
             }, "box-audio");
             audThread.setDaemon(true);
             audThread.start();
+        }
+
+        if ("1".equals(System.getenv("BOX_VIDEO_PROBE"))) {
+            Thread probeThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
+                    ndkVideoProbe();
+                    javaVideoProbe();
+                }
+            }, "ndk-video-probe");
+            probeThread.setDaemon(true);
+            probeThread.start();
         }
 
         int rc = nativeStartServer(ctrlSocket);
@@ -461,6 +477,108 @@ public final class Server {
     }
 
     /** #3: Persistent video daemon loop — stays alive across client disconnects. */
+    /**
+     * Bridge probe: let VirtualDisplay render into the H.264 input surface
+     * created by Rust, then drain the encoded output in Rust.
+     */
+    private static void ndkVideoProbe() {
+        IBinder display = null;
+        Surface surface = null;
+        try {
+            int[] phys = queryLogicalSize();
+            int width = Math.min(640, phys[0]);
+            int height = Math.min(480, phys[1]);
+            surface = nativeVideoStart(width, height, 2_000_000, 30);
+            if (surface == null) {
+                System.out.println("ndk-video: nativeVideoStart failed");
+                return;
+            }
+            display = createVirtualDisplaySurface("box-ndk-probe", phys[0], phys[1], width, height, surface);
+            System.out.println("ndk-video: display=" + (display != null) + " size=" + width + "x" + height);
+            Thread.sleep(1200);
+            String stats = nativeVideoDrain(1500);
+            System.out.println("ndk-video: " + stats);
+        } catch (Throwable t) {
+            System.out.println("ndk-video: error " + t);
+        } finally {
+            if (display != null) {
+                try {
+                    Class<?> sc = Class.forName("android.view.SurfaceControl");
+                    sc.getMethod("destroyDisplay", IBinder.class).invoke(null, display);
+                } catch (Throwable ignored) {}
+            }
+            if (surface != null) {
+                try { surface.release(); } catch (Throwable ignored) {}
+            }
+            nativeVideoStop();
+        }
+    }
+
+    /** Same display + encoder settings as {@link #ndkVideoProbe}, but the Java codec. */
+    private static void javaVideoProbe() {
+        MediaCodec codec = null;
+        Surface surface = null;
+        IBinder display = null;
+        try {
+            int[] phys = queryLogicalSize();
+            int width = Math.min(640, phys[0]);
+            int height = Math.min(480, phys[1]);
+            MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
+            fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+            fmt.setInteger(MediaFormat.KEY_BIT_RATE, 2_000_000);
+            fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
+            fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
+            fmt.setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            surface = codec.createInputSurface();
+            codec.start();
+            display = createVirtualDisplaySurface("box-java-probe", phys[0], phys[1], width, height, surface);
+            Thread.sleep(1200);
+
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            long firstPts = -1;
+            long lastPts = -1;
+            int frames = 0;
+            int bytes = 0;
+            long deadline = SystemClock.uptimeMillis() + 1500;
+            while (SystemClock.uptimeMillis() < deadline) {
+                int idx = codec.dequeueOutputBuffer(info, 100_000);
+                if (idx >= 0) {
+                    if (info.size > 0) {
+                        frames++;
+                        bytes += info.size;
+                        if (firstPts < 0) firstPts = info.presentationTimeUs;
+                        lastPts = info.presentationTimeUs;
+                    }
+                    codec.releaseOutputBuffer(idx, false);
+                }
+            }
+            double fps = (frames > 1 && lastPts > firstPts)
+                ? (frames - 1) * 1_000_000.0 / (lastPts - firstPts) : 0;
+            System.out.println(String.format(
+                java.util.Locale.US,
+                "java-video: display=%s frames=%d bytes=%d fps=%.1f",
+                display != null, frames, bytes, fps));
+        } catch (Throwable t) {
+            System.out.println("java-video: error " + t);
+        } finally {
+            if (display != null) {
+                try {
+                    Class<?> sc = Class.forName("android.view.SurfaceControl");
+                    sc.getMethod("destroyDisplay", IBinder.class).invoke(null, display);
+                } catch (Throwable ignored) {}
+            }
+            if (codec != null) {
+                try { codec.stop(); } catch (Throwable ignored) {}
+                try { codec.release(); } catch (Throwable ignored) {}
+            }
+            if (surface != null) {
+                try { surface.release(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
     private static void runVideoLoop(String vidSocket, int maxSize) {
         while (true) {
             if (nativeAcceptVideoClient(vidSocket) != 0) {
