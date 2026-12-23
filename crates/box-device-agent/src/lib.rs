@@ -10,6 +10,7 @@ use box_proto::{
 };
 
 mod ui_walk;
+mod frame_encode;
 #[cfg(target_os = "android")]
 pub mod jni_input;
 
@@ -687,6 +688,7 @@ mod android_bridge {
         m_ui_node_props: Option<JStaticMethodID>,
         m_ui_perform: Option<JStaticMethodID>,
         m_ui_generation: Option<JStaticMethodID>,
+        m_ensure_frame: Option<JStaticMethodID>,
         input: Option<crate::jni_input::InputHandles<'local>>,
         /// Last walked snapshot keyed by the Java generation counter.
         ui_cache: Option<(u64, box_proto::UiSnapshotV2)>,
@@ -724,8 +726,9 @@ mod android_bridge {
             let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
             let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
+            let m_ensure_frame = optional(&mut env, &class, "ensureWarmFrameReader", "()V");
             let input = crate::jni_input::InputHandles::new(&mut env);
-            Ok(Self { env, class, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            Ok(Self { env, class, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, m_ensure_frame, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
@@ -856,6 +859,85 @@ mod android_bridge {
         let slice = buf.get(*pos..end).ok_or("truncated string")?;
         *pos = end;
         String::from_utf8(slice.to_vec()).map_err(|e| e.to_string())
+    }
+
+    /// Latest RGBA frame captured by the Rust AImageReader, if any.
+    fn latest_frame() -> Option<(Vec<u8>, u32, u32)> {
+        use std::sync::atomic::Ordering;
+        let shared = FRAME_READER
+            .lock()
+            .ok()?
+            .as_ref()
+            .map(|frame| std::sync::Arc::clone(&frame.shared))?;
+        let width = shared.width.load(Ordering::Acquire);
+        let height = shared.height.load(Ordering::Acquire);
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let data = shared.data.lock().ok()?.clone();
+        if data.len() < width as usize * height as usize * 4 {
+            return None;
+        }
+        Some((data, width as u32, height as u32))
+    }
+
+    impl<'local> JniHandler<'local> {
+        /// One-shot `UiAutomation.takeScreenshot` when the warm reader is not ready.
+        fn fallback_screenshot(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
+            let automation = self
+                .env
+                .get_static_field(
+                    &self.class,
+                    "sUiAutomation",
+                    "Landroid/app/UiAutomation;",
+                )
+                .map_err(|error| error.to_string())?
+                .l()
+                .map_err(|error| error.to_string())?;
+            if automation.is_null() {
+                return Err("UI automation unavailable".to_owned());
+            }
+            let bitmap = self
+                .env
+                .call_method(
+                    &automation,
+                    "takeScreenshot",
+                    "()Landroid/graphics/Bitmap;",
+                    &[],
+                )
+                .map_err(|error| error.to_string())?
+                .l()
+                .map_err(|error| error.to_string())?;
+            if bitmap.is_null() {
+                return Err("takeScreenshot returned null".to_owned());
+            }
+            let width = self
+                .env
+                .call_method(&bitmap, "getWidth", "()I", &[])
+                .and_then(|value| value.i())
+                .map_err(|error| error.to_string())? as u32;
+            let height = self
+                .env
+                .call_method(&bitmap, "getHeight", "()I", &[])
+                .and_then(|value| value.i())
+                .map_err(|error| error.to_string())? as u32;
+            let mut pixels = vec![0u8; width as usize * height as usize * 4];
+            let direct = unsafe {
+                self.env
+                    .new_direct_byte_buffer(pixels.as_mut_ptr(), pixels.len())
+            }
+            .map_err(|error| error.to_string())?;
+            self.env
+                .call_method(
+                    &bitmap,
+                    "copyPixelsToBuffer",
+                    "(Ljava/nio/Buffer;)V",
+                    &[JValue::Object(&direct)],
+                )
+                .map_err(|error| error.to_string())?;
+            let _ = self.env.call_method(&bitmap, "recycle", "()V", &[]);
+            Ok((pixels, width, height))
+        }
     }
 
     impl<'local> UiFacade for JniHandler<'local> {
@@ -1222,31 +1304,32 @@ mod android_bridge {
         }
 
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
-            let m = self.m_get_frame;
-            self.in_frame(|env, class| {
-                let res = unsafe {
-                    env.call_static_method_unchecked(
-                        class,
-                        m,
-                        ReturnType::Object,
-                        &[
-                            JValue::Int(i32::from(max_size)).as_jni(),
-                            JValue::Int(format as i32).as_jni(),
-                            JValue::Int(i32::from(quality)).as_jni(),
-                        ],
+            // Rust owns the warm reader, the scaling and the JPEG/PNG encode.
+            if let Some(ensure) = self.m_ensure_frame {
+                let _ = unsafe {
+                    self.env.call_static_method_unchecked(
+                        &self.class,
+                        ensure,
+                        ReturnType::Primitive(Primitive::Void),
+                        &[],
                     )
-                }
-                .map_err(|e| e.to_string())?;
-                let obj = res.l().map_err(|e| e.to_string())?;
-                let arr = JByteArray::from(obj);
-                let bytes = env.convert_byte_array(arr).map_err(|e| e.to_string())?;
-                if bytes.len() < 4 {
-                    return Err("getFrame returned empty".to_owned());
-                }
-                let w = u16::from_be_bytes([bytes[0], bytes[1]]);
-                let h = u16::from_be_bytes([bytes[2], bytes[3]]);
-                Ok((w, h, bytes[4..].to_vec()))
-            })
+                };
+            }
+            // Same policy as the old Java path: the 720p warm reader only
+            // serves requests it can satisfy by scaling down.
+            let warm = if max_size > 0 && max_size <= 720 {
+                latest_frame().filter(|(_, width, height)| {
+                    u32::from(max_size) <= (*width).max(*height)
+                })
+            } else {
+                None
+            };
+            let (pixels, width, height) = match warm {
+                Some(frame) => frame,
+                None => self.fallback_screenshot()?,
+            };
+            crate::frame_encode::encode_frame(&pixels, width, height, max_size, format as i32, quality)
+                .ok_or_else(|| "could not encode the frame".to_owned())
         }
     }
 

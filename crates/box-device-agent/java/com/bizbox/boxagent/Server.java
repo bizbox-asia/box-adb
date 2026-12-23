@@ -362,6 +362,40 @@ public final class Server {
         }
     }
 
+    public static String execShell(String cmd) {
+        if (cmd == null) return "";
+        String trimmed = cmd.trim();
+        if (trimmed.startsWith("getprop ") && sSysPropGet != null) {
+            String key = trimmed.substring(8).trim();
+            if (key.matches("[A-Za-z0-9_.-]+")) {
+                try {
+                    Object val = sSysPropGet.invoke(null, key);
+                    return (val != null ? val.toString() : "") + "\n";
+                } catch (Throwable ignored) {}
+            }
+        }
+        synchronized (sShellLock) {
+            if (sShellIn == null || sShellOut == null) return "";
+            try {
+                final String sentinel = "__BOX_SH_DONE_9F3A__";
+                sShellIn.write(trimmed);
+                sShellIn.newLine();
+                sShellIn.write("echo " + sentinel);
+                sShellIn.newLine();
+                sShellIn.flush();
+                StringBuilder out = new StringBuilder();
+                String line;
+                while ((line = sShellOut.readLine()) != null) {
+                    if (sentinel.equals(line)) break;
+                    out.append(line).append('\n');
+                }
+                return out.toString();
+            } catch (Throwable t) {
+                return "";
+            }
+        }
+    }
+
     private static void runVideoLoop(String vidSocket, int maxSize) {
         while (true) {
             if (nativeAcceptVideoClient(vidSocket) != 0) {

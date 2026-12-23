@@ -243,6 +243,7 @@ name = "box-agent"
 version = "0.2.1"
 dependencies = [
  "box-proto",
+ "image",
  "jni 0.21.1",
 ]
 

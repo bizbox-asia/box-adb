@@ -36,6 +36,24 @@ const MAX_POINTERS: usize = 10;
 const MOTION_OBTAIN: &str = "(JJII[Landroid/view/MotionEvent$PointerProperties;\
 [Landroid/view/MotionEvent$PointerCoords;IIFFIIII)Landroid/view/MotionEvent;";
 
+// Clipboard AIDL signatures vary per release. The byte string describes each
+// argument: c = ClipData, s = calling package, a = attribution tag (null),
+// i = int (user/device id).
+const SET_CANDIDATES: &[(&str, &[u8])] = &[
+    ("(Landroid/content/ClipData;Ljava/lang/String;II)V", b"csii"),
+    ("(Landroid/content/ClipData;Ljava/lang/String;I)V", b"csi"),
+    ("(Landroid/content/ClipData;Ljava/lang/String;)V", b"cs"),
+    ("(Landroid/content/ClipData;Ljava/lang/String;Ljava/lang/String;II)V", b"csaii"),
+    ("(Landroid/content/ClipData;Ljava/lang/String;Ljava/lang/String;I)V", b"csai"),
+];
+const GET_CANDIDATES: &[(&str, &[u8])] = &[
+    ("(Ljava/lang/String;II)Landroid/content/ClipData;", b"sii"),
+    ("(Ljava/lang/String;I)Landroid/content/ClipData;", b"si"),
+    ("(Ljava/lang/String;)Landroid/content/ClipData;", b"s"),
+    ("(Ljava/lang/String;Ljava/lang/String;II)Landroid/content/ClipData;", b"saII"),
+    ("(Ljava/lang/String;Ljava/lang/String;I)Landroid/content/ClipData;", b"sai"),
+];
+
 #[derive(Clone, Copy, Default)]
 struct Pointer {
     id: i32,
@@ -70,8 +88,8 @@ pub struct InputHandles<'local> {
     surface_control: Option<(JClass<'local>, JStaticMethodID, JStaticMethodID, JStaticMethodID)>,
 
     clipboard: Option<GlobalRef>,
-    set_clip: Option<(JMethodID, usize)>,
-    get_clip: Option<(JMethodID, usize)>,
+    set_clip: Option<(JMethodID, &'static [u8])>,
+    get_clip: Option<(JMethodID, &'static [u8])>,
 
     down_time: i64,
     pointers: [Pointer; MAX_POINTERS],
@@ -255,35 +273,23 @@ impl<'local> InputHandles<'local> {
                 .get_object_class(&clipboard)
                 .map_err(|error| error.to_string())?;
 
-            let set_clip = [
-                ("(Landroid/content/ClipData;Ljava/lang/String;II)V", 4),
-                ("(Landroid/content/ClipData;Ljava/lang/String;I)V", 3),
-                ("(Landroid/content/ClipData;Ljava/lang/String;)V", 2),
-            ]
-            .into_iter()
-            .find_map(|(signature, args)| {
+            let set_clip = SET_CANDIDATES.iter().find_map(|(signature, kinds)| {
                 let found = env
-                    .get_method_id(&clipboard_class, "setPrimaryClip", signature)
+                    .get_method_id(&clipboard_class, "setPrimaryClip", *signature)
                     .ok();
                 if found.is_none() {
                     let _ = env.exception_clear();
                 }
-                found.map(|id| (id, args))
+                found.map(|id| (id, *kinds))
             });
-            let get_clip = [
-                ("(Ljava/lang/String;II)Landroid/content/ClipData;", 3),
-                ("(Ljava/lang/String;I)Landroid/content/ClipData;", 2),
-                ("(Ljava/lang/String;)Landroid/content/ClipData;", 1),
-            ]
-            .into_iter()
-            .find_map(|(signature, args)| {
+            let get_clip = GET_CANDIDATES.iter().find_map(|(signature, kinds)| {
                 let found = env
-                    .get_method_id(&clipboard_class, "getPrimaryClip", signature)
+                    .get_method_id(&clipboard_class, "getPrimaryClip", *signature)
                     .ok();
                 if found.is_none() {
                     let _ = env.exception_clear();
                 }
-                found.map(|id| (id, args))
+                found.map(|id| (id, *kinds))
             });
 
             let clipboard = env
@@ -689,7 +695,7 @@ impl<'local> InputHandles<'local> {
         let Some(clipboard) = self.clipboard.as_ref() else {
             return Err("clipboard service unavailable".to_owned());
         };
-        let Some((method, arg_count)) = self.set_clip else {
+        let Some((method, kinds)) = self.set_clip else {
             return Err("setPrimaryClip unavailable".to_owned());
         };
         let clip_class = env
@@ -724,13 +730,15 @@ impl<'local> InputHandles<'local> {
             .new_string("com.android.shell")
             .map_err(|error| error.to_string())?;
 
-        let mut args = Vec::with_capacity(arg_count);
-        args.push(JValue::Object(&clip).as_jni());
-        if arg_count > 1 {
-            args.push(JValue::Object(&package).as_jni());
-        }
-        for _ in 2..arg_count {
-            args.push(JValue::Int(0).as_jni());
+        let null = JObject::null();
+        let mut args = Vec::with_capacity(kinds.len());
+        for kind in kinds {
+            args.push(match kind {
+                b'c' => JValue::Object(&clip).as_jni(),
+                b's' => JValue::Object(&package).as_jni(),
+                b'a' => JValue::Object(&null).as_jni(),
+                _ => JValue::Int(0).as_jni(),
+            });
         }
         unsafe {
             env.call_method_unchecked(
@@ -751,16 +759,20 @@ impl<'local> InputHandles<'local> {
         let Some(clipboard) = self.clipboard.as_ref() else {
             return Err("clipboard service unavailable".to_owned());
         };
-        let Some((method, arg_count)) = self.get_clip else {
+        let Some((method, kinds)) = self.get_clip else {
             return Err("getPrimaryClip unavailable".to_owned());
         };
         let package = env
             .new_string("com.android.shell")
             .map_err(|error| error.to_string())?;
-        let mut args = Vec::with_capacity(arg_count);
-        args.push(JValue::Object(&package).as_jni());
-        for _ in 1..arg_count {
-            args.push(JValue::Int(0).as_jni());
+        let null = JObject::null();
+        let mut args = Vec::with_capacity(kinds.len());
+        for kind in kinds {
+            args.push(match kind {
+                b's' => JValue::Object(&package).as_jni(),
+                b'a' => JValue::Object(&null).as_jni(),
+                _ => JValue::Int(0).as_jni(),
+            });
         }
         let clip = unsafe {
             env.call_method_unchecked(clipboard.as_obj(), method, ReturnType::Object, &args)
