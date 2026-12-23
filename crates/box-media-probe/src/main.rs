@@ -17,6 +17,7 @@ fn main() {
 fn main() {
     println!("AAudio: {}", ndk::aaudio_probe());
     println!("AMediaCodec: {}", ndk::codec_probe());
+    println!("Video: {}", ndk::video_probe());
 }
 
 #[cfg(target_os = "android")]
@@ -38,6 +39,14 @@ mod ndk {
     }
     #[repr(C)]
     struct AMediaFormat {
+        _private: [u8; 0],
+    }
+    #[repr(C)]
+    struct AImageReader {
+        _private: [u8; 0],
+    }
+    #[repr(C)]
+    struct ANativeWindow {
         _private: [u8; 0],
     }
     #[repr(C)]
@@ -117,6 +126,194 @@ mod ndk {
         fn AMediaFormat_setInt32(format: *mut AMediaFormat, key: *const c_char, value: i32);
         fn AMediaFormat_toString(format: *mut AMediaFormat) -> *const c_char;
         fn AMediaFormat_delete(format: *mut AMediaFormat);
+        fn AMediaCodec_createInputSurface(
+            codec: *mut AMediaCodec,
+            surface: *mut *mut ANativeWindow,
+        ) -> i32;
+        fn AImageReader_new(
+            width: i32,
+            height: i32,
+            format: i32,
+            max_images: i32,
+            reader: *mut *mut AImageReader,
+        ) -> i32;
+        fn AImageReader_getWindow(
+            reader: *mut AImageReader,
+            window: *mut *mut ANativeWindow,
+        ) -> i32;
+        fn AImageReader_delete(reader: *mut AImageReader);
+    }
+
+    const AIMAGE_FORMAT_RGBA_8888: i32 = 1;
+    const COLOR_FORMAT_YUV420_PLANAR: i32 = 0x13;
+    const COLOR_FORMAT_YUV420_SEMI_PLANAR: i32 = 0x15;
+    const COLOR_FORMAT_SURFACE: i32 = 0x7f_0007_89;
+
+    /// AImageReader + H.264 encoder: buffer input (real output) and surface input.
+    pub fn video_probe() -> String {
+        const WIDTH: i32 = 640;
+        const HEIGHT: i32 = 480;
+        let mut out = String::new();
+        // SAFETY: every handle is null-checked and released before returning.
+        unsafe {
+            let mut reader: *mut AImageReader = ptr::null_mut();
+            let mut code = AImageReader_new(WIDTH, HEIGHT, AIMAGE_FORMAT_RGBA_8888, 2, &mut reader);
+            if code == 0 && !reader.is_null() {
+                let mut window: *mut ANativeWindow = ptr::null_mut();
+                code = AImageReader_getWindow(reader, &mut window);
+                out.push_str(&format!(
+                    "imageReader=ok window={} ",
+                    !window.is_null()
+                ));
+                AImageReader_delete(reader);
+            } else {
+                out.push_str(&format!("imageReader failed code={code} "));
+            }
+
+            let mut encoded = None;
+            for (label, color_format) in [
+                ("planar", COLOR_FORMAT_YUV420_PLANAR),
+                ("semiplanar", COLOR_FORMAT_YUV420_SEMI_PLANAR),
+            ] {
+                match encode_i420(WIDTH, HEIGHT, color_format) {
+                    Ok(bytes) => {
+                        encoded = Some(format!("encode[{label}]=ok bytes={bytes}"));
+                        break;
+                    }
+                    Err(error) => out.push_str(&format!("encode[{label}]={error} ")),
+                }
+            }
+            if let Some(encoded) = encoded {
+                out.push_str(&encoded);
+            }
+            out.push(' ');
+            out.push_str(&surface_probe(WIDTH, HEIGHT));
+        }
+        out
+    }
+
+    /// Configure an H.264 encoder, feed 3 I420 frames and read the output.
+    unsafe fn encode_i420(width: i32, height: i32, color_format: i32) -> Result<usize, String> {
+        // SAFETY: caller guarantees device handles; all pointers are checked.
+        unsafe {
+            let mime = c"video/avc";
+            let codec = AMediaCodec_createEncoderByType(mime.as_ptr());
+            if codec.is_null() {
+                return Err("no h264 encoder".to_owned());
+            }
+            let format = AMediaFormat_new();
+            AMediaFormat_setString(format, c"mime".as_ptr(), mime.as_ptr());
+            AMediaFormat_setInt32(format, c"width".as_ptr(), width);
+            AMediaFormat_setInt32(format, c"height".as_ptr(), height);
+            AMediaFormat_setInt32(format, c"bitrate".as_ptr(), 2_000_000);
+            AMediaFormat_setInt32(format, c"frame-rate".as_ptr(), 30);
+            AMediaFormat_setInt32(format, c"i-frame-interval".as_ptr(), 1);
+            AMediaFormat_setInt32(format, c"color-format".as_ptr(), color_format);
+            let mut code = AMediaCodec_configure(
+                codec,
+                format,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                AMEDIACODEC_CONFIGURE_FLAG_ENCODE,
+            );
+            AMediaFormat_delete(format);
+            if code != 0 {
+                AMediaCodec_delete(codec);
+                return Err(format!("configure={code}"));
+            }
+            code = AMediaCodec_start(codec);
+            if code != 0 {
+                AMediaCodec_delete(codec);
+                return Err(format!("start={code}"));
+            }
+
+            let frame_len = (width * height) as usize;
+            let yuv_len = frame_len * 3 / 2;
+            let mut queued = 0;
+            for frame in 0..3u64 {
+                let index = AMediaCodec_dequeueInputBuffer(codec, 1_000_000);
+                if index < 0 {
+                    break;
+                }
+                let mut size = 0usize;
+                let buf = AMediaCodec_getInputBuffer(codec, index as usize, &mut size);
+                if buf.is_null() || size < yuv_len {
+                    break;
+                }
+                for y in 0..frame_len {
+                    *buf.add(y) = ((y + frame as usize * 7) % 220 + 16) as u8;
+                }
+                ptr::write_bytes(buf.add(frame_len), 128, frame_len / 2);
+                AMediaCodec_queueInputBuffer(
+                    codec,
+                    index as usize,
+                    0,
+                    yuv_len,
+                    frame * 33_333,
+                    0,
+                );
+                queued += 1;
+            }
+
+            let mut info = BufferInfo::default();
+            let mut total = 0usize;
+            for _ in 0..20 {
+                let index = AMediaCodec_dequeueOutputBuffer(codec, &mut info, 1_000_000);
+                if index >= 0 {
+                    total += info.size as usize;
+                    if info.flags & 4 != 0 {
+                        break;
+                    }
+                } else if index != -2 && index != -3 {
+                    break;
+                }
+            }
+            AMediaCodec_stop(codec);
+            AMediaCodec_delete(codec);
+            if queued == 0 {
+                return Err("no input buffer accepted".to_owned());
+            }
+            if total == 0 {
+                return Err(format!("no output after {queued} frames"));
+            }
+            Ok(total)
+        }
+    }
+
+    /// Prove the surface input path the EGL/ImageReader feed will use.
+    unsafe fn surface_probe(width: i32, height: i32) -> String {
+        // SAFETY: handles are checked and released.
+        unsafe {
+            let mime = c"video/avc";
+            let codec = AMediaCodec_createEncoderByType(mime.as_ptr());
+            if codec.is_null() {
+                return "surface=no encoder".to_owned();
+            }
+            let format = AMediaFormat_new();
+            AMediaFormat_setString(format, c"mime".as_ptr(), mime.as_ptr());
+            AMediaFormat_setInt32(format, c"width".as_ptr(), width);
+            AMediaFormat_setInt32(format, c"height".as_ptr(), height);
+            AMediaFormat_setInt32(format, c"bitrate".as_ptr(), 2_000_000);
+            AMediaFormat_setInt32(format, c"frame-rate".as_ptr(), 30);
+            AMediaFormat_setInt32(format, c"i-frame-interval".as_ptr(), 1);
+            AMediaFormat_setInt32(format, c"color-format".as_ptr(), COLOR_FORMAT_SURFACE);
+            let code = AMediaCodec_configure(
+                codec,
+                format,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                AMEDIACODEC_CONFIGURE_FLAG_ENCODE,
+            );
+            AMediaFormat_delete(format);
+            if code != 0 {
+                AMediaCodec_delete(codec);
+                return format!("surface=configure failed code={code}");
+            }
+            let mut window: *mut ANativeWindow = ptr::null_mut();
+            let code = AMediaCodec_createInputSurface(codec, &mut window);
+            AMediaCodec_delete(codec);
+            format!("surface=code={code} window={}", !window.is_null())
+        }
     }
 
     /// Open an AAudio input stream, read one buffer, report the result.
