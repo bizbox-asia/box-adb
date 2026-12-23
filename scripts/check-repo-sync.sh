@@ -56,7 +56,7 @@ else
     }
 fi
 
-code_paths=(crates Cargo.toml Cargo.lock scripts android-shim install.sh install.ps1 .cargo)
+code_paths=(crates Cargo.toml Cargo.lock scripts install.sh install.ps1 .cargo)
 
 print_ref() {
     printf '%s (%s)\n' "$(git log -1 --format='%h %s' "$1")" "$1"
@@ -80,7 +80,7 @@ report() {
 report "Code & tooling ($code_count files)" "${code_paths[@]}"
 if ((!code_only)); then
     report "Docs & other" . ':(exclude)crates' ':(exclude)Cargo.toml' ':(exclude)Cargo.lock' \
-        ':(exclude)scripts' ':(exclude)android-shim' ':(exclude)install.sh' \
+        ':(exclude)scripts' ':(exclude)install.sh' \
         ':(exclude)install.ps1' ':(exclude).cargo'
 
     only_public=$(git diff --name-status "$public" "$ref" | awk -F'\t' '$1=="D" {print "  " $2}')

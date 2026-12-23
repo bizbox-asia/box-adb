@@ -72,6 +72,6 @@ fn t11_03_sync_list_and_recv_on_pixel5() {
     let remote_dex = client
         .sync_recv("08101FDD4000BP", "/data/local/tmp/classes.dex")
         .unwrap();
-    let local_dex = std::fs::read("../../target/android-shim/classes.dex").unwrap();
+    let local_dex = std::fs::read("../../target/box-agent/classes.dex").unwrap();
     assert_eq!(remote_dex, local_dex);
 }

@@ -36,7 +36,7 @@ cargo build --locked --release --target aarch64-linux-android -p box-agent
 "$ndk_bin/llvm-strip" --strip-all -o "$work/agent/libbox_agent.so" \
     "$CARGO_TARGET_DIR/aarch64-linux-android/release/libbox_agent.so"
 javac --release 8 -Xlint:-options -classpath "$platform" -d "$work/java" \
-    android-shim/src/com/bizbox/boxagent/Server.java
+    crates/box-device-agent/java/com/bizbox/boxagent/Server.java
 jar cf "$work/classes.jar" -C "$work/java" .
 "$build_tools/d8" --min-api 28 --lib "$platform" --output "$work/agent" "$work/classes.jar"
 
