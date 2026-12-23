@@ -85,7 +85,8 @@ pub struct InputHandles<'local> {
 
     key: JClass<'local>,
     key_ctor: JMethodID,
-    surface_control: Option<(JClass<'local>, JStaticMethodID, JStaticMethodID, JStaticMethodID)>,
+    /// `(ids_class, surface_control, ids, token, power)`.
+    display: Option<(JClass<'local>, JClass<'local>, JStaticMethodID, JStaticMethodID, JStaticMethodID)>,
 
     clipboard: Option<GlobalRef>,
     set_clip: Option<(JMethodID, &'static [u8])>,
@@ -94,6 +95,65 @@ pub struct InputHandles<'local> {
     down_time: i64,
     pointers: [Pointer; MAX_POINTERS],
     active: usize,
+}
+
+/// Load a class from `SYSTEMSERVERCLASSPATH` through the system-server loader.
+fn system_server_class<'local>(
+    env: &mut JNIEnv<'local>,
+    bootstrap: &JClass<'local>,
+    name: &str,
+) -> Option<JClass<'local>> {
+    let classpath = std::env::var("SYSTEMSERVERCLASSPATH").ok()?;
+    let factory = env.find_class("com/android/internal/os/ClassLoaderFactory").ok()?;
+    let create = match env.get_static_method_id(
+        &factory,
+        "createClassLoader",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/ClassLoader;IZLjava/lang/String;)Ljava/lang/ClassLoader;",
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            let _ = env.exception_clear();
+            return None;
+        }
+    };
+    let classpath = env.new_string(classpath).ok()?;
+    let null = JObject::null();
+    let parent = env
+        .call_method(bootstrap, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])
+        .ok()?
+        .l()
+        .ok()?;
+    let loader = unsafe {
+        env.call_static_method_unchecked(
+            &factory,
+            create,
+            ReturnType::Object,
+            &[
+                JValue::Object(&classpath).as_jni(),
+                JValue::Object(&null).as_jni(),
+                JValue::Object(&null).as_jni(),
+                JValue::Object(&parent).as_jni(),
+                JValue::Int(0).as_jni(),
+                JValue::Bool(1).as_jni(),
+                JValue::Object(&null).as_jni(),
+            ],
+        )
+    }
+    .ok()?
+    .l()
+    .ok()?;
+    let name = env.new_string(name).ok()?;
+    let class = env
+        .call_method(
+            &loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&name)],
+        )
+        .ok()?
+        .l()
+        .ok()?;
+    Some(JClass::from(class))
 }
 
 impl<'local> InputHandles<'local> {
@@ -167,25 +227,88 @@ impl<'local> InputHandles<'local> {
         let key = env.find_class("android/view/KeyEvent").ok()?;
         let key_ctor = env.get_method_id(&key, "<init>", "(JJIIIIII)V").ok()?;
 
-        let surface_control = env.find_class("android/view/SurfaceControl").ok().and_then(|class| {
-            let ids = env.get_static_method_id(&class, "getPhysicalDisplayIds", "()[J");
-            let token = env.get_static_method_id(
-                &class,
-                "getPhysicalDisplayToken",
-                "(J)Landroid/os/IBinder;",
-            );
-            let power = env.get_static_method_id(
-                &class,
-                "setDisplayPowerMode",
-                "(Landroid/os/IBinder;I)V",
-            );
-            match (ids, token, power) {
-                (Ok(ids), Ok(token), Ok(power)) => Some((class, ids, token, power)),
-                _ => {
+        // Every failed lookup leaves a pending exception: clear it before the
+        // next GetStaticMethodID or ART aborts the process.
+        fn static_method(
+            env: &mut JNIEnv<'_>,
+            class: &JClass<'_>,
+            name: &str,
+            sig: &str,
+        ) -> Option<JStaticMethodID> {
+            match env.get_static_method_id(class, name, sig) {
+                Ok(id) => Some(id),
+                Err(_) => {
                     let _ = env.exception_clear();
                     None
                 }
             }
+        }
+        let display = env.find_class("android/view/SurfaceControl").ok().and_then(|surface_control| {
+            let power = static_method(
+                env,
+                &surface_control,
+                "setDisplayPowerMode",
+                "(Landroid/os/IBinder;I)V",
+            )?;
+            if let (Some(ids), Some(token)) = (
+                static_method(env, &surface_control, "getPhysicalDisplayIds", "()[J"),
+                static_method(
+                    env,
+                    &surface_control,
+                    "getPhysicalDisplayToken",
+                    "(J)Landroid/os/IBinder;",
+                ),
+            ) {
+                let ids_class = env.find_class("android/view/SurfaceControl").ok()?;
+                return Some((ids_class, surface_control, ids, token, power));
+            }
+            // Android 14 moved the display ids to DisplayControl, which is
+            // not on the app_process classpath: load it through the
+            // system-server class loader (same trick as the old Java code).
+            let display_control = match env.find_class("com/android/server/display/DisplayControl") {
+                Ok(class) => class,
+                Err(_) => {
+                    let _ = env.exception_clear();
+                    system_server_class(env, &surface_control, "com.android.server.display.DisplayControl")?
+                }
+            };
+            // DisplayControl's native methods live in libandroid_servers,
+            // which app_process has not loaded: load it like the Java code did.
+            let runtime_class = env.find_class("java/lang/Runtime").ok()?;
+            let runtime = env
+                .call_static_method(&runtime_class, "getRuntime", "()Ljava/lang/Runtime;", &[])
+                .ok()?
+                .l()
+                .ok()?;
+            let load = env
+                .get_method_id(
+                    &runtime_class,
+                    "loadLibrary0",
+                    "(Ljava/lang/Class;Ljava/lang/String;)V",
+                )
+                .ok()?;
+            let library = env.new_string("android_servers").ok()?;
+            unsafe {
+                env.call_method_unchecked(
+                    &runtime,
+                    load,
+                    ReturnType::Primitive(Primitive::Void),
+                    &[
+                        JValue::Object(&display_control).as_jni(),
+                        JValue::Object(&library).as_jni(),
+                    ],
+                )
+            }
+            .ok()?;
+
+            let ids = static_method(env, &display_control, "getPhysicalDisplayIds", "()[J")?;
+            let token = static_method(
+                env,
+                &display_control,
+                "getPhysicalDisplayToken",
+                "(J)Landroid/os/IBinder;",
+            )?;
+            Some((display_control, surface_control, ids, token, power))
         });
 
         let mut handles = Self {
@@ -207,7 +330,7 @@ impl<'local> InputHandles<'local> {
             coords_size,
             key,
             key_ctor,
-            surface_control,
+            display,
             clipboard: None,
             set_clip: None,
             get_clip: None,
@@ -636,11 +759,11 @@ impl<'local> InputHandles<'local> {
         env: &mut JNIEnv<'local>,
         mode: i32,
     ) -> Result<(), String> {
-        let Some((class, ids, token, power)) = &self.surface_control else {
+        let Some((ids_class, surface_control, ids, token, power)) = &self.display else {
             return Err("display power API unavailable".to_owned());
         };
         let ids = unsafe {
-            env.call_static_method_unchecked(class, *ids, ReturnType::Array, &[])
+            env.call_static_method_unchecked(ids_class, *ids, ReturnType::Array, &[])
         }
         .map_err(|error| error.to_string())?
         .l()
@@ -656,7 +779,7 @@ impl<'local> InputHandles<'local> {
         for id in raw {
             let token = unsafe {
                 env.call_static_method_unchecked(
-                    class,
+                    ids_class,
                     *token,
                     ReturnType::Object,
                     &[JValue::Long(id).as_jni()],
@@ -670,7 +793,7 @@ impl<'local> InputHandles<'local> {
             }
             unsafe {
                 env.call_static_method_unchecked(
-                    class,
+                    surface_control,
                     *power,
                     ReturnType::Primitive(Primitive::Void),
                     &[JValue::Object(&token).as_jni(), JValue::Int(mode).as_jni()],
