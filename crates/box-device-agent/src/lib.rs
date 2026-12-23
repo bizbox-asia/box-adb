@@ -10,6 +10,8 @@ use box_proto::{
 };
 
 mod ui_walk;
+#[cfg(target_os = "android")]
+pub mod jni_input;
 
 pub trait ControlHandler {
     fn set_display_power(&mut self, mode: DisplayPowerMode) -> Result<(), String>;
@@ -675,13 +677,6 @@ mod android_bridge {
         env: JNIEnv<'local>,
         class: JClass<'local>,
         m_power: JStaticMethodID,
-        m_clip: JStaticMethodID,
-        m_touch: JStaticMethodID,
-        m_key: JStaticMethodID,
-        m_key_meta: JStaticMethodID,
-        m_scroll: JStaticMethodID,
-        m_mouse: JStaticMethodID,
-        m_get_clip: JStaticMethodID,
         m_exec_shell: JStaticMethodID,
         m_get_frame: JStaticMethodID,
         m_ui_events: Option<JStaticMethodID>,
@@ -693,6 +688,7 @@ mod android_bridge {
         m_ui_node_props: Option<JStaticMethodID>,
         m_ui_perform: Option<JStaticMethodID>,
         m_ui_generation: Option<JStaticMethodID>,
+        input: Option<crate::jni_input::InputHandles<'local>>,
         /// Last walked snapshot keyed by the Java generation counter.
         ui_cache: Option<(u64, box_proto::UiSnapshotV2)>,
         delta_cache: UiDeltaCache,
@@ -701,13 +697,6 @@ mod android_bridge {
     impl<'local> JniHandler<'local> {
         fn new(mut env: JNIEnv<'local>, class: JClass<'local>) -> Result<Self, String> {
             let m_power = env.get_static_method_id(&class, "setDisplayPower", "(I)Z").map_err(|e| e.to_string())?;
-            let m_clip = env.get_static_method_id(&class, "setClipboard", "(Ljava/lang/String;Z)Z").map_err(|e| e.to_string())?;
-            let m_touch = env.get_static_method_id(&class, "injectTouch", "(IJII)Z").map_err(|e| e.to_string())?;
-            let m_key = env.get_static_method_id(&class, "injectKey", "(I)Z").map_err(|e| e.to_string())?;
-            let m_key_meta = env.get_static_method_id(&class, "injectKeyMeta", "(II)Z").map_err(|e| e.to_string())?;
-            let m_scroll = env.get_static_method_id(&class, "injectScroll", "(IIII)Z").map_err(|e| e.to_string())?;
-            let m_mouse = env.get_static_method_id(&class, "injectMouse", "(IIII)Z").map_err(|e| e.to_string())?;
-            let m_get_clip = env.get_static_method_id(&class, "getClipboard", "()Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_exec_shell = env.get_static_method_id(&class, "execShell", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_get_frame = env.get_static_method_id(&class, "getFrame", "(III)[B").map_err(|e| e.to_string())?;
             // Optional lookups must clear their pending exception: a failed
@@ -737,7 +726,8 @@ mod android_bridge {
             let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
             let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
-            Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_get_clip, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            let input = crate::jni_input::InputHandles::new(&mut env);
+            Ok(Self { env, class, m_power, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
@@ -1067,90 +1057,40 @@ mod android_bridge {
         }
 
         fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), String> {
-            let m = self.m_clip;
-            self.in_frame(|env, class| {
-                let jtext = env.new_string(text).map_err(|e| e.to_string())?;
-                let res = unsafe {
-                    env.call_static_method_unchecked(
-                        class,
-                        m,
-                        ReturnType::Primitive(Primitive::Boolean),
-                        &[JValue::Object(&jtext).as_jni(), JValue::Bool(u8::from(paste)).as_jni()],
-                    )
-                }
-                .map_err(|e| e.to_string())?;
-                if res.z().unwrap_or(false) { Ok(()) } else { Err("setClipboard false".to_owned()) }
-            })
+            let Self { env, input, .. } = self;
+            input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .set_clipboard(env, text, paste)
         }
-
-        fn inject_touch(
-            &mut self,
-            action: TouchAction,
-            pointer_id: u64,
-            x: i32,
-            y: i32,
-        ) -> Result<(), String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_touch,
-                    ReturnType::Primitive(Primitive::Boolean),
-                    &[
-                        JValue::Int(action as i32).as_jni(),
-                        JValue::Long(pointer_id as i64).as_jni(),
-                        JValue::Int(x).as_jni(),
-                        JValue::Int(y).as_jni(),
-                    ],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            if res.z().unwrap_or(false) { Ok(()) } else { Err("injectTouch false".to_owned()) }
+        fn inject_touch(&mut self, action: TouchAction, pointer_id: u64, x: i32, y: i32) -> Result<(), String> {
+            let Self { env, input, .. } = self;
+            input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .inject_touch(env, action, pointer_id, x, y)
         }
-
         fn inject_key(&mut self, keycode: i32) -> Result<(), String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_key,
-                    ReturnType::Primitive(Primitive::Boolean),
-                    &[JValue::Int(keycode).as_jni()],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            if res.z().unwrap_or(false) { Ok(()) } else { Err("injectKey false".to_owned()) }
+            let Self { env, input, .. } = self;
+            input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .inject_key(env, keycode)
         }
-
         fn inject_key_meta(&mut self, keycode: i32, metastate: i32) -> Result<(), String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_key_meta,
-                    ReturnType::Primitive(Primitive::Boolean),
-                    &[JValue::Int(keycode).as_jni(), JValue::Int(metastate).as_jni()],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            if res.z().unwrap_or(false) { Ok(()) } else { Err("injectKeyMeta false".to_owned()) }
+            let Self { env, input, .. } = self;
+            input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .inject_key_meta(env, keycode, metastate)
         }
-
         fn inject_scroll(&mut self, x: i32, y: i32, hscroll: i32, vscroll: i32) -> Result<(), String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_scroll,
-                    ReturnType::Primitive(Primitive::Boolean),
-                    &[
-                        JValue::Int(x).as_jni(),
-                        JValue::Int(y).as_jni(),
-                        JValue::Int(hscroll).as_jni(),
-                        JValue::Int(vscroll).as_jni(),
-                    ],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            if res.z().unwrap_or(false) { Ok(()) } else { Err("injectScroll false".to_owned()) }
+            let Self { env, input, .. } = self;
+            input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .inject_scroll(env, x, y, hscroll, vscroll)
         }
-
         fn get_ui_tree(&mut self) -> Result<String, String> {
             let snapshot = self.current_ui_snapshot()?;
             Ok(ui_walk::legacy_json(&snapshot))
@@ -1225,22 +1165,12 @@ mod android_bridge {
         }
 
         fn get_clipboard(&mut self) -> Result<String, String> {
-            let m = self.m_get_clip;
-            self.in_frame(|env, class| {
-                let res = unsafe {
-                    env.call_static_method_unchecked(class, m, ReturnType::Object, &[])
-                }
-                .map_err(|e| e.to_string())?;
-                let obj = res.l().map_err(|e| e.to_string())?;
-                if obj.is_null() {
-                    return Err("Android clipboard read unavailable".to_owned());
-                }
-                let jstr = JString::from(obj);
-                let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
-                Ok(s)
-            })
+            let Self { env, input, .. } = self;
+            input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .get_clipboard(env)
         }
-
         fn exec_shell(&mut self, cmd: &str) -> Result<String, String> {
             let m = self.m_exec_shell;
             self.in_frame(|env, class| {
@@ -1262,23 +1192,12 @@ mod android_bridge {
         }
 
         fn inject_mouse(&mut self, action: MouseAction, buttons: u32, x: i32, y: i32) -> Result<(), String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_mouse,
-                    ReturnType::Primitive(Primitive::Boolean),
-                    &[
-                        JValue::Int(action as i32).as_jni(),
-                        JValue::Int(buttons as i32).as_jni(),
-                        JValue::Int(x).as_jni(),
-                        JValue::Int(y).as_jni(),
-                    ],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            if res.z().unwrap_or(false) { Ok(()) } else { Err("injectMouse false".to_owned()) }
+            let Self { env, input, .. } = self;
+            input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .inject_mouse(env, action, buttons, x, y)
         }
-
         fn find_ui_node(&mut self, query: &str) -> Result<String, String> {
             if !self.rust_walker_enabled() {
                 return Err("the Java facade does not expose the UI tree".to_owned());

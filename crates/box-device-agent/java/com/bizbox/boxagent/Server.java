@@ -1,19 +1,12 @@
 package com.bizbox.boxagent;
 
 import android.app.UiAutomation;
-import android.content.ClipData;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.SystemClock;
-import android.view.InputDevice;
-import android.view.InputEvent;
-import android.view.KeyCharacterMap;
-import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -38,14 +31,9 @@ import java.nio.charset.StandardCharsets;
 public final class Server {
     private Server() {}
 
-    private static Object sInputManager;
-    private static Method sInjectMethod;
     private static Method sGetPhysicalDisplayIds;
     private static Method sGetPhysicalDisplayToken;
     private static Method sSetDisplayPowerMethod;
-    private static Object sIClipboard;
-    private static Method sSetPrimaryClipMethod;
-    private static int sSetPrimaryClipArgCount;
     private static Method sSysPropGet;
     private static UiAutomation sUiAutomation;
     private static volatile long sUiGeneration = 0;
@@ -60,21 +48,6 @@ public final class Server {
 
     private static Object sFrameDisplay;
     private static final Object sFrameLock = new Object();
-
-    private static final int MAX_POINTERS = 10;
-    private static int sActivePointers = 0;
-    private static final long[] sPointerIds = new long[MAX_POINTERS];
-    private static final MotionEvent.PointerProperties[] sTouchProps = new MotionEvent.PointerProperties[MAX_POINTERS];
-    private static final MotionEvent.PointerCoords[] sTouchCoords = new MotionEvent.PointerCoords[MAX_POINTERS];
-    private static long sTouchDownTime = 0;
-
-    static {
-        for (int i = 0; i < MAX_POINTERS; i++) {
-            sTouchProps[i] = new MotionEvent.PointerProperties();
-            sTouchProps[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
-            sTouchCoords[i] = new MotionEvent.PointerCoords();
-        }
-    }
 
     private static native int nativeStartServer(String ctrlSocket);
     private static native int nativeAcceptVideoClient(String vidSocket);
@@ -178,14 +151,6 @@ public final class Server {
             sSysPropGet = sp.getMethod("get", String.class);
         } catch (Throwable ignored) {}
 
-        try {
-            Class<?> imClass = (Build.VERSION.SDK_INT >= 34)
-                ? Class.forName("android.hardware.input.InputManagerGlobal")
-                : Class.forName("android.hardware.input.InputManager");
-            sInputManager = imClass.getMethod("getInstance").invoke(null);
-            sInjectMethod = imClass.getMethod("injectInputEvent", InputEvent.class, int.class);
-        } catch (Throwable ignored) {}
-
         for (String className : new String[]{"com.android.server.display.DisplayControl", "android.view.SurfaceControl"}) {
             try {
                 Class<?> displayControl = loadDisplayControl(className);
@@ -199,19 +164,6 @@ public final class Server {
             } catch (Throwable ignored) {}
         }
 
-        try {
-            Class<?> sm = Class.forName("android.os.ServiceManager");
-            IBinder binder = (IBinder) sm.getMethod("getService", String.class).invoke(null, "clipboard");
-            Class<?> stub = Class.forName("android.content.IClipboard$Stub");
-            sIClipboard = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
-            for (Method m : sIClipboard.getClass().getMethods()) {
-                if ("setPrimaryClip".equals(m.getName())) {
-                    sSetPrimaryClipMethod = m;
-                    sSetPrimaryClipArgCount = m.getParameterTypes().length;
-                    break;
-                }
-            }
-        } catch (Throwable ignored) {}
 
         if (useUiAutomation) {
             try {
@@ -549,165 +501,6 @@ public final class Server {
         }
     }
 
-    public static boolean setClipboard(String text, boolean paste) {
-        try {
-            if (sIClipboard == null || sSetPrimaryClipMethod == null) {
-                return false;
-            }
-            ClipData clip = ClipData.newPlainText("boxremote", text);
-            Object[] args = new Object[sSetPrimaryClipArgCount];
-            args[0] = clip;
-            if (sSetPrimaryClipArgCount > 1) args[1] = "com.android.shell";
-            Class<?>[] pts = sSetPrimaryClipMethod.getParameterTypes();
-            for (int i = 2; i < sSetPrimaryClipArgCount; i++) {
-                if (pts[i] == int.class) args[i] = 0;
-            }
-            sSetPrimaryClipMethod.invoke(sIClipboard, args);
-            return !paste || injectKey(KeyEvent.KEYCODE_PASTE);
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    public static String getClipboard() {
-        try {
-            if (sIClipboard == null) return null;
-            Method m = null;
-            for (Method cand : sIClipboard.getClass().getMethods()) {
-                if ("getPrimaryClip".equals(cand.getName())) {
-                    m = cand;
-                    break;
-                }
-            }
-            if (m == null) return null;
-            Class<?>[] pts = m.getParameterTypes();
-            Object[] args = new Object[pts.length];
-            if (pts.length >= 1 && pts[0] == String.class) args[0] = "com.android.shell";
-            for (int i = 1; i < pts.length; i++) {
-                if (pts[i] == int.class) args[i] = 0;
-            }
-            Object clipObj = m.invoke(sIClipboard, args);
-            if (!(clipObj instanceof ClipData)) return "";
-            ClipData clip = (ClipData) clipObj;
-            if (clip.getItemCount() <= 0) return "";
-            CharSequence cs = clip.getItemAt(0).getText();
-            return cs != null ? cs.toString() : "";
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    public static boolean injectTouch(int action, long pointerId, int x, int y) {
-        try {
-            long now = SystemClock.uptimeMillis();
-            synchronized (sTouchProps) {
-                int idx = -1;
-                for (int i = 0; i < sActivePointers; i++) {
-                    if (sPointerIds[i] == pointerId) {
-                        idx = i;
-                        break;
-                    }
-                }
-
-                int meAction;
-                if (action == 0) {
-                    if (idx < 0) {
-                        if (sActivePointers >= MAX_POINTERS) return false;
-                        idx = sActivePointers++;
-                        sPointerIds[idx] = pointerId;
-                    }
-                    sTouchProps[idx].id = (int) (pointerId & 31);
-                    sTouchProps[idx].toolType = MotionEvent.TOOL_TYPE_FINGER;
-                    sTouchCoords[idx].x = x;
-                    sTouchCoords[idx].y = y;
-                    sTouchCoords[idx].pressure = 1f;
-                    sTouchCoords[idx].size = 1f;
-                    if (sActivePointers == 1) {
-                        sTouchDownTime = now;
-                        meAction = MotionEvent.ACTION_DOWN;
-                    } else {
-                        meAction = MotionEvent.ACTION_POINTER_DOWN | (idx << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
-                    }
-                    MotionEvent event = MotionEvent.obtain(
-                        sTouchDownTime, now, meAction, sActivePointers, sTouchProps, sTouchCoords,
-                        0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
-                    );
-                    boolean ok = injectInputEvent(event);
-                    event.recycle();
-                    return ok;
-                } else if (action == 2) {
-                    if (idx < 0) return false;
-                    sTouchCoords[idx].x = x;
-                    sTouchCoords[idx].y = y;
-                    MotionEvent event = MotionEvent.obtain(
-                        sTouchDownTime, now, MotionEvent.ACTION_MOVE, sActivePointers, sTouchProps, sTouchCoords,
-                        0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
-                    );
-                    boolean ok = injectInputEvent(event);
-                    event.recycle();
-                    return ok;
-                } else {
-                    if (idx < 0) return false;
-                    sTouchCoords[idx].x = x;
-                    sTouchCoords[idx].y = y;
-                    sTouchCoords[idx].pressure = 0f;
-                    meAction = (sActivePointers == 1)
-                        ? MotionEvent.ACTION_UP
-                        : (MotionEvent.ACTION_POINTER_UP | (idx << MotionEvent.ACTION_POINTER_INDEX_SHIFT));
-                    MotionEvent event = MotionEvent.obtain(
-                        sTouchDownTime, now, meAction, sActivePointers, sTouchProps, sTouchCoords,
-                        0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
-                    );
-                    boolean ok = injectInputEvent(event);
-                    event.recycle();
-                    for (int i = idx; i < sActivePointers - 1; i++) {
-                        sPointerIds[i] = sPointerIds[i + 1];
-                        sTouchProps[i].id = sTouchProps[i + 1].id;
-                        sTouchCoords[i].x = sTouchCoords[i + 1].x;
-                        sTouchCoords[i].y = sTouchCoords[i + 1].y;
-                        sTouchCoords[i].pressure = sTouchCoords[i + 1].pressure;
-                        sTouchCoords[i].size = sTouchCoords[i + 1].size;
-                    }
-                    sActivePointers--;
-                    return ok;
-                }
-            }
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    public static boolean injectMouse(int action, int buttons, int x, int y) {
-        try {
-            long now = SystemClock.uptimeMillis();
-            int meAction;
-            switch (action) {
-                case 0: meAction = MotionEvent.ACTION_HOVER_MOVE; break;
-                case 1: meAction = MotionEvent.ACTION_DOWN; break;
-                case 2: meAction = MotionEvent.ACTION_UP; break;
-                default: meAction = MotionEvent.ACTION_MOVE; break;
-            }
-            MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[1];
-            props[0] = new MotionEvent.PointerProperties();
-            props[0].id = 0;
-            props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
-            MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[1];
-            coords[0] = new MotionEvent.PointerCoords();
-            coords[0].x = x;
-            coords[0].y = y;
-            coords[0].pressure = (action == 2 || action == 0) ? 0f : 1f;
-            MotionEvent event = MotionEvent.obtain(
-                now, now, meAction, 1, props, coords,
-                0, buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
-            );
-            boolean ok = injectInputEvent(event);
-            event.recycle();
-            return ok;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
     /** #2: Warm frame GetFrame (Rust AImageReader for 720p, UiAutomation.takeScreenshot otherwise). */
     public static byte[] getFrame(int maxSize, int format, int quality) {
         if (maxSize < 0) return new byte[0];
@@ -802,54 +595,6 @@ public final class Server {
         } catch (Throwable t) {
             return new byte[0];
         }
-    }
-
-    private static final MotionEvent.PointerProperties[] sScrollProps = { new MotionEvent.PointerProperties() };
-    private static final MotionEvent.PointerCoords[] sScrollCoords = { new MotionEvent.PointerCoords() };
-
-    public static boolean injectScroll(int x, int y, int hscroll, int vscroll) {
-        try {
-            long now = SystemClock.uptimeMillis();
-            synchronized (sScrollProps) {
-                sScrollProps[0].clear();
-                sScrollProps[0].id = 0;
-                sScrollProps[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
-                sScrollCoords[0].clear();
-                sScrollCoords[0].x = x;
-                sScrollCoords[0].y = y;
-                sScrollCoords[0].setAxisValue(MotionEvent.AXIS_HSCROLL, hscroll);
-                sScrollCoords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, vscroll);
-                MotionEvent event = MotionEvent.obtain(
-                    now, now, MotionEvent.ACTION_SCROLL, 1, sScrollProps, sScrollCoords,
-                    0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
-                );
-                boolean ok = injectInputEvent(event);
-                event.recycle();
-                return ok;
-            }
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    public static boolean injectKey(int keycode) {
-        return injectKeyMeta(keycode, 0);
-    }
-
-    public static boolean injectKeyMeta(int keycode, int metastate) {
-        try {
-            long now = SystemClock.uptimeMillis();
-            KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keycode, 0, metastate, KeyCharacterMap.VIRTUAL_KEYBOARD, 0);
-            KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, keycode, 0, metastate, KeyCharacterMap.VIRTUAL_KEYBOARD, 0);
-            return injectInputEvent(down) && injectInputEvent(up);
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    private static boolean injectInputEvent(InputEvent event) throws Exception {
-        if (sInputManager == null || sInjectMethod == null) return false;
-        return Boolean.TRUE.equals(sInjectMethod.invoke(sInputManager, event, 0));
     }
 
     private static void recordUiEvent(AccessibilityEvent event, int type) {
