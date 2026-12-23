@@ -34,8 +34,6 @@ public final class Server {
     private static native void nativeUiEvent(
         long seq, int type, int windowId, String pkg, String cls, String text);
 
-    private static Object sFrameDisplay;
-    private static final Object sFrameLock = new Object();
 
     private static native int nativeStartServer(String ctrlSocket);
     private static native int nativeAcceptVideoClient(String vidSocket);
@@ -46,8 +44,6 @@ public final class Server {
     private static native Object nativeCreateDisplay(
         String name, int physW, int physH, int w, int h, Surface surface);
     private static native void nativeDestroyDisplay(Object display);
-    private static native Surface nativeFrameReaderStart(int width, int height);
-    private static native void nativeFrameReaderStop();
     private static native byte[] nativeLatestFrame();
     private static native Surface nativeVideoStart(int width, int height, int bitrate, int fps);
     private static native String nativeVideoDrain(int timeoutMs);
@@ -188,34 +184,6 @@ public final class Server {
 
     private static int sFramePhysW = 0;
     private static int sFramePhysH = 0;
-
-    private static void ensureWarmFrameReader() {
-        synchronized (sFrameLock) {
-            int[] phys = queryLogicalSize();
-            if (sFrameDisplay != null && phys[0] == sFramePhysW && phys[1] == sFramePhysH) {
-                return;
-            }
-            if (sFrameDisplay != null) {
-                destroyVirtualDisplay(sFrameDisplay);
-                sFrameDisplay = null;
-            }
-            nativeFrameReaderStop();
-            try {
-                int[] scaled = scaleImageToMax(phys[0], phys[1], 720);
-                if (scaled == null) return;
-                Surface surface = nativeFrameReaderStart(scaled[0], scaled[1]);
-                if (surface == null) return;
-                try {
-                    sFrameDisplay = createVirtualDisplaySurface(
-                        "box-fast-frame", phys[0], phys[1], scaled[0], scaled[1], surface);
-                } finally {
-                    try { surface.release(); } catch (Throwable ignored) {}
-                }
-                sFramePhysW = phys[0];
-                sFramePhysH = phys[1];
-            } catch (Throwable ignored) {}
-        }
-    }
 
     private static int[] queryLogicalSize() {
         int[] size = nativeLogicalSize();
@@ -375,7 +343,6 @@ public final class Server {
         if (maxSize < 0) return new byte[0];
         boolean wantWarmScaled = maxSize > 0 && maxSize <= 720;
         if (wantWarmScaled) {
-            ensureWarmFrameReader();
             try {
                 byte[] frame = nativeLatestFrame();
                 if (frame != null && frame.length >= 4) {

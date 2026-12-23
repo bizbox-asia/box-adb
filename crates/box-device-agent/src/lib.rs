@@ -470,7 +470,7 @@ mod android_bridge {
     use super::*;
     use crate::ui_walk::{self, RawNodeProps, Selector, UiFacade};
     use jni::JNIEnv;
-    use jni::objects::{JByteArray, JClass, JLongArray, JObject, JStaticMethodID, JString, JValue};
+    use jni::objects::{JByteArray, JClass, GlobalRef, JLongArray, JObject, JStaticMethodID, JString, JValue};
     use jni::signature::{Primitive, ReturnType};
     use jni::sys::{jboolean, jint, jlong};
     use box_proto::{AudioPacket, VideoPacket};
@@ -572,10 +572,156 @@ mod android_bridge {
         running: std::sync::Arc<std::sync::atomic::AtomicBool>,
         shared: std::sync::Arc<SharedFrame>,
         thread: thread::JoinHandle<()>,
+        display: GlobalRef,
+        phys_width: i32,
+        phys_height: i32,
     }
     // The reader pointer is only touched after the worker is joined.
     unsafe impl Send for FrameReader {}
     static FRAME_READER: Mutex<Option<FrameReader>> = Mutex::new(None);
+
+    fn stop_frame_reader(env: &mut JNIEnv<'_>) -> Result<(), String> {
+        let frame = FRAME_READER
+            .lock()
+            .map_err(|error| error.to_string())?
+            .take();
+        if let Some(frame) = frame {
+            frame.running.store(false, std::sync::atomic::Ordering::Release);
+            let _ = frame.thread.join();
+            // SAFETY: the worker is joined, nobody else uses the reader.
+            unsafe { AImageReader_delete(frame.reader) };
+            let _ = crate::display::destroy(env, frame.display.as_obj());
+        }
+        Ok(())
+    }
+
+    /// (Re)create the warm screenshot reader and its VirtualDisplay when the
+    /// logical display size changed. Rust owns both objects.
+    fn ensure_warm_frame_reader(env: &mut JNIEnv<'_>) -> Result<(), String> {
+        let (phys_width, phys_height) = crate::display::logical_size(env);
+        {
+            let guard = FRAME_READER.lock().map_err(|error| error.to_string())?;
+            if let Some(frame) = guard.as_ref()
+                && frame.phys_width == phys_width
+                && frame.phys_height == phys_height
+            {
+                return Ok(());
+            }
+        }
+        stop_frame_reader(env)?;
+        let (width, height) =
+            box_proto::scale_image_for_max_size(phys_width as u16, phys_height as u16, 720)
+                .map_err(|error| error.to_string())?;
+
+        // SAFETY: the reader is owned by FRAME_READER once stored.
+        unsafe {
+            let mut reader: *mut AImageReader = std::ptr::null_mut();
+            if AImageReader_new(
+                i32::from(width),
+                i32::from(height),
+                AIMAGE_FORMAT_RGBA_8888,
+                3,
+                &mut reader,
+            ) != 0
+                || reader.is_null()
+            {
+                return Err("AImageReader_new failed".to_owned());
+            }
+            let mut window: *mut ANativeWindow = std::ptr::null_mut();
+            if AImageReader_getWindow(reader, &mut window) != 0 || window.is_null() {
+                AImageReader_delete(reader);
+                return Err("AImageReader_getWindow failed".to_owned());
+            }
+            let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let shared = std::sync::Arc::new(SharedFrame::default());
+            let thread_running = std::sync::Arc::clone(&running);
+            let thread_shared = std::sync::Arc::clone(&shared);
+            let reader_addr = reader as usize;
+            let thread = thread::Builder::new()
+                .name("box-frame-ndk".into())
+                .spawn(move || {
+                    let reader = reader_addr as *mut AImageReader;
+                    while thread_running.load(std::sync::atomic::Ordering::Acquire) {
+                        let mut image: *mut AImage = std::ptr::null_mut();
+                        // SAFETY: the reader outlives the thread (joined before delete).
+                        let code = unsafe { AImageReader_acquireLatestImage(reader, &mut image) };
+                        if code != 0 || image.is_null() {
+                            thread::sleep(std::time::Duration::from_millis(20));
+                            continue;
+                        }
+                        let mut frame_width = 0;
+                        let mut frame_height = 0;
+                        let mut data: *mut u8 = std::ptr::null_mut();
+                        let mut length = 0usize;
+                        let mut row_stride = 0i32;
+                        unsafe {
+                            AImage_getWidth(image, &mut frame_width);
+                            AImage_getHeight(image, &mut frame_height);
+                            AImage_getPlaneData(image, 0, &mut data, &mut length);
+                            AImage_getPlaneRowStride(image, 0, &mut row_stride);
+                        }
+                        if !data.is_null() && frame_width > 0 && frame_height > 0 {
+                            let row_bytes = frame_width as usize * 4;
+                            let stride = row_stride.max(frame_width * 4) as usize;
+                            let mut rgba = vec![0u8; row_bytes * frame_height as usize];
+                            for row in 0..frame_height as usize {
+                                // SAFETY: the plane is valid until AImage_delete.
+                                let src = unsafe {
+                                    std::slice::from_raw_parts(data.add(row * stride), row_bytes)
+                                };
+                                rgba[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(src);
+                            }
+                            if let Ok(mut guard) = thread_shared.data.lock() {
+                                *guard = rgba;
+                            }
+                            thread_shared
+                                .width
+                                .store(frame_width, std::sync::atomic::Ordering::Release);
+                            thread_shared
+                                .height
+                                .store(frame_height, std::sync::atomic::Ordering::Release);
+                        }
+                        // SAFETY: the image was acquired above and is released once.
+                        unsafe { AImage_delete(image) };
+                    }
+                });
+            let Ok(thread) = thread else {
+                AImageReader_delete(reader);
+                return Err("frame worker failed".to_owned());
+            };
+            let surface_raw = ANativeWindow_toSurface(env.get_native_interface(), window);
+            if surface_raw.is_null() {
+                running.store(false, std::sync::atomic::Ordering::Release);
+                let _ = thread.join();
+                AImageReader_delete(reader);
+                return Err("could not wrap the reader window".to_owned());
+            }
+            let surface = JObject::from_raw(surface_raw);
+            let display = crate::display::create(
+                env,
+                "box-fast-frame",
+                phys_width,
+                phys_height,
+                i32::from(width),
+                i32::from(height),
+                &surface,
+            )?;
+            let display = env
+                .new_global_ref(display)
+                .map_err(|error| error.to_string())?;
+            let mut guard = FRAME_READER.lock().map_err(|error| error.to_string())?;
+            *guard = Some(FrameReader {
+                reader,
+                running,
+                shared,
+                thread,
+                display,
+                phys_width,
+                phys_height,
+            });
+        }
+        Ok(())
+    }
 
     #[link(name = "aaudio")]
     unsafe extern "C" {
@@ -689,7 +835,6 @@ mod android_bridge {
         m_ui_node_props: Option<JStaticMethodID>,
         m_ui_perform: Option<JStaticMethodID>,
         m_ui_generation: Option<JStaticMethodID>,
-        m_ensure_frame: Option<JStaticMethodID>,
         input: Option<crate::jni_input::InputHandles<'local>>,
         /// Last walked snapshot keyed by the Java generation counter.
         ui_cache: Option<(u64, box_proto::UiSnapshotV2)>,
@@ -725,9 +870,8 @@ mod android_bridge {
             let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
             let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
-            let m_ensure_frame = optional(&mut env, &class, "ensureWarmFrameReader", "()V");
             let input = crate::jni_input::InputHandles::new(&mut env);
-            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, m_ensure_frame, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
@@ -1331,16 +1475,7 @@ mod android_bridge {
 
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             // Rust owns the warm reader, the scaling and the JPEG/PNG encode.
-            if let Some(ensure) = self.m_ensure_frame {
-                let _ = unsafe {
-                    self.env.call_static_method_unchecked(
-                        &self.class,
-                        ensure,
-                        ReturnType::Primitive(Primitive::Void),
-                        &[],
-                    )
-                };
-            }
+            ensure_warm_frame_reader(&mut self.env)?;
             // Same policy as the old Java path: the 720p warm reader only
             // serves requests it can satisfy by scaling down.
             let warm = if max_size > 0 && max_size <= 720 {
@@ -1643,165 +1778,6 @@ mod android_bridge {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = crate::display::destroy(&mut env, &display);
         }));
-    }
-
-    /// Create the warm screenshot AImageReader and return its Surface.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeFrameReaderStart<'local>(
-        env: JNIEnv<'local>,
-        _class: JClass<'local>,
-        width: jint,
-        height: jint,
-    ) -> jni::sys::jobject {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = stop_frame_reader();
-            // SAFETY: the reader is owned by FRAME_READER until stopped.
-            unsafe {
-                let mut reader: *mut AImageReader = std::ptr::null_mut();
-                if AImageReader_new(width, height, AIMAGE_FORMAT_RGBA_8888, 3, &mut reader) != 0
-                    || reader.is_null()
-                {
-                    return std::ptr::null_mut();
-                }
-                let mut window: *mut ANativeWindow = std::ptr::null_mut();
-                if AImageReader_getWindow(reader, &mut window) != 0 || window.is_null() {
-                    AImageReader_delete(reader);
-                    return std::ptr::null_mut();
-                }
-                let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-                let shared = std::sync::Arc::new(SharedFrame::default());
-                let thread_running = std::sync::Arc::clone(&running);
-                let thread_shared = std::sync::Arc::clone(&shared);
-                let reader_addr = reader as usize;
-                let thread = thread::Builder::new()
-                    .name("box-frame-ndk".into())
-                    .spawn(move || {
-                        let reader = reader_addr as *mut AImageReader;
-                        while thread_running.load(std::sync::atomic::Ordering::Acquire) {
-                            let mut image: *mut AImage = std::ptr::null_mut();
-                            // SAFETY: reader outlives the thread (joined before delete).
-                            let code = unsafe {
-                                AImageReader_acquireLatestImage(reader, &mut image)
-                            };
-                            if code != 0 || image.is_null() {
-                                thread::sleep(std::time::Duration::from_millis(20));
-                                continue;
-                            }
-                            let mut width = 0;
-                            let mut height = 0;
-                            let mut data: *mut u8 = std::ptr::null_mut();
-                            let mut length = 0usize;
-                            let mut row_stride = 0i32;
-                            unsafe {
-                                AImage_getWidth(image, &mut width);
-                                AImage_getHeight(image, &mut height);
-                                AImage_getPlaneData(image, 0, &mut data, &mut length);
-                                AImage_getPlaneRowStride(image, 0, &mut row_stride);
-                            }
-                            if !data.is_null() && width > 0 && height > 0 {
-                                let row_bytes = width as usize * 4;
-                                let stride = (row_stride.max(width * 4)) as usize;
-                                let mut rgba = vec![0u8; row_bytes * height as usize];
-                                for row in 0..height as usize {
-                                    // SAFETY: the plane is valid until AImage_delete.
-                                    let src = unsafe {
-                                        std::slice::from_raw_parts(
-                                            data.add(row * stride),
-                                            row_bytes,
-                                        )
-                                    };
-                                    rgba[row * row_bytes..(row + 1) * row_bytes]
-                                        .copy_from_slice(src);
-                                }
-                                if let Ok(mut guard) = thread_shared.data.lock() {
-                                    *guard = rgba;
-                                }
-                                thread_shared
-                                    .width
-                                    .store(width, std::sync::atomic::Ordering::Release);
-                                thread_shared
-                                    .height
-                                    .store(height, std::sync::atomic::Ordering::Release);
-                            }
-                            // SAFETY: the image was acquired above and is released once.
-                            unsafe { AImage_delete(image) };
-                        }
-                    });
-                let Ok(thread) = thread else {
-                    AImageReader_delete(reader);
-                    return std::ptr::null_mut();
-                };
-                if let Ok(mut guard) = FRAME_READER.lock() {
-                    *guard = Some(FrameReader {
-                        reader,
-                        running,
-                        shared,
-                        thread,
-                    });
-                }
-                ANativeWindow_toSurface(env.get_native_interface(), window)
-            }
-        }))
-        .unwrap_or(std::ptr::null_mut())
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeFrameReaderStop<'local>(
-        _env: JNIEnv<'local>,
-        _class: JClass<'local>,
-    ) {
-        let _ = stop_frame_reader();
-    }
-
-    /// Latest warm frame as `width (2) | height (2) | RGBA`, or null.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeLatestFrame<'local>(
-        env: JNIEnv<'local>,
-        _class: JClass<'local>,
-    ) -> jni::sys::jbyteArray {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let Some(shared) = FRAME_READER
-                .lock()
-                .ok()
-                .and_then(|guard| guard.as_ref().map(|frame| std::sync::Arc::clone(&frame.shared)))
-            else {
-                return std::ptr::null_mut();
-            };
-            use std::sync::atomic::Ordering;
-            let width = shared.width.load(Ordering::Acquire);
-            let height = shared.height.load(Ordering::Acquire);
-            if width <= 0 || height <= 0 {
-                return std::ptr::null_mut();
-            }
-            let Ok(data) = shared.data.lock().map(|guard| guard.clone()) else {
-                return std::ptr::null_mut();
-            };
-            if data.len() < width as usize * height as usize * 4 {
-                return std::ptr::null_mut();
-            }
-            let mut out = Vec::with_capacity(4 + data.len());
-            out.extend_from_slice(&(width as u16).to_be_bytes());
-            out.extend_from_slice(&(height as u16).to_be_bytes());
-            out.extend_from_slice(&data);
-            env.byte_array_from_slice(&out)
-                .map(|array| array.into_raw())
-                .unwrap_or(std::ptr::null_mut())
-        }))
-        .unwrap_or(std::ptr::null_mut())
-    }
-
-    fn stop_frame_reader() -> Result<(), String> {
-        let frame = FRAME_READER
-            .lock()
-            .map_err(|error| error.to_string())?
-            .take();
-        if let Some(frame) = frame {
-            frame.running.store(false, std::sync::atomic::Ordering::Release);
-            let _ = frame.thread.join();
-            // SAFETY: the worker is joined, nobody else uses the reader.
-            unsafe { AImageReader_delete(frame.reader) };
-        }
-        Ok(())
     }
 
     /// Create an H.264 encoder and return its input surface as an
