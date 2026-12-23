@@ -503,14 +503,11 @@ mod android_bridge {
     }
     struct NdkVideo {
         codec: *mut AMediaCodec,
-        window: *mut ANativeWindow,
         width: i32,
         height: i32,
-        dequeued: u64,
-        sent: u64,
-        sent_bytes: u64,
-        data_ok: u64,
-        send_ok: u64,
+        display: GlobalRef,
+        phys_width: i32,
+        phys_height: i32,
         started: Option<std::time::Instant>,
     }
     // The codec is only touched while holding NDK_VIDEO.
@@ -1604,122 +1601,6 @@ mod android_bridge {
     /// Drain encoded output for a slice and forward it over the video socket.
     /// Returns 0 (keep going), 1 (client gone) or -1 (error).
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoStream<'local>(
-        _env: JNIEnv<'local>,
-        _class: JClass<'local>,
-        slice_ms: jint,
-    ) -> jint {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let Ok(mut guard) = NDK_VIDEO.lock() else {
-                return -1;
-            };
-            let Some(video) = guard.as_mut() else {
-                return -1;
-            };
-            let deadline = std::time::Instant::now()
-                + std::time::Duration::from_millis(slice_ms.max(1) as u64);
-            let mut info = NdkBufferInfo::default();
-            let mut sent_frames = 0i32;
-            while std::time::Instant::now() < deadline {
-                // SAFETY: the codec is alive while NDK_VIDEO holds it.
-                let index = unsafe {
-                    AMediaCodec_dequeueOutputBuffer(video.codec, &mut info, 100_000)
-                };
-                if index >= 0 {
-                    video.dequeued += 1;
-                    let mut sent = 0;
-                    if info.size > 0 {
-                        let mut size = 0usize;
-                        let data = unsafe {
-                            AMediaCodec_getOutputBuffer(
-                                video.codec,
-                                index as usize,
-                                &mut size,
-                            )
-                        };
-                        let offset = info.offset.max(0) as usize;
-                        let encoded_len = info.size.max(0) as usize;
-                        // getOutputBuffer reports the buffer base; the encoded
-                        // frame is [info.offset, info.offset + info.size).
-                        if !data.is_null() && encoded_len > 0 && encoded_len <= size {
-                            video.data_ok += 1;
-                            let payload = unsafe {
-                                std::slice::from_raw_parts(data.add(offset), encoded_len)
-                            }
-                            .to_vec();
-                            // Some codecs leave PTS at 0 for surface input;
-                            // synthesize a monotonic timestamp then.
-                            let pts_us = if info.presentation_time_us > 0 {
-                                info.presentation_time_us as u64
-                            } else {
-                                let started =
-                                    *video.started.get_or_insert_with(std::time::Instant::now);
-                                started.elapsed().as_micros() as u64
-                            };
-                            sent = send_video_packet(&VideoPacket {
-                                width: video.width as u16,
-                                height: video.height as u16,
-                                pts_us,
-                                is_config: info.flags & 2 != 0,
-                                is_keyframe: info.flags & 1 != 0,
-                                payload,
-                            });
-                            if sent == 0 {
-                                video.send_ok += 1;
-                            }
-                        }
-                    }
-                    unsafe {
-                        AMediaCodec_releaseOutputBuffer(video.codec, index as usize, false)
-                    };
-                    if sent != 0 {
-                        return -2;
-                    }
-                    if info.size > 0 {
-                        video.sent += 1;
-                        video.sent_bytes += info.size as u64;
-                        sent_frames += 1;
-                    }
-                } else if index != -2 && index != -3 {
-                    break;
-                }
-            }
-            sent_frames
-        }))
-        .unwrap_or(-1)
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeAcceptVideoClient<'local>(
-        mut env: JNIEnv<'local>,
-        _class: JClass<'local>,
-        vid_socket: JString<'local>,
-    ) -> jint {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let Ok(name_jstr) = env.get_string(&vid_socket) else {
-                return -1;
-            };
-            let name: String = name_jstr.into();
-            let Ok(listener) = bind_abstract(&name) else {
-                return -2;
-            };
-            let stream = loop {
-                match listener.accept() {
-                    Ok((s, _)) if verify_shell_peer(&s) => break s,
-                    Ok(_) => continue,
-                    Err(_) => return -3,
-                }
-            };
-            let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
-            if let Ok(mut guard) = VIDEO_STREAM.lock() {
-                *guard = Some(stream);
-            }
-            0
-        }))
-        .unwrap_or(-99)
-    }
-
-    #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeLogicalSize<'local>(
         mut env: JNIEnv<'local>,
         _class: JClass<'local>,
@@ -1783,199 +1664,240 @@ mod android_bridge {
     /// Create an H.264 encoder and return its input surface as an
     /// `ANativeWindow*` (0 on failure). Java wraps it in a `Surface` and hands
     /// it to `VirtualDisplay`.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoStart<'local>(
-        env: JNIEnv<'local>,
-        _class: JClass<'local>,
-        width: jint,
-        height: jint,
-        bitrate: jint,
-        fps: jint,
-    ) -> jni::sys::jobject {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: handles are checked; the codec stays owned by NDK_VIDEO.
-            unsafe {
-                let mime = c"video/avc";
-                let codec = AMediaCodec_createEncoderByType(mime.as_ptr());
-                if codec.is_null() {
-                    return std::ptr::null_mut();
-                }
-                let format = AMediaFormat_new();
-                AMediaFormat_setString(format, c"mime".as_ptr(), mime.as_ptr());
-                AMediaFormat_setInt32(format, c"width".as_ptr(), width);
-                AMediaFormat_setInt32(format, c"height".as_ptr(), height);
-                AMediaFormat_setInt32(format, c"bitrate".as_ptr(), bitrate);
-                AMediaFormat_setInt32(format, c"frame-rate".as_ptr(), fps);
-                AMediaFormat_setInt32(format, c"i-frame-interval".as_ptr(), 2);
-                AMediaFormat_setInt64(format, c"repeat-previous-frame-after".as_ptr(), 100_000);
-                AMediaFormat_setInt32(format, c"color-format".as_ptr(), COLOR_FORMAT_SURFACE);
-                let code = AMediaCodec_configure(
-                    codec,
-                    format,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    CONFIGURE_FLAG_ENCODE,
-                );
-                AMediaFormat_delete(format);
-                if code != 0 {
-                    AMediaCodec_delete(codec);
-                    return std::ptr::null_mut();
-                }
-                let mut window: *mut ANativeWindow = std::ptr::null_mut();
-                if AMediaCodec_createInputSurface(codec, &mut window) != 0
-                    || window.is_null()
-                    || AMediaCodec_start(codec) != 0
-                {
-                    AMediaCodec_delete(codec);
-                    return std::ptr::null_mut();
-                }
-                if let Ok(mut guard) = NDK_VIDEO.lock() {
-                    if let Some(old) = guard.take() {
-                        AMediaCodec_stop(old.codec);
-                        AMediaCodec_delete(old.codec);
-                    }
-                    *guard = Some(NdkVideo {
-                        codec,
-                        window,
-                        width,
-                        height,
-                        dequeued: 0,
-                        sent: 0,
-                        sent_bytes: 0,
-                        data_ok: 0,
-                        send_ok: 0,
-                        started: None,
-                    });
-                }
-                // Hand Java a real Surface for this ANativeWindow; VirtualDisplay
-                // can render into it directly.
-                ANativeWindow_toSurface(env.get_native_interface(), window)
-            }
-        }))
-        .unwrap_or(std::ptr::null_mut())
-    }
-
     /// Drain encoded H.264 output for `timeout_ms` and return frame/byte/FPS stats.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoDrain<'local>(
-        env: JNIEnv<'local>,
-        _class: JClass<'local>,
-        timeout_ms: jint,
-    ) -> jni::sys::jstring {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let Ok(guard) = NDK_VIDEO.lock() else {
-                return std::ptr::null_mut();
-            };
-            let Some(video) = guard.as_ref() else {
-                return std::ptr::null_mut();
-            };
-            let deadline =
-                std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms.max(1) as u64);
-            let mut info = NdkBufferInfo::default();
-            let mut frames = 0u32;
-            let mut total = 0i64;
-            let mut first_pts: Option<i64> = None;
-            let mut last_pts = 0i64;
-            while std::time::Instant::now() < deadline {
-                // SAFETY: the codec is alive while NDK_VIDEO holds it.
-                let index = unsafe {
-                    AMediaCodec_dequeueOutputBuffer(video.codec, &mut info, 200_000)
-                };
-                if index >= 0 {
-                    if info.size > 0 {
-                        frames += 1;
-                        total += i64::from(info.size);
-                        if first_pts.is_none() {
-                            first_pts = Some(info.presentation_time_us);
-                        }
-                        last_pts = info.presentation_time_us;
-                    }
-                    unsafe { AMediaCodec_releaseOutputBuffer(video.codec, index as usize, false) };
-                } else if index != -2 && index != -3 {
-                    break;
-                }
-            }
-            let fps = match first_pts {
-                Some(first) if frames > 1 && last_pts > first => {
-                    f64::from(frames - 1) * 1_000_000.0 / (last_pts - first) as f64
-                }
-                _ => 0.0,
-            };
-            let summary = format!("frames={frames} bytes={total} fps={fps:.1}");
-            env.new_string(summary)
-                .map(|text| text.into_raw())
-                .unwrap_or(std::ptr::null_mut())
-        }))
-        .unwrap_or(std::ptr::null_mut())
-    }
-
     /// Diagnostic counters for the NDK video session.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoStats<'local>(
-        env: JNIEnv<'local>,
-        _class: JClass<'local>,
-    ) -> jni::sys::jstring {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let summary = match NDK_VIDEO.lock().ok().and_then(|guard| {
-                guard
-                    .as_ref()
-                    .map(|video| format!(
-                        "dequeued={} sent={} bytes={} data_ok={} send_ok={}",
-                        video.dequeued, video.sent, video.sent_bytes,
-                        video.data_ok, video.send_ok
-                    ))
-            }) {
-                Some(summary) => summary,
-                None => "no codec".to_owned(),
+    fn start_ndk_video<'local>(
+        env: &mut JNIEnv<'local>,
+        width: i32,
+        height: i32,
+        bitrate: i32,
+        fps: i32,
+        phys_width: i32,
+        phys_height: i32,
+    ) -> Result<(), String> {
+        // SAFETY: handles are checked; the codec stays owned by NDK_VIDEO.
+        unsafe {
+            let mime = c"video/avc";
+            let codec = AMediaCodec_createEncoderByType(mime.as_ptr());
+            if codec.is_null() {
+                return Err("no H.264 encoder".to_owned());
+            }
+            let format = AMediaFormat_new();
+            AMediaFormat_setString(format, c"mime".as_ptr(), mime.as_ptr());
+            AMediaFormat_setInt32(format, c"width".as_ptr(), width);
+            AMediaFormat_setInt32(format, c"height".as_ptr(), height);
+            AMediaFormat_setInt32(format, c"bitrate".as_ptr(), bitrate);
+            AMediaFormat_setInt32(format, c"frame-rate".as_ptr(), fps);
+            AMediaFormat_setInt32(format, c"i-frame-interval".as_ptr(), 2);
+            AMediaFormat_setInt64(format, c"repeat-previous-frame-after".as_ptr(), 100_000);
+            AMediaFormat_setInt32(format, c"color-format".as_ptr(), COLOR_FORMAT_SURFACE);
+            let code = AMediaCodec_configure(
+                codec,
+                format,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                CONFIGURE_FLAG_ENCODE,
+            );
+            AMediaFormat_delete(format);
+            if code != 0 {
+                AMediaCodec_delete(codec);
+                return Err(format!("encoder configure failed: {code}"));
+            }
+            let mut window: *mut ANativeWindow = std::ptr::null_mut();
+            if AMediaCodec_createInputSurface(codec, &mut window) != 0
+                || window.is_null()
+                || AMediaCodec_start(codec) != 0
+            {
+                AMediaCodec_delete(codec);
+                return Err("encoder surface/start failed".to_owned());
+            }
+            let surface_raw = ANativeWindow_toSurface(env.get_native_interface(), window);
+            if surface_raw.is_null() {
+                AMediaCodec_stop(codec);
+                AMediaCodec_delete(codec);
+                return Err("could not wrap the encoder surface".to_owned());
+            }
+            let surface = JObject::from_raw(surface_raw);
+            let display = match crate::display::create(
+                env,
+                "box-mirror-ndk",
+                phys_width,
+                phys_height,
+                width,
+                height,
+                &surface,
+            ) {
+                Ok(display) => display,
+                Err(error) => {
+                    AMediaCodec_stop(codec);
+                    AMediaCodec_delete(codec);
+                    return Err(error);
+                }
             };
-            env.new_string(summary)
-                .map(|text| text.into_raw())
-                .unwrap_or(std::ptr::null_mut())
-        }))
-        .unwrap_or(std::ptr::null_mut())
+            let display = env
+                .new_global_ref(display)
+                .map_err(|error| error.to_string())?;
+            if let Ok(mut guard) = NDK_VIDEO.lock() {
+                *guard = Some(NdkVideo {
+                    codec,
+                    width,
+                    height,
+                    display,
+                    phys_width,
+                    phys_height,
+                    started: None,
+                });
+            }
+            Ok(())
+        }
     }
 
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoStop<'local>(
-        _env: JNIEnv<'local>,
-        _class: JClass<'local>,
-    ) {
-        if let Ok(mut guard) = NDK_VIDEO.lock()
-            && let Some(video) = guard.take()
-        {
+    fn stop_ndk_video(env: &mut JNIEnv<'_>) {
+        let video = NDK_VIDEO.lock().ok().and_then(|mut guard| guard.take());
+        if let Some(video) = video {
             // SAFETY: we own the codec once it is taken out of the mutex.
             unsafe {
                 AMediaCodec_stop(video.codec);
                 AMediaCodec_delete(video.codec);
             }
+            let _ = crate::display::destroy(env, video.display.as_obj());
         }
     }
 
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeSendVideoFrame<'local>(
-        env: JNIEnv<'local>,
-        _class: JClass<'local>,
-        width: jint,
-        height: jint,
-        pts_us: jlong,
-        is_config: jboolean,
-        is_keyframe: jboolean,
-        data: JByteArray<'local>,
-    ) -> jint {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let Ok(payload) = env.convert_byte_array(data) else {
-                return -1;
-            };
-            send_video_packet(&VideoPacket {
-                width: width as u16,
-                height: height as u16,
-                pts_us: pts_us as u64,
-                is_config: is_config != 0,
-                is_keyframe: is_keyframe != 0,
-                payload,
+    /// Drain and forward encoded frames for one slice.
+    /// Returns the number of frames sent, or -2 when the client is gone.
+    fn drain_video_slice(slice_ms: i32) -> i32 {
+        use std::sync::atomic::Ordering;
+        let Ok(mut guard) = NDK_VIDEO.lock() else {
+            return -1;
+        };
+        let Some(video) = guard.as_mut() else {
+            return -1;
+        };
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_millis(slice_ms.max(1) as u64);
+        let mut info = NdkBufferInfo::default();
+        let mut sent_frames = 0i32;
+        while std::time::Instant::now() < deadline {
+            // SAFETY: the codec is alive while NDK_VIDEO holds it.
+            let index = unsafe { AMediaCodec_dequeueOutputBuffer(video.codec, &mut info, 100_000) };
+            if index >= 0 {
+                let mut sent = 0;
+                if info.size > 0 {
+                    let mut size = 0usize;
+                    let data = unsafe {
+                        AMediaCodec_getOutputBuffer(video.codec, index as usize, &mut size)
+                    };
+                    let offset = info.offset.max(0) as usize;
+                    let encoded_len = info.size.max(0) as usize;
+                    if !data.is_null() && encoded_len > 0 && encoded_len <= size {
+                        let payload = unsafe {
+                            std::slice::from_raw_parts(data.add(offset), encoded_len)
+                        }
+                        .to_vec();
+                        let pts_us = if info.presentation_time_us > 0 {
+                            info.presentation_time_us as u64
+                        } else {
+                            let started =
+                                *video.started.get_or_insert_with(std::time::Instant::now);
+                            started.elapsed().as_micros() as u64
+                        };
+                        sent = send_video_packet(&VideoPacket {
+                            width: video.width as u16,
+                            height: video.height as u16,
+                            pts_us,
+                            is_config: info.flags & 2 != 0,
+                            is_keyframe: info.flags & 1 != 0,
+                            payload,
+                        });
+                    }
+                }
+                unsafe { AMediaCodec_releaseOutputBuffer(video.codec, index as usize, false) };
+                if sent != 0 {
+                    return -2;
+                }
+                sent_frames += 1;
+            } else if index != -2 && index != -3 {
+                break;
+            }
+        }
+        let _ = Ordering::Relaxed;
+        sent_frames
+    }
+
+    /// One 500 ms video slice: restart the encoder when the display size
+    /// changed, otherwise drain and forward. False means the client is gone.
+    fn video_session(env: &mut JNIEnv<'_>, max_size: i32) -> bool {
+        let (phys_width, phys_height) = crate::display::logical_size(env);
+        let Ok((width, height)) = box_proto::scale_image_for_max_size(
+            phys_width as u16,
+            phys_height as u16,
+            max_size.max(1) as u16,
+        ) else {
+            return false;
+        };
+        // Hardware encoders reject odd/non-aligned sizes (469 px failed).
+        let width = (i32::from(width) / 16 * 16).max(16);
+        let height = (i32::from(height) / 16 * 16).max(16);
+        let restart = NDK_VIDEO
+            .lock()
+            .map(|guard| {
+                guard.as_ref().is_none_or(|video| {
+                    video.phys_width != phys_width || video.phys_height != phys_height
+                })
             })
-        }))
-        .unwrap_or(-99)
+            .unwrap_or(true);
+        if restart {
+            stop_ndk_video(env);
+            if start_ndk_video(
+                env,
+                width,
+                height,
+                4_000_000,
+                30,
+                phys_width,
+                phys_height,
+            )
+            .is_err()
+            {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                return true;
+            }
+        }
+        drain_video_slice(500) >= 0
+    }
+
+    /// Video loop: accept clients and encode with the Rust NDK path.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeVideoLoop<'local>(
+        mut env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        vid_socket: JString<'local>,
+        max_size: jint,
+    ) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(name) = env.get_string(&vid_socket) else {
+                return;
+            };
+            let name: String = name.into();
+            let Ok(listener) = bind_abstract(&name) else {
+                return;
+            };
+            loop {
+                let stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) if verify_shell_peer(&stream) => break stream,
+                        Ok(_) => continue,
+                        Err(_) => return,
+                    }
+                };
+                let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+                if let Ok(mut guard) = VIDEO_STREAM.lock() {
+                    *guard = Some(stream);
+                }
+                while video_session(&mut env, max_size) {}
+            }
+        }));
     }
 
     fn send_audio_packet(packet: &AudioPacket) -> bool {

@@ -5,9 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.HandlerThread;
-import android.os.IBinder;
 import android.os.Looper;
-import android.view.Surface;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -36,21 +34,12 @@ public final class Server {
 
 
     private static native int nativeStartServer(String ctrlSocket);
-    private static native int nativeAcceptVideoClient(String vidSocket);
     private static native int nativeSendVideoFrame(
         int width, int height, long ptsUs, boolean isConfig, boolean isKeyframe, byte[] data
     );
-    private static native int[] nativeLogicalSize();
-    private static native Object nativeCreateDisplay(
-        String name, int physW, int physH, int w, int h, Surface surface);
-    private static native void nativeDestroyDisplay(Object display);
     private static native byte[] nativeLatestFrame();
     private static native void nativeAudioLoop(String audSocket);
-    private static native Surface nativeVideoStart(int width, int height, int bitrate, int fps);
-    private static native String nativeVideoDrain(int timeoutMs);
-    private static native int nativeVideoStream(int sliceMs);
-    private static native String nativeVideoStats();
-    private static native void nativeVideoStop();
+    private static native void nativeVideoLoop(String vidSocket, int maxSize);
 
     private static native int nativeSendAudioFrame(
         int sampleRate, int channels, long ptsUs, byte[] data
@@ -106,18 +95,6 @@ public final class Server {
             }, "box-audio");
             audThread.setDaemon(true);
             audThread.start();
-        }
-
-        if ("1".equals(System.getenv("BOX_VIDEO_PROBE"))) {
-            Thread probeThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
-                    ndkVideoProbe();
-                }
-            }, "ndk-video-probe");
-            probeThread.setDaemon(true);
-            probeThread.start();
         }
 
         int rc = nativeStartServer(ctrlSocket);
@@ -186,10 +163,6 @@ public final class Server {
     private static int sFramePhysW = 0;
     private static int sFramePhysH = 0;
 
-    private static int[] queryLogicalSize() {
-        int[] size = nativeLogicalSize();
-        return size != null ? size : new int[]{1080, 2340};
-    }
     private static int[] scaleImageToMax(int w, int h, int maxSize) {
         if (w <= 0 || h <= 0 || maxSize < 0) {
             return null;
@@ -236,104 +209,18 @@ public final class Server {
      * Bridge probe: let VirtualDisplay render into the H.264 input surface
      * created by Rust, then drain the encoded output in Rust.
      */
-    private static void ndkVideoProbe() {
-        Object display = null;
-        Surface surface = null;
-        try {
-            int[] phys = queryLogicalSize();
-            int width = Math.min(640, phys[0]);
-            int height = Math.min(480, phys[1]);
-            surface = nativeVideoStart(width, height, 2_000_000, 30);
-            if (surface == null) {
-                System.out.println("ndk-video: nativeVideoStart failed");
-                return;
-            }
-            display = createVirtualDisplaySurface("box-ndk-probe", phys[0], phys[1], width, height, surface);
-            System.out.println("ndk-video: display=" + (display != null) + " size=" + width + "x" + height);
-            Thread.sleep(1200);
-            String stats = nativeVideoDrain(1500);
-            System.out.println("ndk-video: " + stats);
-        } catch (Throwable t) {
-            System.out.println("ndk-video: error " + t);
-        } finally {
-            destroyVirtualDisplay(display);
-            if (surface != null) {
-                try { surface.release(); } catch (Throwable ignored) {}
-            }
-            nativeVideoStop();
-        }
-    }
-
     /**
      * NDK video session: Rust owns the H.264 encoder and forwards frames over
      * the video socket, Java only owns the VirtualDisplay.
      * Returns 0 (size changed), 1 (client gone) or -1 (error).
      */
-    private static int runNdkVideoSession(int[] phys, int width, int height) {
-        Surface surface = null;
-        Object display = null;
-        int slices = 0;
-        try {
-            int probeRc = nativeSendVideoFrame(width, height, 0, false, true, new byte[]{1, 2, 3});
-            System.out.println("ndk-loop: probe send=" + probeRc);
-            surface = nativeVideoStart(width, height, 4_000_000, 30);
-            System.out.println("ndk-loop: start=" + (surface != null) + " " + width + "x" + height);
-            if (surface == null) return -1;
-            display = createVirtualDisplaySurface("box-mirror-ndk", phys[0], phys[1], width, height, surface);
-            System.out.println("ndk-loop: display=" + (display != null));
-            while (true) {
-                int sent = nativeVideoStream(500);
-                if (sent < 0) {
-                    System.out.println("ndk-loop: stream rc=" + sent);
-                    return 1;
-                }
-                if (slices++ == 3) {
-                    System.out.println("ndk-loop: stats " + nativeVideoStats());
-                }
-                int[] now = queryLogicalSize();
-                if (now[0] != phys[0] || now[1] != phys[1]) return 0;
-            }
-        } catch (Throwable t) {
-            return -1;
-        } finally {
-            destroyVirtualDisplay(display);
-            if (surface != null) {
-                try { surface.release(); } catch (Throwable ignored) {}
-            }
-            nativeVideoStop();
-        }
-    }
-
     private static void runVideoLoop(String vidSocket, int maxSize) {
-        while (true) {
-            if (nativeAcceptVideoClient(vidSocket) != 0) {
-                return;
-            }
-            boolean clientAlive = true;
-            while (clientAlive) {
-                int[] phys = queryLogicalSize();
-                int[] enc = scaleToMax(phys[0], phys[1], maxSize);
-                if (enc == null) {
-                    break;
-                }
-                int rc = runNdkVideoSession(phys, enc[0], enc[1]);
-                if (rc == 1) clientAlive = false;
-            }
-        }
+        nativeVideoLoop(vidSocket, maxSize);
     }
-
     private static void runAudioLoop(String audSocket) {
         nativeAudioLoop(audSocket);
     }
 
-    private static Object createVirtualDisplaySurface(
-        String name, int physW, int physH, int w, int h, Surface surface
-    ) {
-        return nativeCreateDisplay(name, physW, physH, w, h, surface);
-    }
-    private static void destroyVirtualDisplay(Object display) {
-        nativeDestroyDisplay(display);
-    }
     /** #2: Warm frame GetFrame (Rust AImageReader for 720p, UiAutomation.takeScreenshot otherwise). */
     public static byte[] getFrame(int maxSize, int format, int quality) {
         if (maxSize < 0) return new byte[0];
