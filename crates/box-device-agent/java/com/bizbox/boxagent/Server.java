@@ -45,12 +45,13 @@ public final class Server {
         String name, int physW, int physH, int w, int h, Surface surface);
     private static native void nativeDestroyDisplay(Object display);
     private static native byte[] nativeLatestFrame();
+    private static native void nativeAudioLoop(String audSocket);
     private static native Surface nativeVideoStart(int width, int height, int bitrate, int fps);
     private static native String nativeVideoDrain(int timeoutMs);
     private static native int nativeVideoStream(int sliceMs);
     private static native String nativeVideoStats();
     private static native void nativeVideoStop();
-    private static native int nativeAcceptAudioClient(String audSocket);
+
     private static native int nativeSendAudioFrame(
         int sampleRate, int channels, long ptsUs, byte[] data
     );
@@ -322,12 +323,7 @@ public final class Server {
     }
 
     private static void runAudioLoop(String audSocket) {
-        // Rust owns capture (AAudio) and streaming; Java only accepts clients.
-        while (true) {
-            if (nativeAcceptAudioClient(audSocket) != 0) {
-                return;
-            }
-        }
+        nativeAudioLoop(audSocket);
     }
 
     private static Object createVirtualDisplaySurface(

@@ -2069,35 +2069,36 @@ mod android_bridge {
         }
     }
 
+    /// Audio loop: accept clients and capture with AAudio (no Java media).
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeAcceptAudioClient<'local>(
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeAudioLoop<'local>(
         mut env: JNIEnv<'local>,
         _class: JClass<'local>,
         aud_socket: JString<'local>,
-    ) -> jint {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let Ok(name_jstr) = env.get_string(&aud_socket) else {
-                return -1;
+    ) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(name) = env.get_string(&aud_socket) else {
+                return;
             };
-            let name: String = name_jstr.into();
+            let name: String = name.into();
             let Ok(listener) = bind_abstract(&name) else {
-                return -2;
+                return;
             };
-            let stream = loop {
-                match listener.accept() {
-                    Ok((s, _)) if verify_shell_peer(&s) => break s,
-                    Ok(_) => continue,
-                    Err(_) => return -3,
+            loop {
+                let stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) if verify_shell_peer(&stream) => break stream,
+                        Ok(_) => continue,
+                        Err(_) => return,
+                    }
+                };
+                let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+                if let Ok(mut guard) = AUDIO_STREAM.lock() {
+                    *guard = Some(stream);
                 }
-            };
-            let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
-            if let Ok(mut guard) = AUDIO_STREAM.lock() {
-                *guard = Some(stream);
+                start_audio_capture();
             }
-            start_audio_capture();
-            0
-        }))
-        .unwrap_or(-99)
+        }));
     }
 
     #[unsafe(no_mangle)]
