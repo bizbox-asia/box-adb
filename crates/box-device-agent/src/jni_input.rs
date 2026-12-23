@@ -8,7 +8,8 @@
 
 use jni::JNIEnv;
 use jni::objects::{
-    GlobalRef, JClass, JFieldID, JMethodID, JObject, JObjectArray, JStaticMethodID, JString, JValue,
+    GlobalRef, JClass, JFieldID, JLongArray, JMethodID, JObject, JObjectArray, JStaticMethodID,
+    JString, JValue,
 };
 use jni::signature::{Primitive, ReturnType};
 
@@ -66,6 +67,7 @@ pub struct InputHandles<'local> {
 
     key: JClass<'local>,
     key_ctor: JMethodID,
+    surface_control: Option<(JClass<'local>, JStaticMethodID, JStaticMethodID, JStaticMethodID)>,
 
     clipboard: Option<GlobalRef>,
     set_clip: Option<(JMethodID, usize)>,
@@ -147,6 +149,27 @@ impl<'local> InputHandles<'local> {
         let key = env.find_class("android/view/KeyEvent").ok()?;
         let key_ctor = env.get_method_id(&key, "<init>", "(JJIIIIII)V").ok()?;
 
+        let surface_control = env.find_class("android/view/SurfaceControl").ok().and_then(|class| {
+            let ids = env.get_static_method_id(&class, "getPhysicalDisplayIds", "()[J");
+            let token = env.get_static_method_id(
+                &class,
+                "getPhysicalDisplayToken",
+                "(J)Landroid/os/IBinder;",
+            );
+            let power = env.get_static_method_id(
+                &class,
+                "setDisplayPowerMode",
+                "(Landroid/os/IBinder;I)V",
+            );
+            match (ids, token, power) {
+                (Ok(ids), Ok(token), Ok(power)) => Some((class, ids, token, power)),
+                _ => {
+                    let _ = env.exception_clear();
+                    None
+                }
+            }
+        });
+
         let mut handles = Self {
             manager,
             inject,
@@ -166,6 +189,7 @@ impl<'local> InputHandles<'local> {
             coords_size,
             key,
             key_ctor,
+            surface_control,
             clipboard: None,
             set_clip: None,
             get_clip: None,
@@ -597,6 +621,63 @@ impl<'local> InputHandles<'local> {
         let result = self.inject_event(env, &event);
         let _ = env.call_method(&event, "recycle", "()V", &[]);
         result
+    }
+
+    /// Turn the physical display on/off through `SurfaceControl` (Android 14+
+    /// exposes the display ids there; older trees also have the delegate).
+    pub fn set_display_power(
+        &mut self,
+        env: &mut JNIEnv<'local>,
+        mode: i32,
+    ) -> Result<(), String> {
+        let Some((class, ids, token, power)) = &self.surface_control else {
+            return Err("display power API unavailable".to_owned());
+        };
+        let ids = unsafe {
+            env.call_static_method_unchecked(class, *ids, ReturnType::Array, &[])
+        }
+        .map_err(|error| error.to_string())?
+        .l()
+        .map_err(|error| error.to_string())?;
+        let ids = JLongArray::from(ids);
+        let len = env
+            .get_array_length(&ids)
+            .map_err(|error| error.to_string())?;
+        let mut raw = vec![0i64; len as usize];
+        env.get_long_array_region(&ids, 0, &mut raw)
+            .map_err(|error| error.to_string())?;
+        let mut any = false;
+        for id in raw {
+            let token = unsafe {
+                env.call_static_method_unchecked(
+                    class,
+                    *token,
+                    ReturnType::Object,
+                    &[JValue::Long(id).as_jni()],
+                )
+            }
+            .map_err(|error| error.to_string())?
+            .l()
+            .map_err(|error| error.to_string())?;
+            if token.is_null() {
+                continue;
+            }
+            unsafe {
+                env.call_static_method_unchecked(
+                    class,
+                    *power,
+                    ReturnType::Primitive(Primitive::Void),
+                    &[JValue::Object(&token).as_jni(), JValue::Int(mode).as_jni()],
+                )
+            }
+            .map_err(|error| error.to_string())?;
+            any = true;
+        }
+        if any {
+            Ok(())
+        } else {
+            Err("no physical display token".to_owned())
+        }
     }
 
     pub fn set_clipboard(

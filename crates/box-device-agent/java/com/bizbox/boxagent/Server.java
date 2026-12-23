@@ -31,9 +31,6 @@ import java.nio.charset.StandardCharsets;
 public final class Server {
     private Server() {}
 
-    private static Method sGetPhysicalDisplayIds;
-    private static Method sGetPhysicalDisplayToken;
-    private static Method sSetDisplayPowerMethod;
     private static Method sSysPropGet;
     private static UiAutomation sUiAutomation;
     private static volatile long sUiGeneration = 0;
@@ -151,20 +148,6 @@ public final class Server {
             sSysPropGet = sp.getMethod("get", String.class);
         } catch (Throwable ignored) {}
 
-        for (String className : new String[]{"com.android.server.display.DisplayControl", "android.view.SurfaceControl"}) {
-            try {
-                Class<?> displayControl = loadDisplayControl(className);
-                Method ids = displayControl.getMethod("getPhysicalDisplayIds");
-                Method token = displayControl.getMethod("getPhysicalDisplayToken", long.class);
-                Class<?> surfaceControl = Class.forName("android.view.SurfaceControl");
-                sSetDisplayPowerMethod = surfaceControl.getMethod("setDisplayPowerMode", IBinder.class, int.class);
-                sGetPhysicalDisplayIds = ids;
-                sGetPhysicalDisplayToken = token;
-                break;
-            } catch (Throwable ignored) {}
-        }
-
-
         if (useUiAutomation) {
             try {
                 HandlerThread ht = new HandlerThread("box-uiautomation");
@@ -216,28 +199,6 @@ public final class Server {
             sShellIn = new BufferedWriter(new OutputStreamWriter(proc.getOutputStream(), StandardCharsets.UTF_8));
             sShellOut = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8));
         } catch (Throwable ignored) {}
-    }
-
-    private static Class<?> loadDisplayControl(String name) throws ReflectiveOperationException {
-        try {
-            return Class.forName(name);
-        } catch (ClassNotFoundException missing) {
-            if (!"com.android.server.display.DisplayControl".equals(name)) throw missing;
-            // Android 14+ hosts this API and its JNI outside the app-process classpath.
-            String classpath = System.getenv("SYSTEMSERVERCLASSPATH");
-            if (classpath == null || classpath.isEmpty()) throw missing;
-            Class<?> factory = Class.forName("com.android.internal.os.ClassLoaderFactory");
-            Method create = factory.getDeclaredMethod("createClassLoader",
-                    String.class, String.class, String.class, ClassLoader.class,
-                    int.class, boolean.class, String.class);
-            ClassLoader loader = (ClassLoader) create.invoke(null, classpath, null, null,
-                    Server.class.getClassLoader(), 0, true, null);
-            Class<?> control = loader.loadClass(name);
-            Method load = Runtime.class.getDeclaredMethod("loadLibrary0", Class.class, String.class);
-            load.setAccessible(true);
-            load.invoke(Runtime.getRuntime(), control, "android_servers");
-            return control;
-        }
     }
 
     private static int sFramePhysW = 0;
@@ -472,33 +433,6 @@ public final class Server {
                 ((android.hardware.display.VirtualDisplay) display).release();
             }
         } catch (Throwable ignored) {}
-    }
-
-    public static boolean setDisplayPower(int mode) {
-        try {
-            if (sGetPhysicalDisplayIds == null || sGetPhysicalDisplayToken == null
-                    || sSetDisplayPowerMethod == null) {
-                System.err.println("box-agent: physical display power API unavailable");
-                return false;
-            }
-            long[] ids = (long[]) sGetPhysicalDisplayIds.invoke(null);
-            if (ids == null || ids.length == 0) return false;
-            boolean anyOk = false;
-            for (long id : ids) {
-                IBinder token = (IBinder) sGetPhysicalDisplayToken.invoke(null, id);
-                if (token != null) {
-                    sSetDisplayPowerMethod.invoke(null, token, mode);
-                    anyOk = true;
-                }
-            }
-            return anyOk;
-        } catch (Throwable t) {
-            System.err.println("box-agent: display power failed: " + t);
-            if (t.getCause() != null) {
-                System.err.println("box-agent: display power cause: " + t.getCause());
-            }
-            return false;
-        }
     }
 
     /** #2: Warm frame GetFrame (Rust AImageReader for 720p, UiAutomation.takeScreenshot otherwise). */

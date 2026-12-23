@@ -676,7 +676,6 @@ mod android_bridge {
     struct JniHandler<'local> {
         env: JNIEnv<'local>,
         class: JClass<'local>,
-        m_power: JStaticMethodID,
         m_exec_shell: JStaticMethodID,
         m_get_frame: JStaticMethodID,
         m_ui_events: Option<JStaticMethodID>,
@@ -696,7 +695,6 @@ mod android_bridge {
 
     impl<'local> JniHandler<'local> {
         fn new(mut env: JNIEnv<'local>, class: JClass<'local>) -> Result<Self, String> {
-            let m_power = env.get_static_method_id(&class, "setDisplayPower", "(I)Z").map_err(|e| e.to_string())?;
             let m_exec_shell = env.get_static_method_id(&class, "execShell", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_get_frame = env.get_static_method_id(&class, "getFrame", "(III)[B").map_err(|e| e.to_string())?;
             // Optional lookups must clear their pending exception: a failed
@@ -727,7 +725,7 @@ mod android_bridge {
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
             let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
             let input = crate::jni_input::InputHandles::new(&mut env);
-            Ok(Self { env, class, m_power, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            Ok(Self { env, class, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
@@ -1044,18 +1042,12 @@ mod android_bridge {
 
     impl<'local> ControlHandler for JniHandler<'local> {
         fn set_display_power(&mut self, mode: DisplayPowerMode) -> Result<(), String> {
-            let res = unsafe {
-                self.env.call_static_method_unchecked(
-                    &self.class,
-                    self.m_power,
-                    ReturnType::Primitive(Primitive::Boolean),
-                    &[JValue::Int(mode as i32).as_jni()],
-                )
-            }
-            .map_err(|e| e.to_string())?;
-            if res.z().unwrap_or(false) { Ok(()) } else { Err("setDisplayPower false".to_owned()) }
+            let Self { env, input, .. } = self;
+            input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .set_display_power(env, mode as i32)
         }
-
         fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), String> {
             let Self { env, input, .. } = self;
             input
