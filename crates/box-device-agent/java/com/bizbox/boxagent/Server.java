@@ -72,7 +72,6 @@ public final class Server {
     }
 
     private static void run(String libPath, String ctrlSocket, String vidSocket, String audSocket, int maxSize) {
-        prepareLooper();
         System.load(libPath);
 
         if (!vidSocket.isEmpty()) {
@@ -104,13 +103,6 @@ public final class Server {
             System.err.println("box-agent nativeStartServer failed: " + rc);
         }
         System.exit(rc);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void prepareLooper() {
-        if (Looper.getMainLooper() == null) {
-            Looper.prepareMainLooper();
-        }
     }
 
     private static int sFramePhysW = 0;
