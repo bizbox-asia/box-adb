@@ -586,11 +586,8 @@ mod android_bridge {
         m_scroll: JStaticMethodID,
         m_mouse: JStaticMethodID,
         m_ui: JStaticMethodID,
-        m_ui_bin: JStaticMethodID,
-        m_ui_snapshot: JStaticMethodID,
         m_get_clip: JStaticMethodID,
         m_exec_shell: JStaticMethodID,
-        m_find_ui: JStaticMethodID,
         m_get_frame: JStaticMethodID,
         m_ui_events: Option<JStaticMethodID>,
         m_ui_reset: Option<JStaticMethodID>,
@@ -616,11 +613,8 @@ mod android_bridge {
             let m_scroll = env.get_static_method_id(&class, "injectScroll", "(IIII)Z").map_err(|e| e.to_string())?;
             let m_mouse = env.get_static_method_id(&class, "injectMouse", "(IIII)Z").map_err(|e| e.to_string())?;
             let m_ui = env.get_static_method_id(&class, "getUiTreeJson", "()Ljava/lang/String;").map_err(|e| e.to_string())?;
-            let m_ui_bin = env.get_static_method_id(&class, "getUiTreeBin", "()[B").map_err(|e| e.to_string())?;
-            let m_ui_snapshot = env.get_static_method_id(&class, "getUiSnapshot", "(Z)[B").map_err(|e| e.to_string())?;
             let m_get_clip = env.get_static_method_id(&class, "getClipboard", "()Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_exec_shell = env.get_static_method_id(&class, "execShell", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
-            let m_find_ui = env.get_static_method_id(&class, "findUiNodeJson", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_get_frame = env.get_static_method_id(&class, "getFrame", "(III)[B").map_err(|e| e.to_string())?;
             // Optional lookups must clear their pending exception: a failed
             // GetStaticMethodID otherwise poisons every later JNI call.
@@ -649,7 +643,7 @@ mod android_bridge {
             let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
             let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
-            Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_ui, m_ui_bin, m_ui_snapshot, m_get_clip, m_exec_shell, m_find_ui, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_ui, m_get_clip, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
@@ -670,6 +664,32 @@ mod android_bridge {
                 .map_err(|e| e.to_string())?;
                 Ok(res.j().map_err(|e| e.to_string())?.max(0) as u64)
             })
+        }
+
+        /// Walk with the Rust-owned cache unless `refresh` is set.
+        fn current_ui_snapshot_with(
+            &mut self,
+            refresh: bool,
+        ) -> Result<box_proto::UiSnapshotV2, String> {
+            if !self.rust_walker_enabled() {
+                return Err("the Java facade does not expose the UI tree".to_owned());
+            }
+            let generation = self.ui_generation().ok();
+            if !refresh
+                && let (Some(generation), Some((cached, snapshot))) = (generation, &self.ui_cache)
+                && *cached == generation
+            {
+                return Ok(snapshot.clone());
+            }
+            let snapshot = ui_walk::walk_ui_tree(self)?;
+            if let Some(generation) = generation {
+                self.ui_cache = Some((generation, snapshot.clone()));
+            }
+            Ok(snapshot)
+        }
+
+        fn current_ui_snapshot(&mut self) -> Result<box_proto::UiSnapshotV2, String> {
+            self.current_ui_snapshot_with(false)
         }
 
         fn rust_walker_enabled(&self) -> bool {
@@ -1052,16 +1072,13 @@ mod android_bridge {
         }
 
         fn get_ui_tree_bin(&mut self) -> Result<Vec<u8>, String> {
-            let m = self.m_ui_bin;
-            self.in_frame(|env, class| {
-                let res = unsafe {
-                    env.call_static_method_unchecked(class, m, ReturnType::Object, &[])
-                }
-                .map_err(|e| e.to_string())?;
-                let obj = res.l().map_err(|e| e.to_string())?;
-                let arr = JByteArray::from(obj);
-                env.convert_byte_array(arr).map_err(|e| e.to_string())
-            })
+            let snapshot = self.current_ui_snapshot()?;
+            box_proto::encode_ui_bin_v2(
+                snapshot.active_package.as_deref(),
+                &snapshot.windows,
+                &snapshot.nodes,
+            )
+            .map_err(|error| error.to_string())
         }
 
         fn get_ui_events(&mut self, since: u64) -> Result<Vec<u8>, String> {
@@ -1118,43 +1135,8 @@ mod android_bridge {
         }
 
         fn get_ui_snapshot(&mut self, refresh: bool) -> Result<Vec<u8>, String> {
-            if self.rust_walker_enabled() {
-                // Rust owns the walk and the cache: an unchanged generation
-                // means the last snapshot is still valid.
-                let generation = self.ui_generation().ok();
-                if !refresh
-                    && let (Some(generation), Some((cached, snapshot))) =
-                        (generation, &self.ui_cache)
-                    && *cached == generation
-                {
-                    return box_proto::encode_ui_snapshot_v2(snapshot)
-                        .map_err(|error| error.to_string());
-                }
-                if let Ok(snapshot) = ui_walk::walk_ui_tree(self) {
-                    if let Some(generation) = generation {
-                        self.ui_cache = Some((generation, snapshot.clone()));
-                    }
-                    return box_proto::encode_ui_snapshot_v2(&snapshot)
-                        .map_err(|error| error.to_string());
-                }
-            }
-            let m = self.m_ui_snapshot;
-            self.in_frame(|env, class| {
-                let result = unsafe {
-                    env.call_static_method_unchecked(
-                        class,
-                        m,
-                        ReturnType::Object,
-                        &[JValue::Bool(u8::from(refresh)).as_jni()],
-                    )
-                }
-                .map_err(|e| e.to_string())?;
-                let data = JByteArray::from(result.l().map_err(|e| e.to_string())?);
-                if data.is_null() {
-                    return Err("Android could not snapshot the active window".to_owned());
-                }
-                env.convert_byte_array(data).map_err(|e| e.to_string())
-            })
+            let snapshot = self.current_ui_snapshot_with(refresh)?;
+            box_proto::encode_ui_snapshot_v2(&snapshot).map_err(|error| error.to_string())
         }
 
         fn get_clipboard(&mut self) -> Result<String, String> {
@@ -1213,32 +1195,14 @@ mod android_bridge {
         }
 
         fn find_ui_node(&mut self, query: &str) -> Result<String, String> {
-            if self.rust_walker_enabled() {
-                // Selector parsing and the early-exit walk live in Rust.
-                let selector = Selector::parse(query);
-                match ui_walk::find_ui_node(self, &selector) {
-                    Ok(Some(found)) => return Ok(ui_walk::found_node_json(&found)),
-                    Ok(None) => return Ok("[]".to_owned()),
-                    Err(_) => {}
-                }
+            if !self.rust_walker_enabled() {
+                return Err("the Java facade does not expose the UI tree".to_owned());
             }
-            let m = self.m_find_ui;
-            self.in_frame(|env, class| {
-                let jq = env.new_string(query).map_err(|e| e.to_string())?;
-                let res = unsafe {
-                    env.call_static_method_unchecked(
-                        class,
-                        m,
-                        ReturnType::Object,
-                        &[JValue::Object(&jq).as_jni()],
-                    )
-                }
-                .map_err(|e| e.to_string())?;
-                let obj = res.l().map_err(|e| e.to_string())?;
-                let jstr = JString::from(obj);
-                let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
-                Ok(s)
-            })
+            let selector = Selector::parse(query);
+            match ui_walk::find_ui_node(self, &selector).map_err(|error| error)? {
+                Some(found) => Ok(ui_walk::found_node_json(&found)),
+                None => Ok("[]".to_owned()),
+            }
         }
 
         fn perform_ui_node(
