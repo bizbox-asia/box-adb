@@ -258,6 +258,34 @@ impl ControlMsg {
                 ),
             }),
             0x1E => Ok(Self::UiEvents(read_prefixed_slice(body, 1)?.to_vec())),
+            0x1F => {
+                if body.len() < 5 {
+                    return Err(ProtoError::Truncated);
+                }
+                let action = u32::from_be_bytes([body[1], body[2], body[3], body[4]]);
+                let query = read_prefixed_slice(body, 5)?;
+                let text_offset = 5 + 4 + query.len();
+                let text = read_prefixed_slice(body, text_offset)?;
+                Ok(Self::UiPerform {
+                    query: std::str::from_utf8(query)
+                        .map_err(|_| ProtoError::InvalidUtf8)?
+                        .to_owned(),
+                    action,
+                    text: std::str::from_utf8(text)
+                        .map_err(|_| ProtoError::InvalidUtf8)?
+                        .to_owned(),
+                })
+            }
+            0x20 => {
+                if body.len() < 2 {
+                    return Err(ProtoError::Truncated);
+                }
+                let ok = body[1] != 0;
+                let node = std::str::from_utf8(read_prefixed_slice(body, 2)?)
+                    .map_err(|_| ProtoError::InvalidUtf8)?
+                    .to_owned();
+                Ok(Self::UiPerformed { ok, node })
+            }
             0x1A => Ok(Self::OperationError(
                 std::str::from_utf8(&body[1..])
                     .map_err(|_| ProtoError::InvalidUtf8)?

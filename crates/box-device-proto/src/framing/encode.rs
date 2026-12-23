@@ -210,6 +210,25 @@ impl ControlMsg {
                 body.extend_from_slice(&len.to_be_bytes());
                 body.extend_from_slice(data);
             }
+            Self::UiPerform { query, action, text } => {
+                body.push(0x1F);
+                body.extend_from_slice(&action.to_be_bytes());
+                for value in [query, text] {
+                    let bytes = value.as_bytes();
+                    let len = u32::try_from(bytes.len())
+                        .map_err(|_| ProtoError::Oversized(bytes.len()))?;
+                    body.extend_from_slice(&len.to_be_bytes());
+                    body.extend_from_slice(bytes);
+                }
+            }
+            Self::UiPerformed { ok, node } => {
+                body.push(0x20);
+                body.push(u8::from(*ok));
+                let bytes = node.as_bytes();
+                let len = u32::try_from(bytes.len()).map_err(|_| ProtoError::Oversized(bytes.len()))?;
+                body.extend_from_slice(&len.to_be_bytes());
+                body.extend_from_slice(bytes);
+            }
             Self::OperationError(message) => {
                 let bytes = message.as_bytes();
                 if bytes.len() + 1 > MAX_FRAME_SIZE {

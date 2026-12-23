@@ -200,6 +200,43 @@ pub(crate) fn found_label(node: &FoundNode) -> String {
     "-".to_owned()
 }
 
+/// Parse `act-text <query> <action> [text] [serial]`: the text argument is
+/// only consumed by `set-text`, otherwise the 4th argument is the serial.
+pub(crate) fn parse_act_args(args: &[String]) -> Result<(&str, u32, &str, Option<&str>), String> {
+    let usage = "usage: act-text <query> <action> [text] [serial_or_alias]";
+    let query = args.get(1).map(String::as_str).ok_or(usage)?;
+    let name = args.get(2).map(String::as_str).ok_or(usage)?;
+    let action = box_proto::parse_ui_action(name).ok_or_else(|| {
+        format!("unknown UI action {name:?} (try click, long-click, set-text, scroll-forward, ...)")
+    })?;
+    let extra = args.get(3).map(String::as_str);
+    if action == box_proto::UI_ACTION_SET_TEXT {
+        Ok((query, action, extra.unwrap_or(""), args.get(4).map(String::as_str)))
+    } else {
+        Ok((query, action, "", extra))
+    }
+}
+
+/// Perform a semantic action on the first matching node and format the result.
+pub(crate) fn act_on_node(
+    remote: &mut RemoteClient,
+    query: &str,
+    action: u32,
+    text: &str,
+) -> Result<String, String> {
+    let (ok, node) = remote
+        .perform_ui_node(query, action, text)
+        .map_err(|e| format!("{e:?}"))?;
+    let label = parse_found_node(&node)
+        .map(|found| found_label(&found))
+        .unwrap_or_else(|| "-".to_owned());
+    let name = box_proto::ui_action_names(action)
+        .first()
+        .copied()
+        .unwrap_or("action");
+    Ok(format!("{name} ok={ok} node={label}"))
+}
+
 /// Search the live accessibility tree on-device (no cached snapshot).
 pub(crate) fn find_node_fast(
     remote: &mut RemoteClient,
@@ -212,6 +249,25 @@ pub(crate) fn find_node_fast(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_act_text_arguments() {
+        let args = |parts: &[&str]| parts.iter().map(|part| part.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            parse_act_args(&args(&["act-text", "id=save", "click"])),
+            Ok(("id=save", box_proto::UI_ACTION_CLICK, "", None))
+        );
+        assert_eq!(
+            parse_act_args(&args(&["act-text", "id=save", "click", "SERIAL"])),
+            Ok(("id=save", box_proto::UI_ACTION_CLICK, "", Some("SERIAL")))
+        );
+        assert_eq!(
+            parse_act_args(&args(&["act-text", "id=field", "set-text", "hello", "SERIAL"])),
+            Ok(("id=field", box_proto::UI_ACTION_SET_TEXT, "hello", Some("SERIAL")))
+        );
+        assert!(parse_act_args(&args(&["act-text", "id=field", "boom"])).is_err());
+        assert!(parse_act_args(&args(&["act-text"])).is_err());
+    }
 
     #[test]
     fn parses_live_found_node_json() {

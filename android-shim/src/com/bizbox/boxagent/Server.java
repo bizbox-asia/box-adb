@@ -1060,6 +1060,8 @@ public final class Server {
     private static final int UI_ACTION_EXPAND = 1 << 6;
     private static final int UI_ACTION_COLLAPSE = 1 << 7;
     private static final int UI_ACTION_DISMISS = 1 << 8;
+    private static final int UI_ACTION_CHECK = 1 << 9;
+    private static final int UI_ACTION_UNCHECK = 1 << 10;
     private static final int UI_ACTION_SELECT = 1 << 11;
     private static final int UI_ACTION_FOCUS = 1 << 12;
     private static final int UI_ACTION_COPY = 1 << 13;
@@ -1239,6 +1241,18 @@ public final class Server {
             case UI_ACTION_SHOW_ON_SCREEN:
                 return node.performAction(
                     AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+            case UI_ACTION_EXPAND:
+                return node.performAction(AccessibilityNodeInfo.ACTION_EXPAND);
+            case UI_ACTION_COLLAPSE:
+                return node.performAction(AccessibilityNodeInfo.ACTION_COLLAPSE);
+            case UI_ACTION_DISMISS:
+                return node.performAction(AccessibilityNodeInfo.ACTION_DISMISS);
+            case UI_ACTION_COPY:
+                return node.performAction(AccessibilityNodeInfo.ACTION_COPY);
+            case UI_ACTION_PASTE:
+                return node.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+            case UI_ACTION_CUT:
+                return node.performAction(AccessibilityNodeInfo.ACTION_CUT);
             case UI_ACTION_SET_TEXT:
                 android.os.Bundle args = new android.os.Bundle();
                 args.putCharSequence(
