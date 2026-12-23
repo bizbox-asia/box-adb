@@ -22,55 +22,95 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
     let serial_opt = args.get("serial").and_then(Value::as_str);
     match name {
         "box_ui_snapshot" => {
-            let refresh = args.get("refresh").and_then(Value::as_bool).unwrap_or(false);
+            let refresh = args
+                .get("refresh")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let want_delta = args.get("delta").and_then(Value::as_bool).unwrap_or(false);
             let since = args.get("since").and_then(Value::as_u64);
-            let snapshot = with_cached_remote_with_serial(serial_opt, |r| r.get_ui_snapshot(refresh).map_err(|e| format!("{e:?}")));
+            let snapshot = with_cached_remote_with_serial(serial_opt, |r| {
+                r.get_ui_snapshot_v2(refresh)
+                    .or_else(|_| r.get_ui_tree_bin_v2())
+                    .map_err(|e| format!("{e:?}"))
+            });
             match snapshot {
-                Ok((serial, snapshot)) => Ok(crate::snapshot_delta::snapshot_reply(
-                    &serial,
-                    snapshot.nodes,
-                    snapshot.active_package,
-                    "fast_socket",
-                    refresh,
-                    want_delta,
-                    since,
-                )),
+                Ok((serial, snapshot)) => {
+                    let box_proto::UiSnapshotV2 {
+                        active_package,
+                        activity,
+                        windows,
+                        nodes,
+                    } = snapshot;
+                    let windows: Vec<Value> = windows
+                        .iter()
+                        .map(|w| {
+                            json!({
+                                "id": w.id, "type": w.kind_name(), "layer": w.layer,
+                                "active": w.active, "focused": w.focused,
+                                "bounds": w.bounds, "title": w.title,
+                            })
+                        })
+                        .collect();
+                    let mut reply = crate::snapshot_delta::snapshot_reply(
+                        &serial,
+                        nodes.iter().map(|n| n.to_v1()).collect(),
+                        active_package,
+                        "fast_socket_v2",
+                        refresh,
+                        want_delta,
+                        since,
+                    );
+                    reply["activity"] = json!(activity);
+                    reply["windows"] = json!(windows);
+                    Ok(reply)
+                }
                 Err(_) => {
-                    match with_cached_remote(serial_opt, |r| r.get_ui_tree_bin().map_err(|e| format!("{e:?}"))) {
-                        Ok(nodes) => Ok(json!({ "nodes": snapshot_nodes(nodes), "active_package": Value::Null,
-                            "transport": "legacy_socket", "refresh_applied": false })),
+                    match with_cached_remote(serial_opt, |r| {
+                        r.get_ui_tree_bin().map_err(|e| format!("{e:?}"))
+                    }) {
+                        Ok(nodes) => Ok(
+                            json!({ "nodes": snapshot_nodes(nodes), "active_package": Value::Null,
+                            "transport": "legacy_socket", "refresh_applied": false }),
+                        ),
                         Err(_) => {
                             let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
                             let serial = pick_serial(&client, serial_opt)?;
-                            let nodes = dump_ui_via_adb(&client, &serial).map_err(|e| e.to_string())?;
+                            let nodes =
+                                dump_ui_via_adb(&client, &serial).map_err(|e| e.to_string())?;
                             let nodes: Vec<Value> = nodes.into_iter().filter(|n| n.clickable || !n.text.is_empty() || !n.content_desc.is_empty())
                                 .map(|n| json!({
                                     "id": n.resource_id, "text": n.text, "desc": n.content_desc, "clickable": n.clickable,
                                     "center": n.bounds.map(Rect::center),
                                 })).collect();
-                            Ok(json!({ "nodes": nodes, "active_package": Value::Null, "transport": "adb",
-                                "refresh_applied": refresh }))
+                            Ok(
+                                json!({ "nodes": nodes, "active_package": Value::Null, "transport": "adb",
+                                "refresh_applied": refresh }),
+                            )
                         }
                     }
                 }
             }
         }
         "box_ui_find" => {
-            let query = args.get("query").and_then(Value::as_str).ok_or("missing 'query'")?;
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
+                .ok_or("missing 'query'")?;
             let nodes = with_cached_remote(serial_opt, |r| {
                 let raw = r.find_ui_node(query).map_err(|e| format!("{e:?}"))?;
                 parse_agent_ui_json(&raw)
             })?;
             let out: Vec<Value> = nodes
                 .into_iter()
-                .map(|n| json!({
-                    "id": n.resource_id,
-                    "text": n.text,
-                    "desc": n.content_desc,
-                    "clickable": n.clickable,
-                    "center": n.bounds.map(|b| b.center()),
-                }))
+                .map(|n| {
+                    json!({
+                        "id": n.resource_id,
+                        "text": n.text,
+                        "desc": n.content_desc,
+                        "clickable": n.clickable,
+                        "center": n.bounds.map(|b| b.center()),
+                    })
+                })
                 .collect();
             Ok(json!({ "matches": out }))
         }
@@ -81,8 +121,14 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
                 args.get("x").and_then(Value::as_i64),
                 args.get("y").and_then(Value::as_i64),
             ) {
-                let x = i32::try_from(x).ok().filter(|&v| v >= 0).ok_or("invalid 'x' coordinate")?;
-                let y = i32::try_from(y).ok().filter(|&v| v >= 0).ok_or("invalid 'y' coordinate")?;
+                let x = i32::try_from(x)
+                    .ok()
+                    .filter(|&v| v >= 0)
+                    .ok_or("invalid 'x' coordinate")?;
+                let y = i32::try_from(y)
+                    .ok()
+                    .filter(|&v| v >= 0)
+                    .ok_or("invalid 'y' coordinate")?;
                 (x, y)
             } else {
                 let (pred, pred_query) = selector(args)?;
@@ -96,7 +142,8 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
                     }
                     let all_raw = r.get_ui_tree().map_err(|e| format!("{e:?}"))?;
                     let all_nodes = parse_agent_ui_json(&all_raw)?;
-                    Ok(find_first(&all_nodes, &pred).and_then(|n| n.bounds.map(|b| b.jittered_point(seed))))
+                    Ok(find_first(&all_nodes, &pred)
+                        .and_then(|n| n.bounds.map(|b| b.jittered_point(seed))))
                 });
                 match fast_hit {
                     Ok(Some(pt)) => pt,
@@ -106,14 +153,23 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
                         let serial = pick_serial(&client, serial_opt)?;
                         let nodes = dump_ui_via_adb(&client, &serial).map_err(|e| e.to_string())?;
                         let found = find_first(&nodes, &pred).ok_or("element not found")?;
-                        found.bounds.ok_or("element has no bounds")?.jittered_point(1)
+                        found
+                            .bounds
+                            .ok_or("element has no bounds")?
+                            .jittered_point(1)
                     }
                 }
             };
-            if with_cached_remote(serial_opt, |r| r.tap_fast(tx, ty).map_err(|e| format!("{e:?}"))).is_err() {
+            if with_cached_remote(serial_opt, |r| {
+                r.tap_fast(tx, ty).map_err(|e| format!("{e:?}"))
+            })
+            .is_err()
+            {
                 let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
                 let serial = pick_serial(&client, serial_opt)?;
-                client.shell(&serial, &format!("input tap {tx} {ty}")).map_err(|e| e.to_string())?;
+                client
+                    .shell(&serial, &format!("input tap {tx} {ty}"))
+                    .map_err(|e| e.to_string())?;
             }
             Ok(json!({ "tapped": [tx, ty] }))
         }
@@ -121,7 +177,8 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
             static ACT_SEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
             let params = ActParams::parse(args)?;
             let seed = ACT_SEED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let fast = with_cached_remote_with_serial(serial_opt, |r| Ok(act_on_remote(r, &params, seed)));
+            let fast =
+                with_cached_remote_with_serial(serial_opt, |r| Ok(act_on_remote(r, &params, seed)));
             let fast_error = match fast {
                 Ok((_serial, Ok(value))) => return Ok(value),
                 Ok((_serial, Err(ActFailure::Rejected(message)))) => return Err(message),
@@ -138,14 +195,40 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
 }
 
 fn selector<'a>(args: &'a Value) -> Result<(By<'a>, &'a str), String> {
+    let mut predicates = Vec::new();
+    let mut label = None;
+    let mut push = |predicate: By<'a>, value: &'a str| {
+        predicates.push(predicate);
+        label.get_or_insert(value);
+    };
     if let Some(id) = args.get("id_suffix").and_then(Value::as_str) {
-        Ok((By::IdSuffix(id), id))
-    } else if let Some(text) = args.get("text_contains").and_then(Value::as_str) {
-        Ok((By::TextContains(text), text))
-    } else if let Some(desc) = args.get("desc_contains").and_then(Value::as_str) {
-        Ok((By::DescContains(desc), desc))
+        push(By::IdSuffix(id), id);
+    }
+    if let Some(id) = args.get("id_contains").and_then(Value::as_str) {
+        push(By::IdContains(id), id);
+    }
+    if let Some(text) = args.get("text_contains").and_then(Value::as_str) {
+        push(By::TextContains(text), text);
+    }
+    if let Some(desc) = args.get("desc_contains").and_then(Value::as_str) {
+        push(By::DescContains(desc), desc);
+    }
+    if let Some(class) = args.get("class_contains").and_then(Value::as_str) {
+        push(By::ClassContains(class), class);
+    }
+    let Some(label) = label else {
+        return Err(
+            "provide (x,y) or one of id_suffix/id_contains/text_contains/desc_contains/class_contains"
+                .to_owned(),
+        );
+    };
+    if let Some(enabled) = args.get("enabled").and_then(Value::as_bool) {
+        predicates.push(By::Enabled(enabled));
+    }
+    if predicates.len() == 1 {
+        Ok((predicates.pop().unwrap(), label))
     } else {
-        Err("provide (x,y) or one of id_suffix/text_contains/desc_contains".to_owned())
+        Ok((By::All(predicates), label))
     }
 }
 
@@ -518,4 +601,33 @@ fn act_via_adb(serial_opt: Option<&str>, params: &ActParams) -> Result<Value, St
         );
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod selector_tests {
+    use super::selector;
+    use box_ui::By;
+    use serde_json::json;
+
+    #[test]
+    fn selector_supports_the_extended_predicates() {
+        let args = json!({
+            "id_suffix": "send",
+            "class_contains": "Button",
+            "enabled": true
+        });
+        let (by, label) = selector(&args).unwrap();
+        assert_eq!(label, "send");
+        assert!(matches!(by, By::All(_)));
+
+        let args = json!({"text_contains": "Like"});
+        let (by, label) = selector(&args).unwrap();
+        assert_eq!(label, "Like");
+        assert!(matches!(by, By::TextContains("Like")));
+
+        let args = json!({"enabled": true});
+        assert!(selector(&args).is_err());
+        let args = json!({"x": 1, "y": 2});
+        assert!(selector(&args).is_err());
+    }
 }

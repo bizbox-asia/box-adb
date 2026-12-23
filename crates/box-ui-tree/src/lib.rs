@@ -1,5 +1,7 @@
 //! UIAutomator XML parser, bounds/jitter math, and Selector DSL for Pixel 5 automation.
 
+pub mod mirror;
+
 use box_adb::{AdbClient, AdbError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,11 +83,15 @@ pub struct UiNode {
 pub enum By<'a> {
     Id(&'a str),
     IdSuffix(&'a str),
+    IdContains(&'a str),
     Text(&'a str),
     TextContains(&'a str),
     Desc(&'a str),
     DescContains(&'a str),
+    Class(&'a str),
+    ClassContains(&'a str),
     Clickable(bool),
+    Enabled(bool),
     All(Vec<By<'a>>),
 }
 
@@ -94,11 +100,15 @@ impl<'a> By<'a> {
         match self {
             Self::Id(id) => node.resource_id == *id,
             Self::IdSuffix(suffix) => node.resource_id.ends_with(suffix),
+            Self::IdContains(sub) => node.resource_id.contains(sub),
             Self::Text(t) => node.text == *t,
             Self::TextContains(sub) => node.text.contains(sub),
             Self::Desc(d) => node.content_desc == *d,
             Self::DescContains(sub) => node.content_desc.contains(sub),
+            Self::Class(class) => node.class_name == *class,
+            Self::ClassContains(sub) => node.class_name.contains(sub),
             Self::Clickable(c) => node.clickable == *c,
+            Self::Enabled(e) => node.enabled == *e,
             Self::All(preds) => preds.iter().all(|p| p.matches(node)),
         }
     }
@@ -129,7 +139,10 @@ pub fn parse_ui_nodes(xml: &str) -> Vec<UiNode> {
             break;
         }
         if rest.starts_with("<node")
-            && rest.as_bytes().get(5).is_some_and(|b| b.is_ascii_whitespace() || *b == b'/' || *b == b'>')
+            && rest
+                .as_bytes()
+                .get(5)
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'/' || *b == b'>')
         {
             let tag_body = &rest[5..];
             let Some(end) = find_tag_end(tag_body) else {
@@ -247,7 +260,9 @@ fn unescape_xml(s: &str) -> String {
                 "quot" => Some('"'),
                 "apos" => Some('\''),
                 _ if entity.starts_with("#x") || entity.starts_with("#X") => {
-                    u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
                 }
                 _ if entity.starts_with('#') => {
                     entity[1..].parse::<u32>().ok().and_then(char::from_u32)
@@ -316,7 +331,15 @@ mod tests {
         assert!(reply.clickable);
 
         let recent = find_first(&nodes, &By::Text("Recent posts")).unwrap();
-        assert_eq!(recent.bounds, Some(Rect { left: 44, top: 339, right: 294, bottom: 387 }));
+        assert_eq!(
+            recent.bounds,
+            Some(Rect {
+                left: 44,
+                top: 339,
+                right: 294,
+                bottom: 387
+            })
+        );
 
         let combined = find_first(
             &nodes,
@@ -324,6 +347,27 @@ mod tests {
         );
         assert!(combined.is_some());
         assert!(find_first(&nodes, &By::Text("NonExistent")).is_none());
+    }
+
+    #[test]
+    fn t3_05_extended_selector_matching() {
+        let nodes = parse_ui_nodes(SAMPLE_XML);
+        let reply = find_first(&nodes, &By::IdContains("ufi_reply")).unwrap();
+        assert!(By::Enabled(true).matches(reply));
+        assert!(!By::Enabled(false).matches(reply));
+
+        let recent = find_first(&nodes, &By::Text("Recent posts")).unwrap();
+        assert!(By::ClassContains("TextView").matches(recent));
+        assert!(!By::Class("android.widget.Button").matches(recent));
+
+        assert!(
+            By::All(vec![
+                By::IdSuffix("feed_post_ufi_reply_button"),
+                By::DescContains("Reply"),
+                By::Enabled(true),
+            ])
+            .matches(reply)
+        );
     }
 
     #[test]

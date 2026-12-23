@@ -208,22 +208,44 @@ fn control_processes(output: &str) -> Result<Vec<String>, String> {
     Ok(sockets)
 }
 
+fn control_running(adb: &AdbClient, serial: &str, socket: &str) -> Result<bool, String> {
+    Ok(control_processes(&checked_shell(adb, serial, "ps -A -o ARGS")?)?
+        .iter()
+        .any(|running| running == socket))
+}
+
+fn wait_until_gone(
+    adb: &AdbClient,
+    serial: &str,
+    socket: &str,
+    attempts: u32,
+) -> Result<bool, String> {
+    for _ in 0..attempts {
+        if !control_running(adb, serial, socket)? {
+            return Ok(true);
+        }
+        thread::sleep(Duration::from_millis(120));
+    }
+    Ok(false)
+}
+
 fn stop_control(adb: &AdbClient, serial: &str, socket: &str) -> Result<(), String> {
     let lease = forward(adb, serial, socket)?;
-    // The app_process main thread can exit before the shutdown reply is written.
-    let shutdown = wait_for_control_at(lease.addr()).and_then(|mut client| {
+    // The app_process main thread can exit before the shutdown reply is written,
+    // and a stale agent may not speak the protocol at all: never block the
+    // upgrade on a graceful reply.
+    let shutdown = wait_for_control_at_attempts(lease.addr(), 5).and_then(|mut client| {
         client
             .shutdown()
             .map_err(|error| format!("stop previous agent {socket}: {error:?}"))
     });
-    for _ in 0..40 {
-        if !control_processes(&checked_shell(adb, serial, "ps -A -o ARGS")?)?
-            .iter()
-            .any(|running| running == socket)
-        {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(120));
+    if wait_until_gone(adb, serial, socket, 10)? {
+        return Ok(());
+    }
+    // Unresponsive or refusing to exit: terminate the process directly.
+    let _ = checked_shell(adb, serial, &format!("pkill -f '{socket}'"));
+    if wait_until_gone(adb, serial, socket, 20)? {
+        return Ok(());
     }
     Err(shutdown
         .err()
@@ -300,7 +322,11 @@ pub fn wait_for_control(port: u16) -> Result<RemoteClient, String> {
 }
 
 fn wait_for_control_at(addr: SocketAddr) -> Result<RemoteClient, String> {
-    for _ in 0..40 {
+    wait_for_control_at_attempts(addr, 40)
+}
+
+fn wait_for_control_at_attempts(addr: SocketAddr, attempts: u32) -> Result<RemoteClient, String> {
+    for _ in 0..attempts {
         if let Some(client) = ping(addr) {
             return Ok(client);
         }

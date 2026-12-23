@@ -153,19 +153,38 @@ pub(crate) fn run(
             })?;
             out.push_str(&format!("Long-pressed ({x}, {y}) for {dur_ms}ms on {serial}\n"));
         }
+        "ui-mirror" => {
+            let serial = state.pick_serial(
+                args.get(2).map(String::as_str).or(global_target),
+                aliases,
+            )?;
+            match args.get(1).map(String::as_str).unwrap_or("status") {
+                "status" => match state.ui_mirror_status(&serial) {
+                    Some((seq, nodes, windows, stale, source, path)) => out.push_str(&format!(
+                        "serial={serial} seq={seq} nodes={nodes} windows={windows} stale={stale} source={source} shm={}\n",
+                        path.display()
+                    )),
+                    None => out.push_str(&format!("serial={serial} no mirror\n")),
+                },
+                "invalidate" => {
+                    state.ui_invalidate(&serial);
+                    out.push_str(&format!("invalidated {serial}\n"));
+                }
+                other => return Err(format!("usage: {prog} ui-mirror [status|invalidate] [serial] (got {other})")),
+            }
+        }
         "dump-ui" => {
-            let serial =
-                state.pick_serial(args.get(1).map(String::as_str).or(global_target), aliases)?;
-            let nodes = state.fast_ui_nodes(&serial)?;
-            for n in nodes
+            let explicit = args
                 .iter()
-                .filter(|n| n.clickable || !n.text.is_empty() || !n.content_desc.is_empty())
-            {
-                let pt = n.bounds.map(|b| b.center());
-                out.push_str(&format!(
-                    "clickable={} center={:?} id={} desc={:?} text={:?}\n",
-                    n.clickable, pt, n.resource_id, n.content_desc, n.text
-                ));
+                .skip(1)
+                .find(|arg| !arg.starts_with('-'))
+                .map(String::as_str);
+            let serial = state.pick_serial(explicit.or(global_target), aliases)?;
+            let refresh = args.iter().any(|arg| arg == "--refresh");
+            let snapshot = state.fast_ui_snapshot(&serial, refresh)?;
+            for line in crate::ui::dump_lines(&snapshot) {
+                out.push_str(&line);
+                out.push('\n');
             }
         }
         "find-text" => {

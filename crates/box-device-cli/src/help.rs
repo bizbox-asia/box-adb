@@ -42,6 +42,7 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "find-text" => format!("Usage: {prog} find-text <query> [serial_or_alias]\nFind a UI node by text/desc/id with the live on-device search."),
         "tap-text" => format!("Usage: {prog} tap-text <query> [serial_or_alias]\nFind a UI node on-device and tap its center."),
         "upgrade-agent" => format!("Usage: {prog} upgrade-agent <serial_or_alias>\nHand off and upgrade the on-device agent."),
+        "ui-mirror" => format!("Usage: {prog} ui-mirror [status|invalidate] [serial_or_alias]\nShow or drop the daemon's UI mirror cache for a device."),
         "get-state" => format!("Usage: {prog} [-s <serial_or_alias>] [-d|-e] get-state\nPrint the device state (device, offline, unauthorized, recovery, ...)."),
         "get-serialno" => format!("Usage: {prog} [-s <serial_or_alias>] [-d|-e] get-serialno\nPrint the device serial number."),
         "get-devpath" => format!("Usage: {prog} [-s <serial_or_alias>] [-d|-e] get-devpath\nPrint the device path (for example usb:1-1)."),

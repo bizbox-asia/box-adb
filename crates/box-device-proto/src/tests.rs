@@ -16,6 +16,25 @@ fn t14_09_snapshot_preserves_package_and_refresh() {
 use super::*;
 
 #[test]
+fn t14_10_ui_delta_control_messages_roundtrip() {
+    for msg in [
+        ControlMsg::GetUiDelta { base_seq: 0 },
+        ControlMsg::GetUiDelta { base_seq: u64::MAX },
+        ControlMsg::UiDelta(vec![0xFF, 1, 2, 3]),
+        ControlMsg::UiDelta(Vec::new()),
+        ControlMsg::GetUiEvents { since: 0 },
+        ControlMsg::GetUiEvents { since: u64::MAX },
+        ControlMsg::UiEvents(vec![1, 2, 3]),
+        ControlMsg::UiEvents(Vec::new()),
+    ] {
+        assert_eq!(
+            ControlMsg::decode_frame(&msg.encode_frame().unwrap()).unwrap(),
+            msg
+        );
+    }
+}
+
+#[test]
 fn t0_04_and_t2_01_roundtrip_control_messages() {
     let cases = vec![
         ControlMsg::Ping(42),

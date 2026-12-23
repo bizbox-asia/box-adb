@@ -2,6 +2,9 @@
 //! Uses `box-client` fast socket (`UiAutomation` ~6ms, `GetFrame`, `InjectTouchFast`)
 //! with automatic fallback to `box-adb` when the on-device agent is unavailable.
 
+// The tool catalog is one large `json!` literal.
+#![recursion_limit = "256"]
+
 mod agent;
 mod delta;
 mod input;

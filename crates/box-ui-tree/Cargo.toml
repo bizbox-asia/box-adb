@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 box-adb = { workspace = true }
+box-proto = { workspace = true }

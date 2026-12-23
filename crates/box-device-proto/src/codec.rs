@@ -12,6 +12,7 @@ pub enum ProtoError {
     UnknownTag(u8),
     InvalidUtf8,
     InvalidDimensions,
+    UnsupportedUiVersion(u8),
 }
 
 impl fmt::Display for ProtoError {
@@ -23,6 +24,7 @@ impl fmt::Display for ProtoError {
             Self::UnknownTag(t) => write!(f, "unknown message tag: {t:#x}"),
             Self::InvalidUtf8 => write!(f, "invalid UTF-8 payload"),
             Self::InvalidDimensions => write!(f, "invalid frame dimensions or max_size"),
+            Self::UnsupportedUiVersion(v) => write!(f, "unsupported UI tree version: {v}"),
         }
     }
 }

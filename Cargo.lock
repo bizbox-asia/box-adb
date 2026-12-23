@@ -265,6 +265,7 @@ version = "0.2.1"
 dependencies = [
  "box-adb",
  "box-proto",
+ "box-ui",
 ]
 
 [[package]]
@@ -308,6 +309,7 @@ name = "box-ui"
 version = "0.2.1"
 dependencies = [
  "box-adb",
+ "box-proto",
 ]
 
 [[package]]

@@ -9,6 +9,8 @@ use box_proto::{
     ControlMsg, DisplayPowerMode, FrameFormat, MAX_FRAME_SIZE, MouseAction, ProtoError, TouchAction,
 };
 
+mod ui_walk;
+
 pub trait ControlHandler {
     fn set_display_power(&mut self, mode: DisplayPowerMode) -> Result<(), String>;
     fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), String>;
@@ -25,9 +27,134 @@ pub trait ControlHandler {
         result.extend(self.get_ui_tree_bin()?);
         Ok(result)
     }
+    /// Answer a `GetUiDelta`: either `UiDelta` (encoded [`box_proto::UiDeltaV2`])
+    /// or `UiSnapshot` for a full resync when the base is unknown.
+    fn get_ui_delta(&mut self, _base_seq: u64) -> Result<ControlMsg, String> {
+        Err("UI deltas are not supported by this agent".to_owned())
+    }
+    /// Encoded [`box_proto::UiEventBin`] journal after `since`.
+    fn get_ui_events(&mut self, _since: u64) -> Result<Vec<u8>, String> {
+        Err("UI events are not supported by this agent".to_owned())
+    }
     fn exec_shell(&mut self, cmd: &str) -> Result<String, String>;
     fn find_ui_node(&mut self, query: &str) -> Result<String, String>;
     fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String>;
+}
+
+/// Bounded snapshot cache used to answer `GetUiDelta` from a previous seq.
+///
+/// The JNI handler stores every snapshot it serves; a delta request whose
+/// base is still cached returns a splice delta instead of the full tree.
+#[derive(Debug)]
+pub struct UiDeltaCache {
+    entries: std::collections::VecDeque<(u64, box_proto::UiSnapshotV2)>,
+    capacity: usize,
+    seq: u64,
+}
+
+impl UiDeltaCache {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            entries: std::collections::VecDeque::new(),
+            capacity: capacity.max(1),
+            seq: 0,
+        }
+    }
+
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+
+    /// Store a snapshot and return its new sequence number.
+    pub fn store(&mut self, snapshot: box_proto::UiSnapshotV2) -> u64 {
+        self.seq += 1;
+        self.entries.push_back((self.seq, snapshot));
+        while self.entries.len() > self.capacity {
+            self.entries.pop_front();
+        }
+        self.seq
+    }
+
+    /// Store a snapshot under an explicit sequence (the host owns the counter).
+    pub fn store_at(&mut self, seq: u64, snapshot: box_proto::UiSnapshotV2) {
+        self.seq = self.seq.max(seq);
+        self.entries.push_back((seq, snapshot));
+        while self.entries.len() > self.capacity {
+            self.entries.pop_front();
+        }
+    }
+
+    /// Delta from `base_seq` to `current`, returning `(delta, next_seq)`.
+    ///
+    /// The next sequence is always `base_seq + 1`, matching the host mirror's
+    /// counter, and the current snapshot is cached under it so the next request
+    /// can continue incrementally.
+    pub fn delta_since(
+        &mut self,
+        base_seq: u64,
+        current: box_proto::UiSnapshotV2,
+    ) -> Option<box_proto::UiDeltaV2> {
+        let (_, base) = self.entries.iter().find(|(seq, _)| *seq == base_seq)?;
+        let next = base_seq + 1;
+        let delta = box_proto::ui_delta_between(base, &current, base_seq, next);
+        self.store_at(next, current);
+        Some(delta)
+    }
+}
+
+/// Bounded accessibility-event journal used for event-driven mirror updates.
+#[derive(Debug)]
+pub struct UiEventBuffer {
+    entries: std::collections::VecDeque<box_proto::UiEventBin>,
+    capacity: usize,
+    seq: u64,
+}
+
+impl UiEventBuffer {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            entries: std::collections::VecDeque::new(),
+            capacity: capacity.max(1),
+            seq: 0,
+        }
+    }
+
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+
+    /// Record an event and return its sequence number.
+    pub fn push(
+        &mut self,
+        event_type: u32,
+        window_id: i32,
+        package: &str,
+        class: &str,
+        text: &str,
+    ) -> u64 {
+        self.seq += 1;
+        self.entries.push_back(box_proto::UiEventBin {
+            seq: self.seq,
+            event_type,
+            window_id,
+            package: package.to_owned(),
+            class: class.to_owned(),
+            text: text.to_owned(),
+        });
+        while self.entries.len() > self.capacity {
+            self.entries.pop_front();
+        }
+        self.seq
+    }
+
+    /// Events newer than `since`.
+    pub fn since(&self, since: u64) -> Vec<box_proto::UiEventBin> {
+        self.entries
+            .iter()
+            .filter(|event| event.seq > since)
+            .cloned()
+            .collect()
+    }
 }
 
 /// Read a single `P5RM` length-prefixed frame from a stream.
@@ -103,6 +230,14 @@ pub fn dispatch_control_msg(
             let bytes = handler.get_ui_snapshot(refresh)?;
             Ok((Some(ControlMsg::UiSnapshot(bytes)), false))
         }
+        ControlMsg::GetUiDelta { base_seq } => {
+            let reply = handler.get_ui_delta(base_seq)?;
+            Ok((Some(reply), false))
+        }
+        ControlMsg::GetUiEvents { since } => {
+            let bytes = handler.get_ui_events(since)?;
+            Ok((Some(ControlMsg::UiEvents(bytes)), false))
+        }
         ControlMsg::GetClipboard => {
             let text = handler.get_clipboard()?;
             Ok((Some(ControlMsg::DeviceClipboard { seq: 0, text }), false))
@@ -169,6 +304,8 @@ pub fn dispatch_control_msg(
         ControlMsg::UiTreeData(_)
         | ControlMsg::UiTreeBin(_)
         | ControlMsg::UiSnapshot(_)
+        | ControlMsg::UiDelta(_)
+        | ControlMsg::UiEvents(_)
         | ControlMsg::OperationError(_)
         | ControlMsg::ShellOutput { .. }
         | ControlMsg::FrameData { .. }
@@ -315,8 +452,9 @@ pub fn serve_tcp_once(addr: &str, handler: &mut impl ControlHandler) -> io::Resu
 #[cfg(target_os = "android")]
 mod android_bridge {
     use super::*;
+    use crate::ui_walk::{self, RawNodeProps, Selector, UiFacade};
     use jni::JNIEnv;
-    use jni::objects::{JByteArray, JClass, JStaticMethodID, JString, JValue};
+    use jni::objects::{JByteArray, JClass, JLongArray, JStaticMethodID, JString, JValue};
     use jni::signature::{Primitive, ReturnType};
     use jni::sys::{jboolean, jint, jlong};
     use box_proto::{AudioPacket, VideoPacket};
@@ -326,6 +464,8 @@ mod android_bridge {
 
     static VIDEO_STREAM: Mutex<Option<UnixStream>> = Mutex::new(None);
     static AUDIO_STREAM: Mutex<Option<UnixStream>> = Mutex::new(None);
+    /// Accessibility-event journal owned by Rust; Java only forwards events.
+    static UI_EVENTS: Mutex<Option<UiEventBuffer>> = Mutex::new(None);
 
     struct JniHandler<'local> {
         env: JNIEnv<'local>,
@@ -344,6 +484,18 @@ mod android_bridge {
         m_exec_shell: JStaticMethodID,
         m_find_ui: JStaticMethodID,
         m_get_frame: JStaticMethodID,
+        m_ui_events: Option<JStaticMethodID>,
+        m_ui_reset: Option<JStaticMethodID>,
+        m_ui_window_count: Option<JStaticMethodID>,
+        m_ui_window_props: Option<JStaticMethodID>,
+        m_ui_window_root: Option<JStaticMethodID>,
+        m_ui_children: Option<JStaticMethodID>,
+        m_ui_node_props: Option<JStaticMethodID>,
+        m_ui_perform: Option<JStaticMethodID>,
+        m_ui_generation: Option<JStaticMethodID>,
+        /// Last walked snapshot keyed by the Java generation counter.
+        ui_cache: Option<(u64, box_proto::UiSnapshotV2)>,
+        delta_cache: UiDeltaCache,
     }
 
     impl<'local> JniHandler<'local> {
@@ -362,7 +514,53 @@ mod android_bridge {
             let m_exec_shell = env.get_static_method_id(&class, "execShell", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_find_ui = env.get_static_method_id(&class, "findUiNodeJson", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_get_frame = env.get_static_method_id(&class, "getFrame", "(III)[B").map_err(|e| e.to_string())?;
-            Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_ui, m_ui_bin, m_ui_snapshot, m_get_clip, m_exec_shell, m_find_ui, m_get_frame })
+            // Optional: older dex agents have no event journal.
+            let m_ui_events = env.get_static_method_id(&class, "getUiEvents", "(J)[B").ok();
+            // Optional: minimal facade that lets Rust own the walk (Phase 1).
+            let m_ui_reset = env.get_static_method_id(&class, "uiReset", "()V").ok();
+            let m_ui_window_count = env.get_static_method_id(&class, "uiWindowCount", "()I").ok();
+            let m_ui_window_props = env.get_static_method_id(&class, "uiWindowProps", "(I)[B").ok();
+            let m_ui_window_root = env.get_static_method_id(&class, "uiWindowRoot", "(I)J").ok();
+            let m_ui_children = env.get_static_method_id(&class, "uiChildren", "(J)[J").ok();
+            let m_ui_node_props = env.get_static_method_id(&class, "uiNodeProps", "(J)[B").ok();
+            let m_ui_perform = env
+                .get_static_method_id(&class, "uiPerform", "(JILjava/lang/String;)Z")
+                .ok();
+            let m_ui_generation = env.get_static_method_id(&class, "uiGeneration", "()J").ok();
+            Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_ui, m_ui_bin, m_ui_snapshot, m_get_clip, m_exec_shell, m_find_ui, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+        }
+
+        /// The Rust walker is the default once the dex exposes the facade;
+        /// `BOX_UI_WALKER=java` keeps the legacy path for A/B comparison.
+        fn ui_generation(&mut self) -> Result<u64, String> {
+            let m = self
+                .m_ui_generation
+                .ok_or("uiGeneration is not supported")?;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Primitive(Primitive::Long),
+                        &[],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                Ok(res.j().map_err(|e| e.to_string())?.max(0) as u64)
+            })
+        }
+
+        fn rust_walker_enabled(&self) -> bool {
+            let wanted = std::env::var("BOX_UI_WALKER")
+                .map(|value| value != "java")
+                .unwrap_or(true);
+            wanted
+                && self.m_ui_reset.is_some()
+                && self.m_ui_window_count.is_some()
+                && self.m_ui_window_props.is_some()
+                && self.m_ui_window_root.is_some()
+                && self.m_ui_children.is_some()
+                && self.m_ui_node_props.is_some()
         }
 
         fn in_frame<T>(&mut self, f: impl FnOnce(&mut JNIEnv<'_>, &JClass<'local>) -> Result<T, String>) -> Result<T, String> {
@@ -384,6 +582,237 @@ mod android_bridge {
                     Err(e.to_string())
                 }
             }
+        }
+    }
+
+    /// Java `Server.nativeUiEvent`: append one accessibility event to the
+    /// Rust journal instead of keeping a second copy in Java.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeUiEvent<'local>(
+        mut env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        _seq: jlong,
+        event_type: jint,
+        window_id: jint,
+        package: JString<'local>,
+        class_name: JString<'local>,
+        text: JString<'local>,
+    ) {
+        fn read(env: &mut JNIEnv<'_>, value: &JString<'_>) -> String {
+            env.get_string(value).map(Into::into).unwrap_or_default()
+        }
+        let package = read(&mut env, &package);
+        let class_name = read(&mut env, &class_name);
+        let text = read(&mut env, &text);
+        if let Ok(mut guard) = UI_EVENTS.lock() {
+            guard
+                .get_or_insert_with(|| UiEventBuffer::new(128))
+                .push(event_type as u32, window_id, &package, &class_name, &text);
+        }
+    }
+
+    fn read_packed_i32(buf: &[u8], pos: &mut usize) -> Result<i32, String> {
+        let end = *pos + 4;
+        let slice = buf.get(*pos..end).ok_or("truncated packed int")?;
+        *pos = end;
+        Ok(i32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]]))
+    }
+
+    fn read_packed_u8(buf: &[u8], pos: &mut usize) -> Result<u8, String> {
+        let value = *buf.get(*pos).ok_or("truncated packed byte")?;
+        *pos += 1;
+        Ok(value)
+    }
+
+    fn read_packed_str(buf: &[u8], pos: &mut usize) -> Result<String, String> {
+        let hi = *buf.get(*pos).ok_or("truncated string length")? as usize;
+        let lo = *buf.get(*pos + 1).ok_or("truncated string length")? as usize;
+        *pos += 2;
+        let end = *pos + ((hi << 8) | lo);
+        let slice = buf.get(*pos..end).ok_or("truncated string")?;
+        *pos = end;
+        String::from_utf8(slice.to_vec()).map_err(|e| e.to_string())
+    }
+
+    impl<'local> UiFacade for JniHandler<'local> {
+        fn reset(&mut self) -> Result<(), String> {
+            let m = self.m_ui_reset.ok_or("uiReset is not supported")?;
+            self.in_frame(|env, class| {
+                unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Primitive(Primitive::Void),
+                        &[],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                Ok(())
+            })
+        }
+
+        fn window_count(&mut self) -> Result<usize, String> {
+            let m = self.m_ui_window_count.ok_or("uiWindowCount is not supported")?;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Primitive(Primitive::Int),
+                        &[],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                Ok(res.i().map_err(|e| e.to_string())?.max(0) as usize)
+            })
+        }
+
+        fn window_props(&mut self, index: usize) -> Result<box_proto::UiWindowBin, String> {
+            let m = self.m_ui_window_props.ok_or("uiWindowProps is not supported")?;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Object,
+                        &[JValue::Int(index as i32).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                if obj.is_null() {
+                    return Err("uiWindowProps returned null".to_owned());
+                }
+                let bytes = env
+                    .convert_byte_array(JByteArray::from(obj))
+                    .map_err(|e| e.to_string())?;
+                let mut pos = 0usize;
+                let id = read_packed_i32(&bytes, &mut pos)?;
+                let layer = read_packed_i32(&bytes, &mut pos)?;
+                let mut bounds = [0i32; 4];
+                for slot in &mut bounds {
+                    *slot = read_packed_i32(&bytes, &mut pos)?;
+                }
+                let kind = read_packed_u8(&bytes, &mut pos)?.min(box_proto::UI_WINDOW_OTHER);
+                let state = read_packed_u8(&bytes, &mut pos)?;
+                let title = read_packed_str(&bytes, &mut pos)?;
+                Ok(box_proto::UiWindowBin {
+                    id,
+                    kind,
+                    layer,
+                    active: state & 1 != 0,
+                    focused: state & 2 != 0,
+                    bounds,
+                    title,
+                })
+            })
+        }
+
+        fn window_root(&mut self, index: usize) -> Result<u64, String> {
+            let m = self.m_ui_window_root.ok_or("uiWindowRoot is not supported")?;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Primitive(Primitive::Long),
+                        &[JValue::Int(index as i32).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                Ok(res.j().map_err(|e| e.to_string())?.max(0) as u64)
+            })
+        }
+
+        fn children(&mut self, handle: u64) -> Result<Vec<u64>, String> {
+            let m = self.m_ui_children.ok_or("uiChildren is not supported")?;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Object,
+                        &[JValue::Long(handle as i64).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                if obj.is_null() {
+                    return Ok(Vec::new());
+                }
+                let array = JLongArray::from(obj);
+                let len = env
+                    .get_array_length(&array)
+                    .map_err(|e| e.to_string())? as usize;
+                let mut raw = vec![0i64; len];
+                env.get_long_array_region(&array, 0, &mut raw)
+                    .map_err(|e| e.to_string())?;
+                Ok(raw.into_iter().map(|value| value.max(0) as u64).collect())
+            })
+        }
+
+        fn node_props(&mut self, handle: u64) -> Result<RawNodeProps, String> {
+            let m = self.m_ui_node_props.ok_or("uiNodeProps is not supported")?;
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Object,
+                        &[JValue::Long(handle as i64).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                if obj.is_null() {
+                    return Err("uiNodeProps returned null".to_owned());
+                }
+                let bytes = env
+                    .convert_byte_array(JByteArray::from(obj))
+                    .map_err(|e| e.to_string())?;
+                let mut pos = 0usize;
+                let window_id = read_packed_i32(&bytes, &mut pos)?;
+                let mut bounds = [0i32; 4];
+                for slot in &mut bounds {
+                    *slot = read_packed_i32(&bytes, &mut pos)?;
+                }
+                let actions = read_packed_i32(&bytes, &mut pos)? as u32;
+                let flags = read_packed_i32(&bytes, &mut pos)? as u32;
+                Ok(RawNodeProps {
+                    window_id,
+                    bounds,
+                    actions,
+                    flags,
+                    id: read_packed_str(&bytes, &mut pos)?,
+                    text: read_packed_str(&bytes, &mut pos)?,
+                    desc: read_packed_str(&bytes, &mut pos)?,
+                    hint: read_packed_str(&bytes, &mut pos)?,
+                    state_desc: read_packed_str(&bytes, &mut pos)?,
+                    class: read_packed_str(&bytes, &mut pos)?,
+                    package: read_packed_str(&bytes, &mut pos)?,
+                })
+            })
+        }
+
+        fn perform(&mut self, handle: u64, action: u32, text: &str) -> Result<bool, String> {
+            let m = self.m_ui_perform.ok_or("uiPerform is not supported")?;
+            self.in_frame(|env, class| {
+                let jtext = env.new_string(text).map_err(|e| e.to_string())?;
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Primitive(Primitive::Boolean),
+                        &[
+                            JValue::Long(handle as i64).as_jni(),
+                            JValue::Int(action as i32).as_jni(),
+                            JValue::Object(&jtext).as_jni(),
+                        ],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                Ok(res.z().unwrap_or(false))
+            })
         }
     }
 
@@ -513,7 +942,80 @@ mod android_bridge {
             })
         }
 
+        fn get_ui_events(&mut self, since: u64) -> Result<Vec<u8>, String> {
+            // Rust owns the journal; Java forwards events through nativeUiEvent.
+            let events = {
+                let guard = UI_EVENTS.lock().map_err(|error| error.to_string())?;
+                guard
+                    .as_ref()
+                    .filter(|buffer| buffer.seq() > 0)
+                    .map(|buffer| buffer.since(since))
+            };
+            if let Some(events) = events {
+                return box_proto::encode_ui_events(&events).map_err(|error| error.to_string());
+            }
+            // Fallback for a dex that still keeps the journal in Java.
+            let Some(m) = self.m_ui_events else {
+                return Err("UI events are not supported by this agent".to_owned());
+            };
+            self.in_frame(|env, class| {
+                let res = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        m,
+                        ReturnType::Object,
+                        &[JValue::Long(since as i64).as_jni()],
+                    )
+                }
+                .map_err(|e| e.to_string())?;
+                let obj = res.l().map_err(|e| e.to_string())?;
+                env.convert_byte_array(JByteArray::from(obj))
+                    .map_err(|e| e.to_string())
+            })
+        }
+
+        fn get_ui_delta(&mut self, base_seq: u64) -> Result<ControlMsg, String> {
+            // The current tree comes from the existing Java method; the splice
+            // is computed in Rust so old dex agents keep working unchanged.
+            let bytes = self.get_ui_snapshot(false)?;
+            let current =
+                box_proto::decode_ui_snapshot_v2(&bytes).map_err(|error| error.to_string())?;
+            match self.delta_cache.delta_since(base_seq, current.clone()) {
+                Some(delta) => {
+                    let encoded =
+                        box_proto::encode_ui_delta(&delta).map_err(|error| error.to_string())?;
+                    Ok(ControlMsg::UiDelta(encoded))
+                }
+                None => {
+                    // Label the full snapshot so the next request can use it as
+                    // a delta base (the host assigns base_seq + 1).
+                    self.delta_cache.store_at(base_seq + 1, current);
+                    Ok(ControlMsg::UiSnapshot(bytes))
+                }
+            }
+        }
+
         fn get_ui_snapshot(&mut self, refresh: bool) -> Result<Vec<u8>, String> {
+            if self.rust_walker_enabled() {
+                // Rust owns the walk and the cache: an unchanged generation
+                // means the last snapshot is still valid.
+                let generation = self.ui_generation().ok();
+                if !refresh
+                    && let (Some(generation), Some((cached, snapshot))) =
+                        (generation, &self.ui_cache)
+                    && *cached == generation
+                {
+                    return box_proto::encode_ui_snapshot_v2(snapshot)
+                        .map_err(|error| error.to_string());
+                }
+                if let Ok(snapshot) = ui_walk::walk_ui_tree(self) {
+                    if let Some(generation) = generation {
+                        self.ui_cache = Some((generation, snapshot.clone()));
+                    }
+                    return box_proto::encode_ui_snapshot_v2(&snapshot)
+                        .map_err(|error| error.to_string());
+                }
+            }
             let m = self.m_ui_snapshot;
             self.in_frame(|env, class| {
                 let result = unsafe {
@@ -589,6 +1091,15 @@ mod android_bridge {
         }
 
         fn find_ui_node(&mut self, query: &str) -> Result<String, String> {
+            if self.rust_walker_enabled() {
+                // Selector parsing and the early-exit walk live in Rust.
+                let selector = Selector::parse(query);
+                match ui_walk::find_ui_node(self, &selector) {
+                    Ok(Some(found)) => return Ok(ui_walk::found_node_json(&found)),
+                    Ok(None) => return Ok("[]".to_owned()),
+                    Err(_) => {}
+                }
+            }
             let m = self.m_find_ui;
             self.in_frame(|env, class| {
                 let jq = env.new_string(query).map_err(|e| e.to_string())?;
@@ -922,6 +1433,14 @@ mod tests {
         fn get_ui_tree_bin(&mut self) -> Result<Vec<u8>, String> {
             Ok(vec![0, 0])
         }
+        fn get_ui_delta(&mut self, base_seq: u64) -> Result<ControlMsg, String> {
+            Ok(ControlMsg::UiDelta(
+                format!("mock-delta-{base_seq}").into_bytes(),
+            ))
+        }
+        fn get_ui_events(&mut self, since: u64) -> Result<Vec<u8>, String> {
+            Ok(format!("mock-events-{since}").into_bytes())
+        }
         fn exec_shell(&mut self, cmd: &str) -> Result<String, String> {
             Ok(format!("mock:{cmd}"))
         }
@@ -931,6 +1450,66 @@ mod tests {
         fn get_frame(&mut self, _max_size: u16, _format: FrameFormat, _quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             Ok((720, 1560, vec![0xFF, 0xD8, 0xFF]))
         }
+    }
+
+    #[test]
+    fn event_buffer_keeps_a_bounded_journal() {
+        let mut buffer = UiEventBuffer::new(2);
+        buffer.push(0x20, 10, "pkg", "Button", "one");
+        buffer.push(0x800, 10, "pkg", "TextView", "two");
+        assert_eq!(buffer.seq(), 2);
+        assert_eq!(buffer.since(0).len(), 2);
+        assert_eq!(buffer.since(1)[0].text, "two");
+        buffer.push(0x4, 11, "pkg", "EditText", "three");
+        assert_eq!(buffer.since(0).len(), 2, "oldest event is evicted");
+        assert_eq!(buffer.since(0)[1].text, "three");
+    }
+
+    #[test]
+    fn dispatches_ui_event_requests() {
+        let mut handler = MockHandler::default();
+        let (reply, shutdown) =
+            dispatch_control_msg(ControlMsg::GetUiEvents { since: 4 }, &mut handler).unwrap();
+        assert_eq!(
+            reply,
+            Some(ControlMsg::UiEvents(b"mock-events-4".to_vec()))
+        );
+        assert!(!shutdown);
+    }
+
+    #[test]
+    fn snapshot_cache_produces_deltas_and_evicts() {
+        let mut cache = UiDeltaCache::new(2);
+        let first = box_proto::UiSnapshotV2::default();
+        let seq1 = cache.store(first.clone());
+        let mut second = first.clone();
+        second.nodes.push(box_proto::UiNodeV2 {
+            text: "next".to_owned(),
+            enabled: true,
+            visible: true,
+            ..box_proto::UiNodeV2::default()
+        });
+        let seq2 = cache.store(second.clone());
+        assert_eq!((seq1, seq2), (1, 2));
+        let delta = cache.delta_since(seq1, second.clone()).unwrap();
+        assert_eq!((delta.base_seq, delta.seq), (seq1, seq1 + 1));
+        assert_eq!(delta.old_count, 0);
+        assert_eq!(delta.new_count, 1);
+        // The applied delta caches the current snapshot under seq1 + 1.
+        assert!(cache.delta_since(seq1 + 1, second.clone()).is_some());
+        // The third store evicts the oldest entry.
+        cache.store(second.clone());
+        cache.store(second.clone());
+        assert!(cache.delta_since(seq1, second).is_none());
+    }
+
+    #[test]
+    fn dispatches_ui_delta_requests() {
+        let mut handler = MockHandler::default();
+        let (reply, shutdown) =
+            dispatch_control_msg(ControlMsg::GetUiDelta { base_seq: 7 }, &mut handler).unwrap();
+        assert_eq!(reply, Some(ControlMsg::UiDelta(b"mock-delta-7".to_vec())));
+        assert!(!shutdown);
     }
 
     #[test]

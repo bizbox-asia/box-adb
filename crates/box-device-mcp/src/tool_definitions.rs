@@ -60,13 +60,16 @@ pub(crate) fn tool_definitions() -> Value {
         },
         {
             "name": "box_ui_tap",
-            "description": "Tap a UI element by selector (id_suffix, text_contains, desc_contains) or explicit (x, y) via fast pipelined touch.",
+            "description": "Tap a UI element by selector (id_suffix, id_contains, text_contains, desc_contains, class_contains, enabled) or explicit (x, y) via fast pipelined touch.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id_suffix": { "type": "string" },
+                    "id_contains": { "type": "string" },
                     "text_contains": { "type": "string" },
                     "desc_contains": { "type": "string" },
+                    "class_contains": { "type": "string" },
+                    "enabled": { "type": "boolean" },
                     "x": { "type": "integer" },
                     "y": { "type": "integer" },
                     "serial": { "type": "string" }
@@ -80,8 +83,11 @@ pub(crate) fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "id_suffix": { "type": "string" },
+                    "id_contains": { "type": "string" },
                     "text_contains": { "type": "string" },
                     "desc_contains": { "type": "string" },
+                    "class_contains": { "type": "string" },
+                    "enabled": { "type": "boolean" },
                     "x": { "type": "integer" },
                     "y": { "type": "integer" },
                     "action": { "type": "string", "enum": ["tap", "long_press", "wait"], "default": "tap" },

@@ -10,6 +10,7 @@ mod codec;
 mod framing;
 mod consts;
 mod msg;
+mod ui_v2;
 
 pub use codec::{
     AudioPacket, ProtoError, UiNodeBin, UiSnapshot, VideoPacket, decode_ui_bin, decode_ui_snapshot,
@@ -19,6 +20,7 @@ pub use codec::{
 pub(crate) use codec::read_i32;
 pub use consts::*;
 pub use msg::*;
+pub use ui_v2::*;
 
 #[cfg(test)]
 mod tests;

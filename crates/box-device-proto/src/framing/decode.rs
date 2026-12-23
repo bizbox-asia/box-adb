@@ -240,6 +240,24 @@ impl ControlMsg {
                 refresh: *body.get(1).ok_or(ProtoError::Truncated)? != 0,
             }),
             0x19 => Ok(Self::UiSnapshot(body[1..].to_vec())),
+            0x1B => Ok(Self::GetUiDelta {
+                base_seq: u64::from_be_bytes(
+                    body.get(1..9)
+                        .ok_or(ProtoError::Truncated)?
+                        .try_into()
+                        .unwrap(),
+                ),
+            }),
+            0x1C => Ok(Self::UiDelta(read_prefixed_slice(body, 1)?.to_vec())),
+            0x1D => Ok(Self::GetUiEvents {
+                since: u64::from_be_bytes(
+                    body.get(1..9)
+                        .ok_or(ProtoError::Truncated)?
+                        .try_into()
+                        .unwrap(),
+                ),
+            }),
+            0x1E => Ok(Self::UiEvents(read_prefixed_slice(body, 1)?.to_vec())),
             0x1A => Ok(Self::OperationError(
                 std::str::from_utf8(&body[1..])
                     .map_err(|_| ProtoError::InvalidUtf8)?
