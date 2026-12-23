@@ -316,6 +316,37 @@ pub fn find_ui_node(
     Ok(None)
 }
 
+/// Legacy `GetUiTree` JSON: the same flat array the Java walker produced,
+/// but built from the v2 snapshot (multi-window included).
+pub fn legacy_json(snapshot: &UiSnapshotV2) -> String {
+    let mut out = String::from("[");
+    let mut first = true;
+    for node in snapshot
+        .nodes
+        .iter()
+        .filter(|node| node.clickable || !node.text.is_empty() || !node.desc.is_empty())
+        .take(UI_MAX_NODES)
+    {
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        out.push_str(&format!(
+            "{{\"id\":\"{}\",\"text\":\"{}\",\"desc\":\"{}\",\"clickable\":{},\"bounds\":[{},{},{},{}]}}",
+            json_escape(&node.id),
+            json_escape(&node.text),
+            json_escape(&node.desc),
+            node.clickable,
+            node.bounds[0],
+            node.bounds[1],
+            node.bounds[2],
+            node.bounds[3]
+        ));
+    }
+    out.push(']');
+    out
+}
+
 fn json_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -586,6 +617,29 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(found.props.text, "Save");
+    }
+
+    #[test]
+    fn legacy_json_is_the_flat_cli_array() {
+        let snapshot = UiSnapshotV2 {
+            nodes: vec![
+                UiNodeV2 {
+                    id: "pkg:id/row".to_owned(),
+                    text: "Hello \"world\"".to_owned(),
+                    clickable: true,
+                    bounds: [1, 2, 3, 4],
+                    ..UiNodeV2::default()
+                },
+                // No clickable/text/desc: the legacy encoder skipped it.
+                UiNodeV2::default(),
+            ],
+            ..UiSnapshotV2::default()
+        };
+        let json = legacy_json(&snapshot);
+        assert_eq!(
+            json,
+            r#"[{"id":"pkg:id/row","text":"Hello \"world\"","desc":"","clickable":true,"bounds":[1,2,3,4]}]"#
+        );
     }
 
     #[test]
