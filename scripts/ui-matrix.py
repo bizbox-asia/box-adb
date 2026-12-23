@@ -219,11 +219,42 @@ def scenario_rotation(device: Device) -> tuple[bool, str]:
     return (ok, detail)
 
 
+def scenario_permission_dialog(device: Device) -> tuple[bool, str]:
+    """Revoke CAMERA, launch the camera app and expect the system grant dialog."""
+    reset_screen(device)
+    listed = device.shell("pm list packages")
+    package = next(
+        (
+            candidate
+            for candidate in ("com.google.android.GoogleCamera", "com.sec.android.app.camera")
+            if f"package:{candidate}" in listed
+        ),
+        "",
+    )
+    if not package:
+        return (False, "no camera package")
+    device.shell(f"pm revoke {package} android.permission.CAMERA")
+    device.shell("am start -a android.media.action.STILL_IMAGE_CAMERA")
+    time.sleep(3)
+    dump = device.dump()
+    ok = "permissioncontroller" in dump.lower()
+    title = next(
+        (line for line in dump.splitlines() if "permission_message" in line),
+        "",
+    )
+    device.shell("input keyevent 4")
+    device.shell(f"pm grant {package} android.permission.CAMERA")
+    device.shell(f"am force-stop {package}")
+    device.home()
+    return (ok, title[:110] or "no permissioncontroller window")
+
+
 SCENARIOS = [
     ("classic-app", scenario_classic),
     ("webview", scenario_webview),
     ("ime", scenario_ime),
     ("dialog", scenario_dialog),
+    ("permission-dialog", scenario_permission_dialog),
     # Rotation before multi-window: a leftover freeform task keeps floating
     # bounds and would mask the rotation check.
     ("rotation", scenario_rotation),
