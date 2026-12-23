@@ -7,10 +7,6 @@ const MISPLACED_TRANSPORT_FLAGS: &[(&[&str], &str)] = &[
         &["device", "--transport", "legacy-cli", "shell", "true"],
         "legacy transports",
     ),
-    (
-        &["device", "--transport=legacy-shim", "tcpip", "5555"],
-        "legacy transports",
-    ),
 ];
 
 #[test]

@@ -66,14 +66,10 @@ impl AdbBackend for NativeBackend {
 
 #[cfg(feature = "legacy-cli")]
 pub use cli::LegacyCliBackend;
-#[cfg(feature = "legacy-shim")]
-pub use shim::LegacyShimBackend;
 pub use transport::Transport;
 
 #[cfg(feature = "legacy-cli")]
 mod cli;
-#[cfg(feature = "legacy-shim")]
-mod shim;
 mod transport;
 
 #[cfg(test)]
