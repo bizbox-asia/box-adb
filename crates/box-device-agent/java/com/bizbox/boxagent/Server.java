@@ -3,15 +3,8 @@ package com.bizbox.boxagent;
 import android.app.UiAutomation;
 import android.content.ClipData;
 import android.graphics.Bitmap;
-import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.media.Image;
-import android.media.ImageReader;
-import android.media.MediaCodec;
-import android.media.MediaCodecInfo;
-import android.media.MediaFormat;
 import android.os.Build;
-import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
@@ -36,12 +29,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
-import java.util.Deque;
 
 /**
  * Thin Android shim for `app_process`.
- * Implements #1 (in-RAM getprop + persistent sh), #2 (warm ImageReader GetFrame),
+ * Implements #1 (in-RAM getprop + persistent sh), #2 (warm frame reader in Rust),
  * #3 (persistent video/control daemon), and #4 (binary P5UI + event cache).
  */
 public final class Server {
@@ -161,7 +152,6 @@ public final class Server {
                 public void run() {
                     try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
                     ndkVideoProbe();
-                    javaVideoProbe();
                 }
             }, "ndk-video-probe");
             probeThread.setDaemon(true);
@@ -459,195 +449,20 @@ public final class Server {
         }
     }
 
-    /** Same display + encoder settings as {@link #ndkVideoProbe}, but the Java codec. */
-    private static void javaVideoProbe() {
-        MediaCodec codec = null;
-        Surface surface = null;
-        Object display = null;
-        try {
-            int[] phys = queryLogicalSize();
-            int width = Math.min(640, phys[0]);
-            int height = Math.min(480, phys[1]);
-            MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
-            fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-            fmt.setInteger(MediaFormat.KEY_BIT_RATE, 2_000_000);
-            fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
-            fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-            fmt.setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-            codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            surface = codec.createInputSurface();
-            codec.start();
-            display = createVirtualDisplaySurface("box-java-probe", phys[0], phys[1], width, height, surface);
-            Thread.sleep(1200);
-
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            long firstPts = -1;
-            long lastPts = -1;
-            int frames = 0;
-            int bytes = 0;
-            long deadline = SystemClock.uptimeMillis() + 1500;
-            while (SystemClock.uptimeMillis() < deadline) {
-                int idx = codec.dequeueOutputBuffer(info, 100_000);
-                if (idx >= 0) {
-                    if (info.size > 0) {
-                        frames++;
-                        bytes += info.size;
-                        if (firstPts < 0) firstPts = info.presentationTimeUs;
-                        lastPts = info.presentationTimeUs;
-                    }
-                    codec.releaseOutputBuffer(idx, false);
-                }
-            }
-            double fps = (frames > 1 && lastPts > firstPts)
-                ? (frames - 1) * 1_000_000.0 / (lastPts - firstPts) : 0;
-            System.out.println(String.format(
-                java.util.Locale.US,
-                "java-video: display=%s frames=%d bytes=%d fps=%.1f",
-                display != null, frames, bytes, fps));
-        } catch (Throwable t) {
-            System.out.println("java-video: error " + t);
-        } finally {
-            destroyVirtualDisplay(display);
-            if (codec != null) {
-                try { codec.stop(); } catch (Throwable ignored) {}
-                try { codec.release(); } catch (Throwable ignored) {}
-            }
-            if (surface != null) {
-                try { surface.release(); } catch (Throwable ignored) {}
-            }
-        }
-    }
-
-    public static String execShell(String cmd) {
-        if (cmd == null) return "";
-        String trimmed = cmd.trim();
-        if (trimmed.startsWith("getprop ") && sSysPropGet != null) {
-            String key = trimmed.substring(8).trim();
-            if (key.matches("[A-Za-z0-9_.-]+")) {
-                try {
-                    Object val = sSysPropGet.invoke(null, key);
-                    return (val != null ? val.toString() : "") + "\n";
-                } catch (Throwable ignored) {}
-            }
-        }
-        synchronized (sShellLock) {
-            if (sShellIn == null || sShellOut == null) return "";
-            try {
-                final String sentinel = "__BOX_SH_DONE_" + Long.toHexString(System.nanoTime()) + "__";
-                sShellIn.write(trimmed);
-                sShellIn.newLine();
-                sShellIn.write("echo " + sentinel);
-                sShellIn.newLine();
-                sShellIn.flush();
-                StringBuilder out = new StringBuilder();
-                String line;
-                while ((line = sShellOut.readLine()) != null) {
-                    if (sentinel.equals(line)) break;
-                    out.append(line).append('\n');
-                }
-                return out.toString();
-            } catch (Throwable t) {
-                return "";
-            }
-        }
-    }
-
     private static void runVideoLoop(String vidSocket, int maxSize) {
         while (true) {
             if (nativeAcceptVideoClient(vidSocket) != 0) {
                 return;
             }
             boolean clientAlive = true;
-            int consecutiveErrors = 0;
             while (clientAlive) {
                 int[] phys = queryLogicalSize();
                 int[] enc = scaleToMax(phys[0], phys[1], maxSize);
                 if (enc == null) {
-                    clientAlive = false;
                     break;
                 }
-                int width = enc[0];
-                int height = enc[1];
-
-                // NDK encoder is the default; BOX_VIDEO_NDK=0 keeps the Java loop.
-                if (!"0".equals(System.getenv("BOX_VIDEO_NDK"))) {
-                    int rc = runNdkVideoSession(phys, width, height);
-                    if (rc == 1) clientAlive = false;
-                    continue;
-                }
-
-                MediaCodec codec = null;
-                Object display = null;
-                Surface surface = null;
-                try {
-                    MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
-                    fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-                    fmt.setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000);
-                    fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
-                    fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-                    fmt.setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);
-                    try {
-                        if (Build.VERSION.SDK_INT >= 30) {
-                            fmt.setInteger(MediaFormat.KEY_LATENCY, 0);
-                        }
-                        fmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
-                        fmt.setInteger("max-bframes", 0);
-                        fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, 60);
-                    } catch (Throwable ignored) {}
-
-                    codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-                    codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                    surface = codec.createInputSurface();
-                    codec.start();
-
-                    display = createVirtualDisplaySurface("box-mirror", phys[0], phys[1], width, height, surface);
-
-                    MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                    int frameCounter = 0;
-                    while (clientAlive) {
-                        if ((++frameCounter % 15) == 0) {
-                            int[] now = queryLogicalSize();
-                            if (now[0] != phys[0] || now[1] != phys[1]) {
-                                break;
-                            }
-                        }
-                        int idx = codec.dequeueOutputBuffer(info, 40_000);
-                        if (idx >= 0) {
-                            ByteBuffer buf = codec.getOutputBuffer(idx);
-                            if (buf != null && info.size > 0) {
-                                byte[] bytes = new byte[info.size];
-                                buf.position(info.offset);
-                                buf.get(bytes);
-                                boolean isConfig = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
-                                boolean isKey = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-                                int rc = nativeSendVideoFrame(width, height, info.presentationTimeUs, isConfig, isKey, bytes);
-                                if (rc != 0) {
-                                    clientAlive = false;
-                                    codec.releaseOutputBuffer(idx, false);
-                                    break;
-                                }
-                                consecutiveErrors = 0;
-                            }
-                            codec.releaseOutputBuffer(idx, false);
-                        }
-                    }
-                } catch (Throwable t) {
-                    if (++consecutiveErrors >= 5) {
-                        clientAlive = false;
-                    } else {
-                        try { Thread.sleep(150); } catch (InterruptedException ignored) {}
-                    }
-                } finally {
-                    if (codec != null) {
-                        try { codec.stop(); } catch (Throwable ignored) {}
-                        try { codec.release(); } catch (Throwable ignored) {}
-                    }
-                    if (surface != null) {
-                        try { surface.release(); } catch (Throwable ignored) {}
-                    }
-                    destroyVirtualDisplay(display);
-                }
+                int rc = runNdkVideoSession(phys, enc[0], enc[1]);
+                if (rc == 1) clientAlive = false;
             }
         }
     }
@@ -893,7 +708,7 @@ public final class Server {
         }
     }
 
-    /** #2: Warm ImageReader GetFrame (uses 720p cache when maxSize <= 720, native takeScreenshot when maxSize == 0 or > 720). */
+    /** #2: Warm frame GetFrame (Rust AImageReader for 720p, UiAutomation.takeScreenshot otherwise). */
     public static byte[] getFrame(int maxSize, int format, int quality) {
         if (maxSize < 0) return new byte[0];
         boolean wantWarmScaled = maxSize > 0 && maxSize <= 720;
