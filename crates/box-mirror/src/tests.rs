@@ -179,7 +179,7 @@ fn t4_03_live_server_ping_and_first_video_frame_on_pixel5() {
     push_if_needed(
         &adb,
         serial,
-        Path::new("../../target/android-shim/classes.dex"),
+        Path::new("../../target/box-agent/classes.dex"),
         "/data/local/tmp/classes.dex",
         0o644,
     )

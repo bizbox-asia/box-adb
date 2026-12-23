@@ -59,7 +59,7 @@ fn t9_02_and_t10_03_mcp_fast_socket_and_get_frame_on_pixel5() {
     });
     let pull_resp = handle_json_rpc(&pull_req).unwrap();
     assert_ne!(pull_resp["result"]["isError"], true);
-    let local_dex = fs::read("../../target/android-shim/classes.dex").unwrap();
+    let local_dex = fs::read("../../target/box-agent/classes.dex").unwrap();
     assert_eq!(fs::read(pulled_path).unwrap(), local_dex);
 }
 

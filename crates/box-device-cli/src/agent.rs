@@ -54,7 +54,7 @@ pub(crate) fn connect_remote(adb: &AdbClient, serial: &str) -> Result<(RemoteCli
         return Ok((c, lease));
     }
 
-    let dex_path = find_agent_artifact("target/android-shim/classes.dex", "classes.dex")
+    let dex_path = find_agent_artifact("target/box-agent/classes.dex", "classes.dex")
         .ok_or("classes.dex not found")?;
     let so_path = find_agent_artifact(
         "target/aarch64-linux-android/release/libbox_agent.so",

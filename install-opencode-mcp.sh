@@ -29,8 +29,8 @@ else
     fi
   done
 
-  if [[ -f "${SCRIPT_DIR}/target/android-shim/classes.dex" ]]; then
-    cp "${SCRIPT_DIR}/target/android-shim/classes.dex" "${BOX_CFG_DIR}/classes.dex"
+  if [[ -f "${SCRIPT_DIR}/target/box-agent/classes.dex" ]]; then
+    cp "${SCRIPT_DIR}/target/box-agent/classes.dex" "${BOX_CFG_DIR}/classes.dex"
   fi
   if [[ -f "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_agent.so" ]]; then
     cp "${SCRIPT_DIR}/target/aarch64-linux-android/release/libbox_agent.so" "${BOX_CFG_DIR}/libbox_agent.so"

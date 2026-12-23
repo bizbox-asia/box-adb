@@ -21,7 +21,7 @@ pub(crate) fn start_legacy(
     let cfg_dex = std::path::PathBuf::from(&home).join(".config/box-adb/classes.dex");
     let cfg_so = std::path::PathBuf::from(&home).join(".config/box-adb/libbox_agent.so");
     let dex_local = [
-        Path::new("target/android-shim/classes.dex").to_path_buf(),
+        Path::new("target/box-agent/classes.dex").to_path_buf(),
         cfg_dex,
     ]
     .into_iter()
