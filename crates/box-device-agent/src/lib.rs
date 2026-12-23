@@ -514,6 +514,63 @@ mod android_bridge {
     const COLOR_FORMAT_SURFACE: i32 = 0x7f_0007_89;
     const CONFIGURE_FLAG_ENCODE: u32 = 1;
 
+    #[repr(C)]
+    struct AImageReader {
+        _private: [u8; 0],
+    }
+    #[repr(C)]
+    struct AImage {
+        _private: [u8; 0],
+    }
+    const AIMAGE_FORMAT_RGBA_8888: i32 = 1;
+
+    #[link(name = "mediandk")]
+    unsafe extern "C" {
+        fn AImageReader_new(
+            width: i32,
+            height: i32,
+            format: i32,
+            max_images: i32,
+            reader: *mut *mut AImageReader,
+        ) -> i32;
+        fn AImageReader_getWindow(
+            reader: *mut AImageReader,
+            window: *mut *mut ANativeWindow,
+        ) -> i32;
+        fn AImageReader_acquireLatestImage(
+            reader: *mut AImageReader,
+            image: *mut *mut AImage,
+        ) -> i32;
+        fn AImageReader_delete(reader: *mut AImageReader);
+        fn AImage_getWidth(image: *mut AImage, width: *mut i32) -> i32;
+        fn AImage_getHeight(image: *mut AImage, height: *mut i32) -> i32;
+        fn AImage_getPlaneData(
+            image: *mut AImage,
+            plane: i32,
+            data: *mut *mut u8,
+            data_length: *mut usize,
+        ) -> i32;
+        fn AImage_getPlaneRowStride(image: *mut AImage, plane: i32, row_stride: *mut i32) -> i32;
+        fn AImage_delete(image: *mut AImage);
+    }
+
+    #[derive(Default)]
+    struct SharedFrame {
+        data: Mutex<Vec<u8>>,
+        width: std::sync::atomic::AtomicI32,
+        height: std::sync::atomic::AtomicI32,
+    }
+
+    struct FrameReader {
+        reader: *mut AImageReader,
+        running: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        shared: std::sync::Arc<SharedFrame>,
+        thread: thread::JoinHandle<()>,
+    }
+    // The reader pointer is only touched after the worker is joined.
+    unsafe impl Send for FrameReader {}
+    static FRAME_READER: Mutex<Option<FrameReader>> = Mutex::new(None);
+
     #[link(name = "aaudio")]
     unsafe extern "C" {
         fn AAudio_createStreamBuilder(builder: *mut *mut AAudioStreamBuilder) -> i32;
@@ -1505,6 +1562,165 @@ mod android_bridge {
             0
         }))
         .unwrap_or(-99)
+    }
+
+    /// Create the warm screenshot AImageReader and return its Surface.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeFrameReaderStart<'local>(
+        env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        width: jint,
+        height: jint,
+    ) -> jni::sys::jobject {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = stop_frame_reader();
+            // SAFETY: the reader is owned by FRAME_READER until stopped.
+            unsafe {
+                let mut reader: *mut AImageReader = std::ptr::null_mut();
+                if AImageReader_new(width, height, AIMAGE_FORMAT_RGBA_8888, 3, &mut reader) != 0
+                    || reader.is_null()
+                {
+                    return std::ptr::null_mut();
+                }
+                let mut window: *mut ANativeWindow = std::ptr::null_mut();
+                if AImageReader_getWindow(reader, &mut window) != 0 || window.is_null() {
+                    AImageReader_delete(reader);
+                    return std::ptr::null_mut();
+                }
+                let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                let shared = std::sync::Arc::new(SharedFrame::default());
+                let thread_running = std::sync::Arc::clone(&running);
+                let thread_shared = std::sync::Arc::clone(&shared);
+                let reader_addr = reader as usize;
+                let thread = thread::Builder::new()
+                    .name("box-frame-ndk".into())
+                    .spawn(move || {
+                        let reader = reader_addr as *mut AImageReader;
+                        while thread_running.load(std::sync::atomic::Ordering::Acquire) {
+                            let mut image: *mut AImage = std::ptr::null_mut();
+                            // SAFETY: reader outlives the thread (joined before delete).
+                            let code = unsafe {
+                                AImageReader_acquireLatestImage(reader, &mut image)
+                            };
+                            if code != 0 || image.is_null() {
+                                thread::sleep(std::time::Duration::from_millis(20));
+                                continue;
+                            }
+                            let mut width = 0;
+                            let mut height = 0;
+                            let mut data: *mut u8 = std::ptr::null_mut();
+                            let mut length = 0usize;
+                            let mut row_stride = 0i32;
+                            unsafe {
+                                AImage_getWidth(image, &mut width);
+                                AImage_getHeight(image, &mut height);
+                                AImage_getPlaneData(image, 0, &mut data, &mut length);
+                                AImage_getPlaneRowStride(image, 0, &mut row_stride);
+                            }
+                            if !data.is_null() && width > 0 && height > 0 {
+                                let row_bytes = width as usize * 4;
+                                let stride = (row_stride.max(width * 4)) as usize;
+                                let mut rgba = vec![0u8; row_bytes * height as usize];
+                                for row in 0..height as usize {
+                                    // SAFETY: the plane is valid until AImage_delete.
+                                    let src = unsafe {
+                                        std::slice::from_raw_parts(
+                                            data.add(row * stride),
+                                            row_bytes,
+                                        )
+                                    };
+                                    rgba[row * row_bytes..(row + 1) * row_bytes]
+                                        .copy_from_slice(src);
+                                }
+                                if let Ok(mut guard) = thread_shared.data.lock() {
+                                    *guard = rgba;
+                                }
+                                thread_shared
+                                    .width
+                                    .store(width, std::sync::atomic::Ordering::Release);
+                                thread_shared
+                                    .height
+                                    .store(height, std::sync::atomic::Ordering::Release);
+                            }
+                            // SAFETY: the image was acquired above and is released once.
+                            unsafe { AImage_delete(image) };
+                        }
+                    });
+                let Ok(thread) = thread else {
+                    AImageReader_delete(reader);
+                    return std::ptr::null_mut();
+                };
+                if let Ok(mut guard) = FRAME_READER.lock() {
+                    *guard = Some(FrameReader {
+                        reader,
+                        running,
+                        shared,
+                        thread,
+                    });
+                }
+                ANativeWindow_toSurface(env.get_native_interface(), window)
+            }
+        }))
+        .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeFrameReaderStop<'local>(
+        _env: JNIEnv<'local>,
+        _class: JClass<'local>,
+    ) {
+        let _ = stop_frame_reader();
+    }
+
+    /// Latest warm frame as `width (2) | height (2) | RGBA`, or null.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeLatestFrame<'local>(
+        env: JNIEnv<'local>,
+        _class: JClass<'local>,
+    ) -> jni::sys::jbyteArray {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Some(shared) = FRAME_READER
+                .lock()
+                .ok()
+                .and_then(|guard| guard.as_ref().map(|frame| std::sync::Arc::clone(&frame.shared)))
+            else {
+                return std::ptr::null_mut();
+            };
+            use std::sync::atomic::Ordering;
+            let width = shared.width.load(Ordering::Acquire);
+            let height = shared.height.load(Ordering::Acquire);
+            if width <= 0 || height <= 0 {
+                return std::ptr::null_mut();
+            }
+            let Ok(data) = shared.data.lock().map(|guard| guard.clone()) else {
+                return std::ptr::null_mut();
+            };
+            if data.len() < width as usize * height as usize * 4 {
+                return std::ptr::null_mut();
+            }
+            let mut out = Vec::with_capacity(4 + data.len());
+            out.extend_from_slice(&(width as u16).to_be_bytes());
+            out.extend_from_slice(&(height as u16).to_be_bytes());
+            out.extend_from_slice(&data);
+            env.byte_array_from_slice(&out)
+                .map(|array| array.into_raw())
+                .unwrap_or(std::ptr::null_mut())
+        }))
+        .unwrap_or(std::ptr::null_mut())
+    }
+
+    fn stop_frame_reader() -> Result<(), String> {
+        let frame = FRAME_READER
+            .lock()
+            .map_err(|error| error.to_string())?
+            .take();
+        if let Some(frame) = frame {
+            frame.running.store(false, std::sync::atomic::Ordering::Release);
+            let _ = frame.thread.join();
+            // SAFETY: the worker is joined, nobody else uses the reader.
+            unsafe { AImageReader_delete(frame.reader) };
+        }
+        Ok(())
     }
 
     /// Create an H.264 encoder and return its input surface as an

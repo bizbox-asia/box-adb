@@ -67,11 +67,7 @@ public final class Server {
     private static BufferedReader sShellOut;
     private static final Object sShellLock = new Object();
 
-    private static ImageReader sFrameReader;
     private static Object sFrameDisplay;
-    private static volatile byte[] sLastFrameRgba;
-    private static volatile int sLastFrameW = 0;
-    private static volatile int sLastFrameH = 0;
     private static final Object sFrameLock = new Object();
 
     private static final int MAX_POINTERS = 10;
@@ -94,6 +90,9 @@ public final class Server {
     private static native int nativeSendVideoFrame(
         int width, int height, long ptsUs, boolean isConfig, boolean isKeyframe, byte[] data
     );
+    private static native Surface nativeFrameReaderStart(int width, int height);
+    private static native void nativeFrameReaderStop();
+    private static native byte[] nativeLatestFrame();
     private static native Surface nativeVideoStart(int width, int height, int bitrate, int fps);
     private static native String nativeVideoDrain(int timeoutMs);
     private static native int nativeVideoStream(int sliceMs);
@@ -305,107 +304,28 @@ public final class Server {
     private static void ensureWarmFrameReader() {
         synchronized (sFrameLock) {
             int[] phys = queryLogicalSize();
-            if (sFrameReader != null && phys[0] == sFramePhysW && phys[1] == sFramePhysH) {
+            if (sFrameDisplay != null && phys[0] == sFramePhysW && phys[1] == sFramePhysH) {
                 return;
             }
             if (sFrameDisplay != null) {
                 destroyVirtualDisplay(sFrameDisplay);
                 sFrameDisplay = null;
             }
-            if (sFrameReader != null) {
-                try { sFrameReader.close(); } catch (Throwable ignored) {}
-                sFrameReader = null;
-            }
-            HandlerThread ht = null;
-            ImageReader reader = null;
+            nativeFrameReaderStop();
             try {
                 int[] scaled = scaleImageToMax(phys[0], phys[1], 720);
                 if (scaled == null) return;
-                final int fw = scaled[0];
-                final int fh = scaled[1];
-                ht = new HandlerThread("box-frame-reader");
-                ht.start();
-                Handler handler = new Handler(ht.getLooper());
-                reader = ImageReader.newInstance(fw, fh, PixelFormat.RGBA_8888, 2);
-                reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
-                    @Override
-                    public void onImageAvailable(ImageReader r) {
-                        Image img = null;
-                        try {
-                            img = r.acquireLatestImage();
-                            if (img == null) return;
-                            Image.Plane plane = img.getPlanes()[0];
-                            ByteBuffer buf = plane.getBuffer();
-                            int rowStride = plane.getRowStride();
-                            int pixelStride = plane.getPixelStride();
-                            byte[] rgba = new byte[fw * fh * 4];
-                            if (rowStride == fw * 4 && pixelStride == 4) {
-                                buf.get(rgba);
-                            } else {
-                                byte[] row = new byte[rowStride];
-                                for (int y = 0; y < fh; y++) {
-                                    buf.position(y * rowStride);
-                                    buf.get(row, 0, Math.min(rowStride, buf.remaining()));
-                                    System.arraycopy(row, 0, rgba, y * fw * 4, fw * 4);
-                                }
-                            }
-                            sLastFrameW = fw;
-                            sLastFrameH = fh;
-                            sLastFrameRgba = rgba;
-                        } catch (Throwable ignored) {
-                        } finally {
-                            if (img != null) img.close();
-                        }
-                    }
-                }, handler);
-                Object display = createVirtualDisplaySurface("box-fast-frame", phys[0], phys[1], fw, fh, reader.getSurface());
-                sFrameDisplay = display;
-                sFrameReader = reader;
+                Surface surface = nativeFrameReaderStart(scaled[0], scaled[1]);
+                if (surface == null) return;
+                try {
+                    sFrameDisplay = createVirtualDisplaySurface(
+                        "box-fast-frame", phys[0], phys[1], scaled[0], scaled[1], surface);
+                } finally {
+                    try { surface.release(); } catch (Throwable ignored) {}
+                }
                 sFramePhysW = phys[0];
                 sFramePhysH = phys[1];
-            } catch (Throwable ignored) {
-                if (reader != null) {
-                    try { reader.close(); } catch (Throwable ignored2) {}
-                }
-                if (ht != null) {
-                    try { ht.quitSafely(); } catch (Throwable ignored2) {}
-                }
-            }
-        }
-    }
-
-    /** #1: Fast shell execution (in-RAM simple getprop + persistent sh pipe). */
-    public static String execShell(String cmd) {
-        if (cmd == null) return "";
-        String trimmed = cmd.trim();
-        if (trimmed.startsWith("getprop ") && sSysPropGet != null) {
-            String key = trimmed.substring(8).trim();
-            if (key.matches("[A-Za-z0-9_.-]+")) {
-                try {
-                    Object val = sSysPropGet.invoke(null, key);
-                    return (val != null ? val.toString() : "") + "\n";
-                } catch (Throwable ignored) {}
-            }
-        }
-        synchronized (sShellLock) {
-            if (sShellIn == null || sShellOut == null) return "";
-            try {
-                final String sentinel = "__BOX_SH_DONE_" + Long.toHexString(System.nanoTime()) + "__";
-                sShellIn.write(trimmed);
-                sShellIn.newLine();
-                sShellIn.write("echo " + sentinel);
-                sShellIn.newLine();
-                sShellIn.flush();
-                StringBuilder out = new StringBuilder();
-                String line;
-                while ((line = sShellOut.readLine()) != null) {
-                    if (sentinel.equals(line)) break;
-                    out.append(line).append('\n');
-                }
-                return out.toString();
-            } catch (Throwable t) {
-                return "";
-            }
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -595,6 +515,40 @@ public final class Server {
             }
             if (surface != null) {
                 try { surface.release(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    public static String execShell(String cmd) {
+        if (cmd == null) return "";
+        String trimmed = cmd.trim();
+        if (trimmed.startsWith("getprop ") && sSysPropGet != null) {
+            String key = trimmed.substring(8).trim();
+            if (key.matches("[A-Za-z0-9_.-]+")) {
+                try {
+                    Object val = sSysPropGet.invoke(null, key);
+                    return (val != null ? val.toString() : "") + "\n";
+                } catch (Throwable ignored) {}
+            }
+        }
+        synchronized (sShellLock) {
+            if (sShellIn == null || sShellOut == null) return "";
+            try {
+                final String sentinel = "__BOX_SH_DONE_" + Long.toHexString(System.nanoTime()) + "__";
+                sShellIn.write(trimmed);
+                sShellIn.newLine();
+                sShellIn.write("echo " + sentinel);
+                sShellIn.newLine();
+                sShellIn.flush();
+                StringBuilder out = new StringBuilder();
+                String line;
+                while ((line = sShellOut.readLine()) != null) {
+                    if (sentinel.equals(line)) break;
+                    out.append(line).append('\n');
+                }
+                return out.toString();
+            } catch (Throwable t) {
+                return "";
             }
         }
     }
@@ -946,21 +900,16 @@ public final class Server {
         if (wantWarmScaled) {
             ensureWarmFrameReader();
             try {
-                byte[] rgba = sLastFrameRgba;
-                int w = sLastFrameW;
-                int h = sLastFrameH;
-                if (rgba != null && w > 0 && h > 0 && maxSize <= Math.max(w, h)) {
+                byte[] frame = nativeLatestFrame();
+                if (frame != null && frame.length >= 4) {
+                    int w = ((frame[0] & 0xFF) << 8) | (frame[1] & 0xFF);
+                    int h = ((frame[2] & 0xFF) << 8) | (frame[3] & 0xFF);
+                if (w > 0 && h > 0 && maxSize <= Math.max(w, h)) {
                     if (format == 2 && w <= maxSize && h <= maxSize) {
-                        byte[] out = new byte[4 + rgba.length];
-                        out[0] = (byte) ((w >> 8) & 0xFF);
-                        out[1] = (byte) (w & 0xFF);
-                        out[2] = (byte) ((h >> 8) & 0xFF);
-                        out[3] = (byte) (h & 0xFF);
-                        System.arraycopy(rgba, 0, out, 4, rgba.length);
-                        return out;
+                        return frame;
                     }
                     Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                    bmp.copyPixelsFromBuffer(ByteBuffer.wrap(rgba));
+                    bmp.copyPixelsFromBuffer(ByteBuffer.wrap(frame, 4, w * h * 4));
                     int[] scaled = scaleImageToMax(w, h, maxSize);
                     if (scaled == null) {
                         bmp.recycle();
@@ -992,6 +941,7 @@ public final class Server {
                             Math.max(10, Math.min(100, quality)), baos);
                     bmp.recycle();
                     return baos.toByteArray();
+                }
                 }
             } catch (Throwable ignored) {}
         }
