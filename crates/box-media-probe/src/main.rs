@@ -88,6 +88,49 @@ mod ndk {
         fn AAudioStream_close(stream: *mut AAudioStream) -> i32;
     }
 
+    #[link(name = "EGL")]
+    unsafe extern "C" {
+        fn eglGetDisplay(display_id: *mut c_void) -> *mut c_void;
+        fn eglInitialize(display: *mut c_void, major: *mut i32, minor: *mut i32) -> u32;
+        fn eglChooseConfig(
+            display: *mut c_void,
+            attribs: *const i32,
+            configs: *mut *mut c_void,
+            config_size: i32,
+            num_config: *mut i32,
+        ) -> u32;
+        fn eglCreateContext(
+            display: *mut c_void,
+            config: *mut c_void,
+            share: *mut c_void,
+            attribs: *const i32,
+        ) -> *mut c_void;
+        fn eglCreateWindowSurface(
+            display: *mut c_void,
+            config: *mut c_void,
+            window: *mut ANativeWindow,
+            attribs: *const i32,
+        ) -> *mut c_void;
+        fn eglMakeCurrent(
+            display: *mut c_void,
+            draw: *mut c_void,
+            read: *mut c_void,
+            context: *mut c_void,
+        ) -> u32;
+        fn eglSwapBuffers(display: *mut c_void, surface: *mut c_void) -> u32;
+        fn eglGetError() -> i32;
+        fn eglDestroySurface(display: *mut c_void, surface: *mut c_void) -> u32;
+        fn eglDestroyContext(display: *mut c_void, context: *mut c_void) -> u32;
+        fn eglTerminate(display: *mut c_void) -> u32;
+    }
+
+    #[link(name = "GLESv2")]
+    unsafe extern "C" {
+        fn glViewport(x: i32, y: i32, width: i32, height: i32);
+        fn glClearColor(red: f32, green: f32, blue: f32, alpha: f32);
+        fn glClear(mask: u32);
+    }
+
     #[link(name = "mediandk")]
     unsafe extern "C" {
         fn AMediaCodec_createEncoderByType(mime: *const c_char) -> *mut AMediaCodec;
@@ -280,9 +323,10 @@ mod ndk {
         }
     }
 
-    /// Prove the surface input path the EGL/ImageReader feed will use.
+    /// Render RGBA frames into the encoder input surface and read H.264 out.
     unsafe fn surface_probe(width: i32, height: i32) -> String {
-        // SAFETY: handles are checked and released.
+        // SAFETY: handles are checked and released; the locked buffer is only
+        // written within its reported stride/height.
         unsafe {
             let mime = c"video/avc";
             let codec = AMediaCodec_createEncoderByType(mime.as_ptr());
@@ -297,7 +341,7 @@ mod ndk {
             AMediaFormat_setInt32(format, c"frame-rate".as_ptr(), 30);
             AMediaFormat_setInt32(format, c"i-frame-interval".as_ptr(), 1);
             AMediaFormat_setInt32(format, c"color-format".as_ptr(), COLOR_FORMAT_SURFACE);
-            let code = AMediaCodec_configure(
+            let mut code = AMediaCodec_configure(
                 codec,
                 format,
                 ptr::null_mut(),
@@ -310,9 +354,102 @@ mod ndk {
                 return format!("surface=configure failed code={code}");
             }
             let mut window: *mut ANativeWindow = ptr::null_mut();
-            let code = AMediaCodec_createInputSurface(codec, &mut window);
+            code = AMediaCodec_createInputSurface(codec, &mut window);
+            if code != 0 || window.is_null() {
+                AMediaCodec_delete(codec);
+                return format!("surface=createInputSurface code={code}");
+            }
+            code = AMediaCodec_start(codec);
+            if code != 0 {
+                AMediaCodec_delete(codec);
+                return format!("surface=start code={code}");
+            }
+            // EGL context on the codec input surface: the production path
+            // (VirtualDisplay renders on the GPU, not through CPU locks).
+            let display = eglGetDisplay(ptr::null_mut());
+            let mut major = 0;
+            let mut minor = 0;
+            let mut egl_code = if display.is_null() || eglInitialize(display, &mut major, &mut minor) == 0 {
+                -1
+            } else {
+                0
+            };
+            let attribs = [
+                0x3033, 0x0004, // EGL_SURFACE_TYPE, EGL_WINDOW_BIT
+                0x3040, 0x0004, // EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT
+                0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, // RGBA sizes
+                0x3038,
+            ];
+            let mut config: *mut c_void = ptr::null_mut();
+            let mut num_config = 0;
+            if egl_code == 0
+                && eglChooseConfig(display, attribs.as_ptr(), &mut config, 1, &mut num_config) == 0
+            {
+                egl_code = -2;
+            }
+            let context_attribs = [0x3098, 2, 0x3038]; // client version 2
+            let context = if egl_code == 0 {
+                eglCreateContext(display, config, ptr::null_mut(), context_attribs.as_ptr())
+            } else {
+                ptr::null_mut()
+            };
+            let egl_surface = if !context.is_null() {
+                eglCreateWindowSurface(display, config, window, ptr::null())
+            } else {
+                ptr::null_mut()
+            };
+            if egl_surface.is_null()
+                || eglMakeCurrent(display, egl_surface, egl_surface, context) == 0
+            {
+                egl_code = -3;
+            }
+
+            let mut posted = 0;
+            if egl_code == 0 {
+                glViewport(0, 0, width, height);
+                for frame in 0..10u32 {
+                    glClearColor(
+                        (frame % 10) as f32 / 10.0,
+                        (frame % 7) as f32 / 7.0,
+                        (frame % 5) as f32 / 5.0,
+                        1.0,
+                    );
+                    glClear(0x4000); // GL_COLOR_BUFFER_BIT
+                    if eglSwapBuffers(display, egl_surface) == 0 {
+                        break;
+                    }
+                    posted += 1;
+                }
+            }
+            let egl_error = eglGetError();
+            if !egl_surface.is_null() {
+                eglDestroySurface(display, egl_surface);
+            }
+            if !context.is_null() {
+                eglDestroyContext(display, context);
+            }
+            if !display.is_null() {
+                eglTerminate(display);
+            }
+
+            let mut info = BufferInfo::default();
+            let mut total = 0usize;
+            for _ in 0..30 {
+                let index = AMediaCodec_dequeueOutputBuffer(codec, &mut info, 1_000_000);
+                if index >= 0 {
+                    total += info.size as usize;
+                    if info.flags & 4 != 0 {
+                        break;
+                    }
+                } else if index != -2 && index != -3 {
+                    break;
+                }
+            }
+            AMediaCodec_stop(codec);
             AMediaCodec_delete(codec);
-            format!("surface=code={code} window={}", !window.is_null())
+            format!(
+                "surface=egl code={egl_code} err=0x{egl_error:x} frames={posted}/10 h264_bytes={total}"
+            )
         }
     }
 
