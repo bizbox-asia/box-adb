@@ -10,7 +10,7 @@ mod shim;
 #[cfg(test)]
 mod tests;
 
-pub use client::RemoteClient;
+pub use client::{RemoteClient, UiUpdate};
 pub use error::RemoteError;
 #[cfg(feature = "legacy-shim")]
 pub use shim::{ShimSession, connect_shim};

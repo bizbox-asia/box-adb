@@ -16,3 +16,6 @@ legacy-shim = []
 [dependencies]
 box-adb = { workspace = true }
 box-proto = { workspace = true }
+
+[dev-dependencies]
+box-ui = { workspace = true }

@@ -61,6 +61,11 @@ public final class Server {
     private static Method sSysPropGet;
     private static UiAutomation sUiAutomation;
     private static volatile boolean sUiDirty = true;
+    private static volatile long sUiGeneration = 0;
+
+    /** Rust owns the event journal; Java only forwards accessibility events. */
+    private static native void nativeUiEvent(
+        long seq, int type, int windowId, String pkg, String cls, String text);
     private static volatile boolean sUiBinDirty = true;
     private static volatile String sCachedUiJson = "[]";
     private static volatile byte[] sCachedUiBin = new byte[]{0, 0};
@@ -246,7 +251,9 @@ public final class Server {
                                 || t == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
                             sUiDirty = true;
                             sUiBinDirty = true;
+                            sUiGeneration++;
                         }
+                        recordUiEvent(event, t);
                     }
                 });
                 sUiAutomation = uia;
@@ -977,6 +984,7 @@ public final class Server {
                 sLastUiPackage = pkg;
                 sUiBinDirty = true;
                 sUiDirty = true;
+                sUiGeneration++;
             }
         }
         return root;
@@ -1006,57 +1014,450 @@ public final class Server {
         }
     }
 
+    private static void recordUiEvent(AccessibilityEvent event, int type) {
+        try {
+            String text = "";
+            java.util.List<CharSequence> parts = event.getText();
+            if (parts != null && !parts.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (CharSequence part : parts) sb.append(part);
+                text = sb.toString();
+            }
+            nativeUiEvent(
+                0L,
+                type,
+                event.getWindowId(),
+                event.getPackageName() == null ? "" : event.getPackageName().toString(),
+                event.getClassName() == null ? "" : event.getClassName().toString(),
+                text);
+        } catch (Throwable ignored) {
+            // Old .so without the native sink: events are simply not journaled.
+        }
+    }
+
+    private static final int UI_MAX_WINDOWS = 32;
+    private static final int UI_MAX_NODES = 400;
+
+    private static final int UI_FLAG_CLICKABLE = 1 << 0;
+    private static final int UI_FLAG_LONG_CLICKABLE = 1 << 1;
+    private static final int UI_FLAG_ENABLED = 1 << 2;
+    private static final int UI_FLAG_FOCUSABLE = 1 << 3;
+    private static final int UI_FLAG_FOCUSED = 1 << 4;
+    private static final int UI_FLAG_SELECTED = 1 << 5;
+    private static final int UI_FLAG_CHECKABLE = 1 << 6;
+    private static final int UI_FLAG_CHECKED = 1 << 7;
+    private static final int UI_FLAG_SCROLLABLE = 1 << 8;
+    private static final int UI_FLAG_EDITABLE = 1 << 9;
+    private static final int UI_FLAG_PASSWORD = 1 << 10;
+    private static final int UI_FLAG_VISIBLE = 1 << 11;
+
+    private static final int UI_ACTION_CLICK = 1;
+    private static final int UI_ACTION_LONG_CLICK = 1 << 1;
+    private static final int UI_ACTION_SET_TEXT = 1 << 2;
+    private static final int UI_ACTION_SCROLL_FORWARD = 1 << 3;
+    private static final int UI_ACTION_SCROLL_BACKWARD = 1 << 4;
+    private static final int UI_ACTION_SHOW_ON_SCREEN = 1 << 5;
+    private static final int UI_ACTION_EXPAND = 1 << 6;
+    private static final int UI_ACTION_COLLAPSE = 1 << 7;
+    private static final int UI_ACTION_DISMISS = 1 << 8;
+    private static final int UI_ACTION_SELECT = 1 << 11;
+    private static final int UI_ACTION_FOCUS = 1 << 12;
+    private static final int UI_ACTION_COPY = 1 << 13;
+    private static final int UI_ACTION_PASTE = 1 << 14;
+    private static final int UI_ACTION_CUT = 1 << 15;
+
+    private static final class UiRec {
+        int windowId;
+        int parent;
+        int depth;
+        int actions;
+        int left, top, right, bottom;
+        int flags;
+        String id, text, desc, hint, stateDesc, cls, pkg, path;
+    }
+
+    // ---- Phase 1 JNI facade: Rust owns the walk, Java only exposes nodes ----
+
+    private static final java.util.HashMap<Long, AccessibilityNodeInfo> sFacadeNodes =
+        new java.util.HashMap<Long, AccessibilityNodeInfo>();
+    private static long sFacadeHandle = 1;
+
+    /** Monotonic counter bumped whenever the UI tree may have changed. */
+    public static long uiGeneration() {
+        return sUiGeneration;
+    }
+
+    /** Drop every node handle from the previous walk. */
+    public static void uiReset() {
+        sFacadeNodes.clear();
+    }
+
+    private static long uiHandle(AccessibilityNodeInfo node) {
+        if (node == null) return 0;
+        long handle = sFacadeHandle++;
+        sFacadeNodes.put(Long.valueOf(handle), node);
+        return handle;
+    }
+
+    public static int uiWindowCount() {
+        if (sUiAutomation == null) return 0;
+        try {
+            java.util.List<AccessibilityWindowInfo> wins = sUiAutomation.getWindows();
+            if (wins == null) return 0;
+            int count = 0;
+            for (AccessibilityWindowInfo win : wins) {
+                if (win != null && win.getRoot() != null) count++;
+            }
+            return count;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static AccessibilityWindowInfo uiWindow(int index) {
+        if (sUiAutomation == null || index < 0) return null;
+        try {
+            java.util.List<AccessibilityWindowInfo> wins = sUiAutomation.getWindows();
+            if (wins == null) return null;
+            int seen = 0;
+            for (AccessibilityWindowInfo win : wins) {
+                if (win == null || win.getRoot() == null) continue;
+                if (seen++ == index) return win;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    /** Packed window props: id, layer, bounds, kind, active|focused<<1, title. */
+    public static byte[] uiWindowProps(int index) {
+        AccessibilityWindowInfo win = uiWindow(index);
+        if (win == null) return null;
+        ByteArrayOutputStream out = new ByteArrayOutputStream(64);
+        writeIntBe(out, win.getId());
+        writeIntBe(out, win.getLayer());
+        Rect rect = new Rect();
+        win.getBoundsInScreen(rect);
+        writeIntBe(out, rect.left);
+        writeIntBe(out, rect.top);
+        writeIntBe(out, rect.right);
+        writeIntBe(out, rect.bottom);
+        int kind;
+        switch (win.getType()) {
+            case AccessibilityWindowInfo.TYPE_APPLICATION: kind = 0; break;
+            case AccessibilityWindowInfo.TYPE_INPUT_METHOD: kind = 1; break;
+            case AccessibilityWindowInfo.TYPE_SYSTEM: kind = 2; break;
+            case AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY: kind = 3; break;
+            default: kind = 4;
+        }
+        out.write(kind);
+        out.write((win.isActive() ? 1 : 0) | (win.isFocused() ? 2 : 0));
+        String title = "";
+        if (Build.VERSION.SDK_INT >= 24) {
+            try { title = str(win.getTitle()); } catch (Throwable ignored) {}
+        }
+        writeStrBe(out, title);
+        return out.toByteArray();
+    }
+
+    public static long uiWindowRoot(int index) {
+        AccessibilityWindowInfo win = uiWindow(index);
+        return win == null ? 0 : uiHandle(win.getRoot());
+    }
+
+    public static int uiChildCount(long handle) {
+        AccessibilityNodeInfo node = sFacadeNodes.get(Long.valueOf(handle));
+        return node == null ? 0 : node.getChildCount();
+    }
+
+    public static long[] uiChildren(long handle) {
+        AccessibilityNodeInfo node = sFacadeNodes.get(Long.valueOf(handle));
+        if (node == null) return new long[0];
+        int count = node.getChildCount();
+        long[] out = new long[count];
+        for (int i = 0; i < count; i++) out[i] = uiHandle(node.getChild(i));
+        return out;
+    }
+
+    /** Packed node props: windowId, bounds, actions, flags, then 7 strings. */
+    public static byte[] uiNodeProps(long handle) {
+        AccessibilityNodeInfo node = sFacadeNodes.get(Long.valueOf(handle));
+        if (node == null) return null;
+        ByteArrayOutputStream out = new ByteArrayOutputStream(256);
+        writeIntBe(out, node.getWindowId());
+        Rect rect = new Rect();
+        node.getBoundsInScreen(rect);
+        writeIntBe(out, rect.left);
+        writeIntBe(out, rect.top);
+        writeIntBe(out, rect.right);
+        writeIntBe(out, rect.bottom);
+        writeIntBe(out, nodeActions(node));
+        int flags = (node.isClickable() ? UI_FLAG_CLICKABLE : 0)
+            | (node.isLongClickable() ? UI_FLAG_LONG_CLICKABLE : 0)
+            | (node.isEnabled() ? UI_FLAG_ENABLED : 0)
+            | (node.isFocusable() ? UI_FLAG_FOCUSABLE : 0)
+            | (node.isFocused() ? UI_FLAG_FOCUSED : 0)
+            | (node.isSelected() ? UI_FLAG_SELECTED : 0)
+            | (node.isCheckable() ? UI_FLAG_CHECKABLE : 0)
+            | (node.isChecked() ? UI_FLAG_CHECKED : 0)
+            | (node.isScrollable() ? UI_FLAG_SCROLLABLE : 0)
+            | (node.isEditable() ? UI_FLAG_EDITABLE : 0)
+            | (node.isPassword() ? UI_FLAG_PASSWORD : 0)
+            | (node.isVisibleToUser() ? UI_FLAG_VISIBLE : 0);
+        writeIntBe(out, flags);
+        writeStrBe(out, str(node.getViewIdResourceName()));
+        writeStrBe(out, str(node.getText()));
+        writeStrBe(out, str(node.getContentDescription()));
+        String hint = "";
+        String stateDesc = "";
+        try {
+            if (Build.VERSION.SDK_INT >= 26) hint = str(node.getHintText());
+            if (Build.VERSION.SDK_INT >= 30) stateDesc = str(node.getStateDescription());
+        } catch (Throwable ignored) {}
+        writeStrBe(out, hint);
+        writeStrBe(out, stateDesc);
+        writeStrBe(out, str(node.getClassName()));
+        writeStrBe(out, str(node.getPackageName()));
+        return out.toByteArray();
+    }
+
+    public static boolean uiPerform(long handle, int action, String text) {
+        AccessibilityNodeInfo node = sFacadeNodes.get(Long.valueOf(handle));
+        if (node == null) return false;
+        switch (action) {
+            case UI_ACTION_CLICK:
+                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            case UI_ACTION_LONG_CLICK:
+                return node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
+            case UI_ACTION_SCROLL_FORWARD:
+                return node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            case UI_ACTION_SCROLL_BACKWARD:
+                return node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+            case UI_ACTION_FOCUS:
+                return node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            case UI_ACTION_SELECT:
+                return node.performAction(AccessibilityNodeInfo.ACTION_SELECT);
+            case UI_ACTION_SHOW_ON_SCREEN:
+                return node.performAction(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+            case UI_ACTION_SET_TEXT:
+                android.os.Bundle args = new android.os.Bundle();
+                args.putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+                return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            default:
+                return false;
+        }
+    }
+
+    private static void writeShortBe(ByteArrayOutputStream out, int v) {
+        out.write((v >> 8) & 0xFF);
+        out.write(v & 0xFF);
+    }
+
+    private static String str(CharSequence value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static int nodeActions(AccessibilityNodeInfo node) {
+        int actions = 0;
+        try {
+            if (node.isClickable()) actions |= UI_ACTION_CLICK;
+            if (node.isLongClickable()) actions |= UI_ACTION_LONG_CLICK;
+            for (AccessibilityNodeInfo.AccessibilityAction action : node.getActionList()) {
+                int id = action.getId();
+                if (id == AccessibilityNodeInfo.ACTION_SET_TEXT) actions |= UI_ACTION_SET_TEXT;
+                else if (id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) actions |= UI_ACTION_SCROLL_FORWARD;
+                else if (id == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) actions |= UI_ACTION_SCROLL_BACKWARD;
+                else if (id == AccessibilityNodeInfo.ACTION_EXPAND) actions |= UI_ACTION_EXPAND;
+                else if (id == AccessibilityNodeInfo.ACTION_COLLAPSE) actions |= UI_ACTION_COLLAPSE;
+                else if (id == AccessibilityNodeInfo.ACTION_DISMISS) actions |= UI_ACTION_DISMISS;
+                else if (id == AccessibilityNodeInfo.ACTION_SELECT) actions |= UI_ACTION_SELECT;
+                else if (id == AccessibilityNodeInfo.ACTION_FOCUS) actions |= UI_ACTION_FOCUS;
+                else if (id == AccessibilityNodeInfo.ACTION_COPY) actions |= UI_ACTION_COPY;
+                else if (id == AccessibilityNodeInfo.ACTION_PASTE) actions |= UI_ACTION_PASTE;
+                else if (id == AccessibilityNodeInfo.ACTION_CUT) actions |= UI_ACTION_CUT;
+            }
+        } catch (Throwable ignored) {}
+        return actions;
+    }
+
+    /** #4: binary P5UI v2 tree (multi-window, hierarchy, full node attributes). */
     private static byte[] getUiTreeBin(AccessibilityNodeInfo root, boolean refresh) {
         try {
-            if (root == null) return new byte[]{0, 0};
+            if (sUiAutomation == null) return new byte[]{0, 0};
             if (!refresh && !sUiBinDirty && sCachedUiBin != null) {
                 return sCachedUiBin;
             }
 
-            ByteArrayOutputStream baos = new ByteArrayOutputStream(4096);
-            baos.write(0);
-            baos.write(0);
-            Deque<AccessibilityNodeInfo> stack = new ArrayDeque<>();
-            stack.push(root);
-            Rect rect = new Rect();
-            int count = 0;
-
-            while (!stack.isEmpty() && count < 400) {
-                AccessibilityNodeInfo node = stack.pop();
-                if (!node.isVisibleToUser()) {
-                    continue;
-                }
-                CharSequence txt = node.getText();
-                CharSequence desc = node.getContentDescription();
-                String id = node.getViewIdResourceName();
-                boolean clickable = node.isClickable();
-
-                if (clickable || (txt != null && txt.length() > 0) || (desc != null && desc.length() > 0)) {
-                    node.getBoundsInScreen(rect);
-                    baos.write(clickable ? 1 : 0);
-                    writeIntBe(baos, rect.left);
-                    writeIntBe(baos, rect.top);
-                    writeIntBe(baos, rect.right);
-                    writeIntBe(baos, rect.bottom);
-                    writeStrBe(baos, id != null ? id : "");
-                    writeStrBe(baos, txt != null ? txt.toString() : "");
-                    writeStrBe(baos, desc != null ? desc.toString() : "");
-                    count++;
-                }
-
-                for (int i = node.getChildCount() - 1; i >= 0; i--) {
-                    AccessibilityNodeInfo child = node.getChild(i);
-                    if (child != null) stack.push(child);
+            java.util.List<AccessibilityWindowInfo> windows = null;
+            try {
+                windows = sUiAutomation.getWindows();
+            } catch (Throwable ignored) {}
+            java.util.ArrayList<AccessibilityWindowInfo> active =
+                new java.util.ArrayList<AccessibilityWindowInfo>();
+            if (windows != null) {
+                for (AccessibilityWindowInfo win : windows) {
+                    if (win != null && win.getRoot() != null) active.add(win);
                 }
             }
+
+            java.util.ArrayList<UiRec> recs = new java.util.ArrayList<UiRec>();
+            ByteArrayOutputStream winOut = new ByteArrayOutputStream(256);
+            Rect rect = new Rect();
+            int windowCount = 0;
+            if (!active.isEmpty()) {
+                for (AccessibilityWindowInfo win : active) {
+                    if (windowCount >= UI_MAX_WINDOWS) break;
+                    AccessibilityNodeInfo winRoot = win.getRoot();
+                    if (winRoot == null) continue;
+                    int kind;
+                    switch (win.getType()) {
+                        case AccessibilityWindowInfo.TYPE_APPLICATION: kind = 0; break;
+                        case AccessibilityWindowInfo.TYPE_INPUT_METHOD: kind = 1; break;
+                        case AccessibilityWindowInfo.TYPE_SYSTEM: kind = 2; break;
+                        case AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY: kind = 3; break;
+                        default: kind = 4;
+                    }
+                    writeIntBe(winOut, win.getId());
+                    winOut.write(kind);
+                    writeIntBe(winOut, win.getLayer());
+                    winOut.write((win.isActive() ? 1 : 0) | (win.isFocused() ? 2 : 0));
+                    win.getBoundsInScreen(rect);
+                    writeIntBe(winOut, rect.left);
+                    writeIntBe(winOut, rect.top);
+                    writeIntBe(winOut, rect.right);
+                    writeIntBe(winOut, rect.bottom);
+                    String title = "";
+                    if (Build.VERSION.SDK_INT >= 24) {
+                        try { title = str(win.getTitle()); } catch (Throwable ignored) {}
+                    }
+                    writeStrBe(winOut, title);
+                    windowCount++;
+                    collectWindowNodes(winRoot, win.getId(), recs);
+                }
+            } else if (root != null) {
+                writeIntBe(winOut, root.getWindowId());
+                winOut.write(0);
+                writeIntBe(winOut, 0);
+                winOut.write(3);
+                root.getBoundsInScreen(rect);
+                writeIntBe(winOut, rect.left);
+                writeIntBe(winOut, rect.top);
+                writeIntBe(winOut, rect.right);
+                writeIntBe(winOut, rect.bottom);
+                writeStrBe(winOut, "");
+                windowCount = 1;
+                collectWindowNodes(root, root.getWindowId(), recs);
+            }
+
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(4096 + recs.size() * 48);
+            baos.write(0xFF);
+            baos.write(2);
+            writeStrBe(baos, ""); // activity is not available from the shim
+            baos.write(windowCount);
+            baos.write(winOut.toByteArray(), 0, winOut.size());
+            writeShortBe(baos, recs.size());
+            for (UiRec rec : recs) {
+                writeIntBe(baos, rec.windowId);
+                writeShortBe(baos, rec.parent & 0xFFFF);
+                writeShortBe(baos, rec.depth);
+                writeIntBe(baos, rec.actions);
+                writeIntBe(baos, rec.left);
+                writeIntBe(baos, rec.top);
+                writeIntBe(baos, rec.right);
+                writeIntBe(baos, rec.bottom);
+                writeShortBe(baos, rec.flags);
+                writeStrBe(baos, rec.id);
+                writeStrBe(baos, rec.text);
+                writeStrBe(baos, rec.desc);
+                writeStrBe(baos, rec.hint);
+                writeStrBe(baos, rec.stateDesc);
+                writeStrBe(baos, rec.cls);
+                writeStrBe(baos, rec.pkg);
+                writeStrBe(baos, rec.path);
+            }
             byte[] out = baos.toByteArray();
-            out[0] = (byte) ((count >> 8) & 0xFF);
-            out[1] = (byte) (count & 0xFF);
             sCachedUiBin = out;
             sUiBinDirty = false;
             return out;
         } catch (Throwable t) {
             return new byte[]{0, 0};
+        }
+    }
+
+    /** Walk one window, keeping the nearest included ancestor as parent. */
+    private static void collectWindowNodes(
+            AccessibilityNodeInfo windowRoot, int windowId, java.util.ArrayList<UiRec> recs) {
+        Deque<Object[]> stack = new ArrayDeque<Object[]>();
+        stack.push(new Object[]{windowRoot, -1, 0, "0"});
+        Rect rect = new Rect();
+        while (!stack.isEmpty() && recs.size() < UI_MAX_NODES) {
+            Object[] item = stack.pop();
+            AccessibilityNodeInfo node = (AccessibilityNodeInfo) item[0];
+            int parent = (Integer) item[1];
+            int depth = (Integer) item[2];
+            String path = (String) item[3];
+            if (node == null || !node.isVisibleToUser()) continue;
+
+            String text = str(node.getText());
+            String desc = str(node.getContentDescription());
+            String hint = "";
+            String stateDesc = "";
+            try {
+                if (Build.VERSION.SDK_INT >= 26) hint = str(node.getHintText());
+                if (Build.VERSION.SDK_INT >= 30) stateDesc = str(node.getStateDescription());
+            } catch (Throwable ignored) {}
+            String id = str(node.getViewIdResourceName());
+            String cls = str(node.getClassName());
+            String pkg = str(node.getPackageName());
+            int actions = nodeActions(node);
+
+            boolean include = node.isClickable() || node.isLongClickable()
+                || node.isScrollable() || node.isEditable() || node.isCheckable()
+                || node.isFocusable() || node.isFocused() || node.isSelected()
+                || !text.isEmpty() || !desc.isEmpty() || !hint.isEmpty()
+                || !stateDesc.isEmpty() || actions != 0;
+            int self = parent;
+            if (include) {
+                UiRec rec = new UiRec();
+                rec.windowId = windowId;
+                rec.parent = parent;
+                rec.depth = depth;
+                rec.actions = actions;
+                node.getBoundsInScreen(rect);
+                rec.left = rect.left;
+                rec.top = rect.top;
+                rec.right = rect.right;
+                rec.bottom = rect.bottom;
+                rec.flags = (node.isClickable() ? UI_FLAG_CLICKABLE : 0)
+                    | (node.isLongClickable() ? UI_FLAG_LONG_CLICKABLE : 0)
+                    | (node.isEnabled() ? UI_FLAG_ENABLED : 0)
+                    | (node.isFocusable() ? UI_FLAG_FOCUSABLE : 0)
+                    | (node.isFocused() ? UI_FLAG_FOCUSED : 0)
+                    | (node.isSelected() ? UI_FLAG_SELECTED : 0)
+                    | (node.isCheckable() ? UI_FLAG_CHECKABLE : 0)
+                    | (node.isChecked() ? UI_FLAG_CHECKED : 0)
+                    | (node.isScrollable() ? UI_FLAG_SCROLLABLE : 0)
+                    | (node.isEditable() ? UI_FLAG_EDITABLE : 0)
+                    | (node.isPassword() ? UI_FLAG_PASSWORD : 0)
+                    | UI_FLAG_VISIBLE;
+                rec.id = id;
+                rec.text = text;
+                rec.desc = desc;
+                rec.hint = hint;
+                rec.stateDesc = stateDesc;
+                rec.cls = cls;
+                rec.pkg = pkg;
+                rec.path = path;
+                self = recs.size();
+                recs.add(rec);
+            }
+            for (int i = node.getChildCount() - 1; i >= 0; i--) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) {
+                    stack.push(new Object[]{child, self, depth + 1, path + "/" + i});
+                }
+            }
         }
     }
 
@@ -1141,51 +1542,91 @@ public final class Server {
         try {
             AccessibilityNodeInfo root = resolveActiveRoot();
             if (root == null) return "[]";
+            java.util.ArrayList<String[]> selectors = new java.util.ArrayList<String[]>();
+            for (String part : query.split(";")) {
+                int eq = part.indexOf('=');
+                if (eq > 0) {
+                    selectors.add(new String[]{part.substring(0, eq).trim(), part.substring(eq + 1).trim()});
+                }
+            }
+            boolean plain = selectors.isEmpty();
             String q = query.toLowerCase();
-            Deque<AccessibilityNodeInfo> stack = new ArrayDeque<>();
-            stack.push(root);
+            Deque<Object[]> stack = new ArrayDeque<Object[]>();
+            stack.push(new Object[]{root, "0"});
             Rect rect = new Rect();
 
             while (!stack.isEmpty()) {
-                AccessibilityNodeInfo node = stack.pop();
-                if (!node.isVisibleToUser()) {
-                    continue;
+                Object[] item = stack.pop();
+                AccessibilityNodeInfo node = (AccessibilityNodeInfo) item[0];
+                String path = (String) item[1];
+                if (node.isVisibleToUser()) {
+                    String tStr = str(node.getText());
+                    String dStr = str(node.getContentDescription());
+                    String iStr = str(node.getViewIdResourceName());
+                    String cStr = str(node.getClassName());
+                    boolean match = plain
+                        ? (tStr.toLowerCase().contains(q) || dStr.toLowerCase().contains(q)
+                            || iStr.toLowerCase().contains(q))
+                        : matchesSelectors(node, selectors, tStr, dStr, iStr, cStr);
+                    if (match) {
+                        node.getBoundsInScreen(rect);
+                        StringBuilder sb = new StringBuilder(256);
+                        sb.append("[{\"id\":\"");
+                        appendEscaped(sb, iStr);
+                        sb.append("\",\"text\":\"");
+                        appendEscaped(sb, tStr);
+                        sb.append("\",\"desc\":\"");
+                        appendEscaped(sb, dStr);
+                        sb.append("\",\"class\":\"");
+                        appendEscaped(sb, cStr);
+                        sb.append("\",\"clickable\":").append(node.isClickable());
+                        sb.append(",\"enabled\":").append(node.isEnabled());
+                        sb.append(",\"scrollable\":").append(node.isScrollable());
+                        sb.append(",\"checked\":").append(node.isChecked());
+                        sb.append(",\"editable\":").append(node.isEditable());
+                        sb.append(",\"password\":").append(node.isPassword());
+                        sb.append(",\"actions\":").append(nodeActions(node));
+                        sb.append(",\"path\":\"");
+                        appendEscaped(sb, path);
+                        sb.append("\",\"bounds\":[")
+                          .append(rect.left).append(',').append(rect.top).append(',')
+                          .append(rect.right).append(',').append(rect.bottom).append("]}]");
+                        return sb.toString();
+                    }
                 }
-                CharSequence txt = node.getText();
-                CharSequence desc = node.getContentDescription();
-                String id = node.getViewIdResourceName();
-
-                String tStr = txt != null ? txt.toString() : "";
-                String dStr = desc != null ? desc.toString() : "";
-                String iStr = id != null ? id : "";
-
-                if (tStr.toLowerCase().contains(q)
-                        || dStr.toLowerCase().contains(q)
-                        || iStr.toLowerCase().contains(q)) {
-                    node.getBoundsInScreen(rect);
-                    StringBuilder sb = new StringBuilder(256);
-                    sb.append("[{\"id\":\"");
-                    appendEscaped(sb, iStr);
-                    sb.append("\",\"text\":\"");
-                    appendEscaped(sb, tStr);
-                    sb.append("\",\"desc\":\"");
-                    appendEscaped(sb, dStr);
-                    sb.append("\",\"clickable\":").append(node.isClickable());
-                    sb.append(",\"bounds\":[")
-                      .append(rect.left).append(',').append(rect.top).append(',')
-                      .append(rect.right).append(',').append(rect.bottom).append("]}]");
-                    return sb.toString();
-                }
-
                 for (int i = node.getChildCount() - 1; i >= 0; i--) {
                     AccessibilityNodeInfo child = node.getChild(i);
-                    if (child != null) stack.push(child);
+                    if (child != null) stack.push(new Object[]{child, path + "/" + i});
                 }
             }
             return "[]";
         } catch (Throwable t) {
             return "[]";
         }
+    }
+
+    private static boolean matchesSelectors(AccessibilityNodeInfo node, java.util.ArrayList<String[]> selectors,
+            String text, String desc, String id, String cls) {
+        for (String[] sel : selectors) {
+            String key = sel[0];
+            String value = sel[1];
+            switch (key) {
+                case "id_suffix": if (!id.endsWith(value)) return false; break;
+                case "id_contains": if (!id.contains(value)) return false; break;
+                case "text": if (!text.equals(value)) return false; break;
+                case "text_contains": if (!text.toLowerCase().contains(value.toLowerCase())) return false; break;
+                case "desc_contains": if (!desc.toLowerCase().contains(value.toLowerCase())) return false; break;
+                case "class_contains": if (!cls.contains(value)) return false; break;
+                case "enabled": if (node.isEnabled() != Boolean.parseBoolean(value)) return false; break;
+                case "clickable": if (node.isClickable() != Boolean.parseBoolean(value)) return false; break;
+                case "scrollable": if (node.isScrollable() != Boolean.parseBoolean(value)) return false; break;
+                case "checked": if (node.isChecked() != Boolean.parseBoolean(value)) return false; break;
+                case "editable": if (node.isEditable() != Boolean.parseBoolean(value)) return false; break;
+                case "password": if (node.isPassword() != Boolean.parseBoolean(value)) return false; break;
+                default: return false;
+            }
+        }
+        return true;
     }
 
     private static void appendEscaped(StringBuilder sb, String s) {

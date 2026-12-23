@@ -107,6 +107,10 @@ pub enum ControlMsg {
     GetClipboard,
     GetUiSnapshot { refresh: bool },
     UiSnapshot(Vec<u8>),
+    GetUiDelta { base_seq: u64 },
+    UiDelta(Vec<u8>),
+    GetUiEvents { since: u64 },
+    UiEvents(Vec<u8>),
     OperationError(String),
     Shutdown,
 }

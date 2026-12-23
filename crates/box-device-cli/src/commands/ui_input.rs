@@ -12,7 +12,8 @@ use crate::agent::connect_remote;
 use crate::shm;
 use crate::target::pick_serial;
 use crate::ui::{
-    fast_or_adb_ui_nodes, find_node_fast, found_label, note_pointer_target, note_pointer_target_on,
+    fast_or_adb_ui_nodes, fast_or_adb_ui_snapshot, find_node_fast, found_label, note_pointer_target,
+    note_pointer_target_on,
 };
 
 pub(crate) fn run(
@@ -32,13 +33,9 @@ pub(crate) fn run(
                 .find(|arg| !arg.starts_with('-'))
                 .map(String::as_str);
             let serial = pick_serial(client, explicit.or(global_target), aliases)?;
-            let nodes = fast_or_adb_ui_nodes(client, &serial, refresh)?;
-            for n in nodes.iter().filter(|n| n.clickable || !n.text.is_empty() || !n.content_desc.is_empty()) {
-                let pt = n.bounds.map(|b| b.center());
-                println!(
-                    "clickable={} center={:?} id={} desc={:?} text={:?}",
-                    n.clickable, pt, n.resource_id, n.content_desc, n.text
-                );
+            let snapshot = fast_or_adb_ui_snapshot(client, &serial, refresh)?;
+            for line in crate::ui::dump_lines(&snapshot) {
+                println!("{line}");
             }
         }
         "find-text" => {

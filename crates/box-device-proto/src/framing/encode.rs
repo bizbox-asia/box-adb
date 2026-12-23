@@ -190,6 +190,26 @@ impl ControlMsg {
                 body.push(0x19);
                 body.extend_from_slice(data);
             }
+            Self::GetUiDelta { base_seq } => {
+                body.push(0x1B);
+                body.extend_from_slice(&base_seq.to_be_bytes());
+            }
+            Self::UiDelta(data) => {
+                body.push(0x1C);
+                let len = u32::try_from(data.len()).map_err(|_| ProtoError::Oversized(data.len()))?;
+                body.extend_from_slice(&len.to_be_bytes());
+                body.extend_from_slice(data);
+            }
+            Self::GetUiEvents { since } => {
+                body.push(0x1D);
+                body.extend_from_slice(&since.to_be_bytes());
+            }
+            Self::UiEvents(data) => {
+                body.push(0x1E);
+                let len = u32::try_from(data.len()).map_err(|_| ProtoError::Oversized(data.len()))?;
+                body.extend_from_slice(&len.to_be_bytes());
+                body.extend_from_slice(data);
+            }
             Self::OperationError(message) => {
                 let bytes = message.as_bytes();
                 if bytes.len() + 1 > MAX_FRAME_SIZE {
