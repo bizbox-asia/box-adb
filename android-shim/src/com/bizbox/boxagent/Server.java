@@ -75,7 +75,7 @@ public final class Server {
     private static final Object sShellLock = new Object();
 
     private static ImageReader sFrameReader;
-    private static IBinder sFrameDisplay;
+    private static Object sFrameDisplay;
     private static volatile byte[] sLastFrameRgba;
     private static volatile int sLastFrameW = 0;
     private static volatile int sLastFrameH = 0;
@@ -316,10 +316,7 @@ public final class Server {
                 return;
             }
             if (sFrameDisplay != null) {
-                try {
-                    Class<?> sc = Class.forName("android.view.SurfaceControl");
-                    sc.getMethod("destroyDisplay", IBinder.class).invoke(null, sFrameDisplay);
-                } catch (Throwable ignored) {}
+                destroyVirtualDisplay(sFrameDisplay);
                 sFrameDisplay = null;
             }
             if (sFrameReader != null) {
@@ -368,7 +365,7 @@ public final class Server {
                         }
                     }
                 }, handler);
-                IBinder display = createVirtualDisplaySurface("box-fast-frame", phys[0], phys[1], fw, fh, reader.getSurface());
+                Object display = createVirtualDisplaySurface("box-fast-frame", phys[0], phys[1], fw, fh, reader.getSurface());
                 sFrameDisplay = display;
                 sFrameReader = reader;
                 sFramePhysW = phys[0];
@@ -482,7 +479,7 @@ public final class Server {
      * created by Rust, then drain the encoded output in Rust.
      */
     private static void ndkVideoProbe() {
-        IBinder display = null;
+        Object display = null;
         Surface surface = null;
         try {
             int[] phys = queryLogicalSize();
@@ -501,12 +498,7 @@ public final class Server {
         } catch (Throwable t) {
             System.out.println("ndk-video: error " + t);
         } finally {
-            if (display != null) {
-                try {
-                    Class<?> sc = Class.forName("android.view.SurfaceControl");
-                    sc.getMethod("destroyDisplay", IBinder.class).invoke(null, display);
-                } catch (Throwable ignored) {}
-            }
+            destroyVirtualDisplay(display);
             if (surface != null) {
                 try { surface.release(); } catch (Throwable ignored) {}
             }
@@ -518,7 +510,7 @@ public final class Server {
     private static void javaVideoProbe() {
         MediaCodec codec = null;
         Surface surface = null;
-        IBinder display = null;
+        Object display = null;
         try {
             int[] phys = queryLogicalSize();
             int width = Math.min(640, phys[0]);
@@ -563,12 +555,7 @@ public final class Server {
         } catch (Throwable t) {
             System.out.println("java-video: error " + t);
         } finally {
-            if (display != null) {
-                try {
-                    Class<?> sc = Class.forName("android.view.SurfaceControl");
-                    sc.getMethod("destroyDisplay", IBinder.class).invoke(null, display);
-                } catch (Throwable ignored) {}
-            }
+            destroyVirtualDisplay(display);
             if (codec != null) {
                 try { codec.stop(); } catch (Throwable ignored) {}
                 try { codec.release(); } catch (Throwable ignored) {}
@@ -597,7 +584,7 @@ public final class Server {
                 int height = enc[1];
 
                 MediaCodec codec = null;
-                IBinder display = null;
+                Object display = null;
                 Surface surface = null;
                 try {
                     MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
@@ -665,12 +652,7 @@ public final class Server {
                     if (surface != null) {
                         try { surface.release(); } catch (Throwable ignored) {}
                     }
-                    if (display != null) {
-                        try {
-                            Class<?> sc = Class.forName("android.view.SurfaceControl");
-                            sc.getMethod("destroyDisplay", IBinder.class).invoke(null, display);
-                        } catch (Throwable ignored) {}
-                    }
+                    destroyVirtualDisplay(display);
                 }
             }
         }
@@ -714,28 +696,50 @@ public final class Server {
         }
     }
 
-    private static IBinder createVirtualDisplaySurface(
+    private static Object createVirtualDisplaySurface(
         String name, int physW, int physH, int w, int h, Surface surface
     ) throws Exception {
         Class<?> sc = Class.forName("android.view.SurfaceControl");
-        Method createDisplay = sc.getMethod("createDisplay", String.class, boolean.class);
-        IBinder display = (IBinder) createDisplay.invoke(null, name, false);
-
-        Method openTx = sc.getMethod("openTransaction");
-        Method setSurface = sc.getMethod("setDisplaySurface", IBinder.class, Surface.class);
-        Method setProjection = sc.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class);
-        Method setLayerStack = sc.getMethod("setDisplayLayerStack", IBinder.class, int.class);
-        Method closeTx = sc.getMethod("closeTransaction");
-
-        openTx.invoke(null);
+        Method createDisplay = null;
         try {
-            setSurface.invoke(null, display, surface);
-            setProjection.invoke(null, display, 0, new Rect(0, 0, physW, physH), new Rect(0, 0, w, h));
-            setLayerStack.invoke(null, display, 0);
-        } finally {
-            closeTx.invoke(null);
+            createDisplay = sc.getMethod("createDisplay", String.class, boolean.class);
+        } catch (NoSuchMethodException removedOn15) {
+            // Android 15 removed SurfaceControl.createDisplay; use DisplayManager.
         }
-        return display;
+        if (createDisplay != null) {
+            IBinder display = (IBinder) createDisplay.invoke(null, name, false);
+            Method openTx = sc.getMethod("openTransaction");
+            Method setSurface = sc.getMethod("setDisplaySurface", IBinder.class, Surface.class);
+            Method setProjection = sc.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class);
+            Method setLayerStack = sc.getMethod("setDisplayLayerStack", IBinder.class, int.class);
+            Method closeTx = sc.getMethod("closeTransaction");
+
+            openTx.invoke(null);
+            try {
+                setSurface.invoke(null, display, surface);
+                setProjection.invoke(null, display, 0, new Rect(0, 0, physW, physH), new Rect(0, 0, w, h));
+                setLayerStack.invoke(null, display, 0);
+            } finally {
+                closeTx.invoke(null);
+            }
+            return display;
+        }
+        Class<?> dm = Class.forName("android.hardware.display.DisplayManager");
+        Method createVirtual = dm.getMethod(
+            "createVirtualDisplay", String.class, int.class, int.class, int.class, Surface.class);
+        return createVirtual.invoke(null, name, w, h, 0, surface);
+    }
+
+    private static void destroyVirtualDisplay(Object display) {
+        if (display == null) return;
+        try {
+            if (display instanceof IBinder) {
+                Class<?> sc = Class.forName("android.view.SurfaceControl");
+                sc.getMethod("destroyDisplay", IBinder.class).invoke(null, display);
+            } else {
+                ((android.hardware.display.VirtualDisplay) display).release();
+            }
+        } catch (Throwable ignored) {}
     }
 
     public static boolean setDisplayPower(int mode) {
