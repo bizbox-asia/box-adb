@@ -241,7 +241,7 @@ impl DaemonState {
         }
         let fetched = self.with_warm_remote(serial, |remote| {
             remote
-                .get_ui_snapshot_v2(false)
+                .get_ui_snapshot_v2(refresh)
                 .or_else(|_| remote.get_ui_tree_bin_v2())
                 .map_err(|e| format!("{e:?}"))
         });
@@ -409,7 +409,7 @@ impl DaemonState {
 
 #[cfg(test)]
 mod invalidation_tests {
-    use super::{event_check_due, events_invalidate, stale_serials};
+    use super::{events_invalidate, stale_serials};
     use box_adb::{DeviceInfo, DeviceState};
 
     fn device(serial: &str, state: DeviceState) -> DeviceInfo {

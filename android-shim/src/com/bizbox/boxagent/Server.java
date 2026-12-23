@@ -625,7 +625,8 @@ public final class Server {
                 int width = enc[0];
                 int height = enc[1];
 
-                if ("1".equals(System.getenv("BOX_VIDEO_NDK"))) {
+                // NDK encoder is the default; BOX_VIDEO_NDK=0 keeps the Java loop.
+                if (!"0".equals(System.getenv("BOX_VIDEO_NDK"))) {
                     int rc = runNdkVideoSession(phys, width, height);
                     if (rc == 1) clientAlive = false;
                     continue;

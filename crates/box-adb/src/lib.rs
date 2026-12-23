@@ -31,8 +31,6 @@ pub use host::{HostSelector, HostTransport, WaitOptions, WaitState};
 pub use legacy::{AdbBackend, NativeBackend, Transport};
 #[cfg(feature = "legacy-cli")]
 pub use legacy::LegacyCliBackend;
-#[cfg(feature = "legacy-shim")]
-pub use legacy::LegacyShimBackend;
 pub use logcat::LogcatStream;
 pub use shell::{ShellOptions, ShellResult};
 pub use sync::{DirEntry, SYNC_MAX_CHUNK};

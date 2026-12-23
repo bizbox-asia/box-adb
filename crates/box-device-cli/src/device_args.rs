@@ -43,7 +43,7 @@ impl<'a> DeviceArgs<'a> {
             }
             if !is_pass_subcmd && a == "--transport" {
                 let val = args.get(idx + 1).ok_or_else(|| {
-                    format!("usage: {prog} --transport <native|legacy-cli|legacy-shim>")
+                    format!("usage: {prog} --transport <native|legacy-cli>")
                 })?;
                 transport = Transport::parse(val).map_err(|e| e.to_string())?;
                 explicit_transport = true;
