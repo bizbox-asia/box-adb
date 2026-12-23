@@ -42,6 +42,10 @@ public final class Server {
     private static native int nativeSendVideoFrame(
         int width, int height, long ptsUs, boolean isConfig, boolean isKeyframe, byte[] data
     );
+    private static native int[] nativeLogicalSize();
+    private static native Object nativeCreateDisplay(
+        String name, int physW, int physH, int w, int h, Surface surface);
+    private static native void nativeDestroyDisplay(Object display);
     private static native Surface nativeFrameReaderStart(int width, int height);
     private static native void nativeFrameReaderStop();
     private static native byte[] nativeLatestFrame();
@@ -214,21 +218,9 @@ public final class Server {
     }
 
     private static int[] queryLogicalSize() {
-        try {
-            Class<?> dmg = Class.forName("android.hardware.display.DisplayManagerGlobal");
-            Object inst = dmg.getMethod("getInstance").invoke(null);
-            Object info = dmg.getMethod("getDisplayInfo", int.class).invoke(inst, 0);
-            if (info != null) {
-                Field fw = info.getClass().getField("logicalWidth");
-                Field fh = info.getClass().getField("logicalHeight");
-                int w = fw.getInt(info);
-                int h = fh.getInt(info);
-                if (w > 0 && h > 0) return new int[]{w, h};
-            }
-        } catch (Throwable ignored) {}
-        return new int[]{1080, 2340};
+        int[] size = nativeLogicalSize();
+        return size != null ? size : new int[]{1080, 2340};
     }
-
     private static int[] scaleImageToMax(int w, int h, int maxSize) {
         if (w <= 0 || h <= 0 || maxSize < 0) {
             return null;
@@ -372,50 +364,12 @@ public final class Server {
 
     private static Object createVirtualDisplaySurface(
         String name, int physW, int physH, int w, int h, Surface surface
-    ) throws Exception {
-        Class<?> sc = Class.forName("android.view.SurfaceControl");
-        Method createDisplay = null;
-        try {
-            createDisplay = sc.getMethod("createDisplay", String.class, boolean.class);
-        } catch (NoSuchMethodException removedOn15) {
-            // Android 15 removed SurfaceControl.createDisplay; use DisplayManager.
-        }
-        if (createDisplay != null) {
-            IBinder display = (IBinder) createDisplay.invoke(null, name, false);
-            Method openTx = sc.getMethod("openTransaction");
-            Method setSurface = sc.getMethod("setDisplaySurface", IBinder.class, Surface.class);
-            Method setProjection = sc.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class);
-            Method setLayerStack = sc.getMethod("setDisplayLayerStack", IBinder.class, int.class);
-            Method closeTx = sc.getMethod("closeTransaction");
-
-            openTx.invoke(null);
-            try {
-                setSurface.invoke(null, display, surface);
-                setProjection.invoke(null, display, 0, new Rect(0, 0, physW, physH), new Rect(0, 0, w, h));
-                setLayerStack.invoke(null, display, 0);
-            } finally {
-                closeTx.invoke(null);
-            }
-            return display;
-        }
-        Class<?> dm = Class.forName("android.hardware.display.DisplayManager");
-        Method createVirtual = dm.getMethod(
-            "createVirtualDisplay", String.class, int.class, int.class, int.class, Surface.class);
-        return createVirtual.invoke(null, name, w, h, 0, surface);
+    ) {
+        return nativeCreateDisplay(name, physW, physH, w, h, surface);
     }
-
     private static void destroyVirtualDisplay(Object display) {
-        if (display == null) return;
-        try {
-            if (display instanceof IBinder) {
-                Class<?> sc = Class.forName("android.view.SurfaceControl");
-                sc.getMethod("destroyDisplay", IBinder.class).invoke(null, display);
-            } else {
-                ((android.hardware.display.VirtualDisplay) display).release();
-            }
-        } catch (Throwable ignored) {}
+        nativeDestroyDisplay(display);
     }
-
     /** #2: Warm frame GetFrame (Rust AImageReader for 720p, UiAutomation.takeScreenshot otherwise). */
     public static byte[] getFrame(int maxSize, int format, int quality) {
         if (maxSize < 0) return new byte[0];
