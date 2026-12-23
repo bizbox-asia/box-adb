@@ -4,16 +4,13 @@ import android.app.UiAutomation;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.Build;
-import android.os.HandlerThread;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.io.ByteArrayOutputStream;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
@@ -26,11 +23,17 @@ public final class Server {
     private Server() {}
 
     private static UiAutomation sUiAutomation;
-    private static volatile long sUiGeneration = 0;
 
     /** Rust owns the event journal; Java only forwards accessibility events. */
-    private static native void nativeUiEvent(
-        long seq, int type, int windowId, String pkg, String cls, String text);
+    private static native void nativeUiEvent(AccessibilityEvent event);
+
+    private static final UiAutomation.OnAccessibilityEventListener sUiListener =
+        new UiAutomation.OnAccessibilityEventListener() {
+            @Override
+            public void onAccessibilityEvent(AccessibilityEvent event) {
+                nativeUiEvent(event);
+            }
+        };
 
 
     private static native int nativeStartServer(String ctrlSocket);
@@ -70,7 +73,6 @@ public final class Server {
 
     private static void run(String libPath, String ctrlSocket, String vidSocket, String audSocket, int maxSize) {
         prepareLooper();
-        initCaches(!ctrlSocket.startsWith("box_adb_m_"));
         System.load(libPath);
 
         if (!vidSocket.isEmpty()) {
@@ -109,55 +111,6 @@ public final class Server {
         if (Looper.getMainLooper() == null) {
             Looper.prepareMainLooper();
         }
-    }
-
-    private static void initCaches(boolean useUiAutomation) {
-
-        if (useUiAutomation) {
-            try {
-                HandlerThread ht = new HandlerThread("box-uiautomation");
-                ht.start();
-                Class<?> connCls = Class.forName("android.app.UiAutomationConnection");
-                Object conn = connCls.getDeclaredConstructor().newInstance();
-                Class<?> iface = Class.forName("android.app.IUiAutomationConnection");
-                Constructor<UiAutomation> ctor = UiAutomation.class.getDeclaredConstructor(Looper.class, iface);
-                ctor.setAccessible(true);
-                UiAutomation uia = ctor.newInstance(ht.getLooper(), conn);
-                try {
-                    Method connectFlags = UiAutomation.class.getDeclaredMethod("connect", int.class);
-                    connectFlags.setAccessible(true);
-                    connectFlags.invoke(uia, 1); // FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
-                } catch (NoSuchMethodException missing) {
-                    Method connect = UiAutomation.class.getDeclaredMethod("connect");
-                    connect.setAccessible(true);
-                    connect.invoke(uia);
-                }
-                try {
-                    android.accessibilityservice.AccessibilityServiceInfo serviceInfo = uia.getServiceInfo();
-                    if (serviceInfo != null) {
-                        serviceInfo.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                                | android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-                        uia.setServiceInfo(serviceInfo);
-                    }
-                } catch (Throwable ignored) {}
-                uia.setOnAccessibilityEventListener(new UiAutomation.OnAccessibilityEventListener() {
-                    @Override
-                    public void onAccessibilityEvent(AccessibilityEvent event) {
-                        int t = event.getEventType();
-                        if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                                || t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-                                || t == AccessibilityEvent.TYPE_VIEW_SCROLLED
-                                || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-                                || t == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-                            sUiGeneration++;
-                        }
-                        recordUiEvent(event, t);
-                    }
-                });
-                sUiAutomation = uia;
-            } catch (Throwable ignored) {}
-        }
-
     }
 
     private static int sFramePhysW = 0;
@@ -316,27 +269,6 @@ public final class Server {
         }
     }
 
-    private static void recordUiEvent(AccessibilityEvent event, int type) {
-        try {
-            String text = "";
-            java.util.List<CharSequence> parts = event.getText();
-            if (parts != null && !parts.isEmpty()) {
-                StringBuilder sb = new StringBuilder();
-                for (CharSequence part : parts) sb.append(part);
-                text = sb.toString();
-            }
-            nativeUiEvent(
-                0L,
-                type,
-                event.getWindowId(),
-                event.getPackageName() == null ? "" : event.getPackageName().toString(),
-                event.getClassName() == null ? "" : event.getClassName().toString(),
-                text);
-        } catch (Throwable ignored) {
-            // Old .so without the native sink: events are simply not journaled.
-        }
-    }
-
     private static final int UI_MAX_WINDOWS = 32;
     private static final int UI_MAX_NODES = 400;
 
@@ -377,10 +309,6 @@ public final class Server {
     private static long sFacadeHandle = 1;
 
     /** Monotonic counter bumped whenever the UI tree may have changed. */
-    public static long uiGeneration() {
-        return sUiGeneration;
-    }
-
     /** Drop every node handle from the previous walk. */
     public static void uiReset() {
         sFacadeNodes.clear();

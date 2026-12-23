@@ -819,6 +819,8 @@ mod android_bridge {
     }
     /// Accessibility-event journal owned by Rust; Java only forwards events.
     static UI_EVENTS: Mutex<Option<UiEventBuffer>> = Mutex::new(None);
+    /// Bumped whenever the accessibility tree may have changed.
+    static UI_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
     struct JniHandler<'local> {
         env: JNIEnv<'local>,
@@ -831,7 +833,6 @@ mod android_bridge {
         m_ui_children: Option<JStaticMethodID>,
         m_ui_node_props: Option<JStaticMethodID>,
         m_ui_perform: Option<JStaticMethodID>,
-        m_ui_generation: Option<JStaticMethodID>,
         input: Option<crate::jni_input::InputHandles<'local>>,
         /// Last walked snapshot keyed by the Java generation counter.
         ui_cache: Option<(u64, box_proto::UiSnapshotV2)>,
@@ -866,29 +867,14 @@ mod android_bridge {
             let m_ui_children = optional(&mut env, &class, "uiChildren", "(J)[J");
             let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
-            let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
             let input = crate::jni_input::InputHandles::new(&mut env);
-            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
         /// `BOX_UI_WALKER=java` keeps the legacy path for A/B comparison.
         fn ui_generation(&mut self) -> Result<u64, String> {
-            let m = self
-                .m_ui_generation
-                .ok_or("uiGeneration is not supported")?;
-            self.in_frame(|env, class| {
-                let res = unsafe {
-                    env.call_static_method_unchecked(
-                        class,
-                        m,
-                        ReturnType::Primitive(Primitive::Long),
-                        &[],
-                    )
-                }
-                .map_err(|e| e.to_string())?;
-                Ok(res.j().map_err(|e| e.to_string())?.max(0) as u64)
-            })
+            Ok(UI_GENERATION.load(std::sync::atomic::Ordering::Acquire))
         }
 
         /// Walk with the Rust-owned cache unless `refresh` is set.
@@ -950,28 +936,87 @@ mod android_bridge {
 
     /// Java `Server.nativeUiEvent`: append one accessibility event to the
     /// Rust journal instead of keeping a second copy in Java.
+    /// Java listener callback: extract the event, bump the generation and
+    /// append it to the Rust journal.
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeUiEvent<'local>(
         mut env: JNIEnv<'local>,
         _class: JClass<'local>,
-        _seq: jlong,
-        event_type: jint,
-        window_id: jint,
-        package: JString<'local>,
-        class_name: JString<'local>,
-        text: JString<'local>,
+        event: JObject<'local>,
     ) {
-        fn read(env: &mut JNIEnv<'_>, value: &JString<'_>) -> String {
-            env.get_string(value).map(Into::into).unwrap_or_default()
-        }
-        let package = read(&mut env, &package);
-        let class_name = read(&mut env, &class_name);
-        let text = read(&mut env, &text);
-        if let Ok(mut guard) = UI_EVENTS.lock() {
-            guard
-                .get_or_insert_with(|| UiEventBuffer::new(128))
-                .push(event_type as u32, window_id, &package, &class_name, &text);
-        }
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let event_type = env
+                .call_method(&event, "getEventType", "()I", &[])
+                .ok()
+                .and_then(|value| value.i().ok())
+                .unwrap_or(0);
+            let window_id = env
+                .call_method(&event, "getWindowId", "()I", &[])
+                .ok()
+                .and_then(|value| value.i().ok())
+                .unwrap_or(0);
+            fn char_sequence(
+                env: &mut JNIEnv<'_>,
+                event: &JObject<'_>,
+                method: &str,
+            ) -> String {
+                let value = env
+                    .call_method(event, method, "()Ljava/lang/CharSequence;", &[])
+                    .ok()
+                    .and_then(|value| value.l().ok());
+                let Some(value) = value.filter(|value| !value.is_null()) else {
+                    return String::new();
+                };
+                let text = env
+                    .call_method(&value, "toString", "()Ljava/lang/String;", &[])
+                    .ok()
+                    .and_then(|value| value.l().ok());
+                let Some(text) = text else {
+                    return String::new();
+                };
+                env.get_string(&JString::from(text))
+                    .map(Into::into)
+                    .unwrap_or_default()
+            }
+            let package = char_sequence(&mut env, &event, "getPackageName");
+            let class = char_sequence(&mut env, &event, "getClassName");
+            let mut text = String::new();
+            if let Ok(list) = env
+                .call_method(&event, "getText", "()Ljava/util/List;", &[])
+                .and_then(|value| value.l())
+                && !list.is_null()
+            {
+                let count = env
+                    .call_method(&list, "size", "()I", &[])
+                    .ok()
+                    .and_then(|value| value.i().ok())
+                    .unwrap_or(0);
+                for index in 0..count {
+                    if let Ok(item) = env
+                        .call_method(&list, "get", "(I)Ljava/lang/Object;", &[JValue::Int(index)])
+                        .and_then(|value| value.l())
+                        && !item.is_null()
+                    {
+                        if let Ok(part) = env
+                            .call_method(&item, "toString", "()Ljava/lang/String;", &[])
+                            .and_then(|value| value.l())
+                        {
+                            text.push_str(
+                                &env.get_string(&JString::from(part)).map(String::from).unwrap_or_default(),
+                            );
+                        }
+                    }
+                }
+            }
+            if matches!(event_type, 0x20 | 0x800 | 0x1000 | 0x400000 | 0x10) {
+                UI_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            }
+            if let Ok(mut guard) = UI_EVENTS.lock() {
+                guard
+                    .get_or_insert_with(|| UiEventBuffer::new(128))
+                    .push(event_type as u32, window_id, &package, &class, &text);
+            }
+        }));
     }
 
     fn read_packed_i32(buf: &[u8], pos: &mut usize) -> Result<i32, String> {
@@ -1529,6 +1574,144 @@ mod android_bridge {
         rc == 0 && (cred.uid == 0 || cred.uid == 2000)
     }
 
+    /// Construct and connect `UiAutomation`, tune its service info and install
+    /// the minimal Java listener (`Server.sUiListener`).
+    fn init_ui_automation(env: &mut JNIEnv<'_>, class: &JClass<'_>) -> Result<(), String> {
+        let handler_thread_class = env
+            .find_class("android/os/HandlerThread")
+            .map_err(|error| error.to_string())?;
+        let thread_name = env
+            .new_string("box-uiautomation")
+            .map_err(|error| error.to_string())?;
+        let handler_thread = env
+            .new_object(
+                &handler_thread_class,
+                "(Ljava/lang/String;)V",
+                &[JValue::Object(&thread_name)],
+            )
+            .map_err(|error| error.to_string())?;
+        env.call_method(&handler_thread, "start", "()V", &[])
+            .map_err(|error| error.to_string())?;
+        let looper = env
+            .call_method(&handler_thread, "getLooper", "()Landroid/os/Looper;", &[])
+            .map_err(|error| error.to_string())?
+            .l()
+            .map_err(|error| error.to_string())?;
+
+        let connection_class = env
+            .find_class("android/app/UiAutomationConnection")
+            .map_err(|error| error.to_string())?;
+        let connection = env
+            .new_object(&connection_class, "()V", &[])
+            .map_err(|error| error.to_string())?;
+        let automation_class = env
+            .find_class("android/app/UiAutomation")
+            .map_err(|error| error.to_string())?;
+        let automation = env
+            .new_object(
+                &automation_class,
+                "(Landroid/os/Looper;Landroid/app/IUiAutomationConnection;)V",
+                &[JValue::Object(&looper), JValue::Object(&connection)],
+            )
+            .map_err(|error| error.to_string())?;
+
+        // Android 14 takes a flags argument, older releases do not.
+        let connected = match env.get_method_id(&automation_class, "connect", "(I)V") {
+            Ok(connect) => unsafe {
+                env.call_method_unchecked(
+                    &automation,
+                    connect,
+                    ReturnType::Primitive(Primitive::Void),
+                    &[JValue::Int(1).as_jni()],
+                )
+            },
+            Err(_) => {
+                let _ = env.exception_clear();
+                let connect = env
+                    .get_method_id(&automation_class, "connect", "()V")
+                    .map_err(|error| error.to_string())?;
+                unsafe {
+                    env.call_method_unchecked(
+                        &automation,
+                        connect,
+                        ReturnType::Primitive(Primitive::Void),
+                        &[],
+                    )
+                }
+            }
+        };
+        connected.map_err(|error| error.to_string())?;
+
+        // Best effort: ask for interactive windows and view ids.
+        let tuned = (|| -> Result<(), String> {
+            let info = env
+                .call_method(
+                    &automation,
+                    "getServiceInfo",
+                    "()Landroid/accessibilityservice/AccessibilityServiceInfo;",
+                    &[],
+                )
+                .map_err(|error| error.to_string())?
+                .l()
+                .map_err(|error| error.to_string())?;
+            if info.is_null() {
+                return Ok(());
+            }
+            let info_class = env
+                .find_class("android/accessibilityservice/AccessibilityServiceInfo")
+                .map_err(|error| error.to_string())?;
+            let retrieve = env
+                .get_static_field(&info_class, "FLAG_RETRIEVE_INTERACTIVE_WINDOWS", "I")
+                .map_err(|error| error.to_string())?
+                .i()
+                .map_err(|error| error.to_string())?;
+            let view_ids = env
+                .get_static_field(&info_class, "FLAG_REPORT_VIEW_IDS", "I")
+                .map_err(|error| error.to_string())?
+                .i()
+                .map_err(|error| error.to_string())?;
+            let flags = env
+                .get_field(&info, "flags", "I")
+                .map_err(|error| error.to_string())?
+                .i()
+                .map_err(|error| error.to_string())?;
+            env.set_field(&info, "flags", "I", JValue::Int(flags | retrieve | view_ids))
+                .map_err(|error| error.to_string())?;
+            env.call_method(
+                &automation,
+                "setServiceInfo",
+                "(Landroid/accessibilityservice/AccessibilityServiceInfo;)V",
+                &[JValue::Object(&info)],
+            )
+            .map_err(|error| error.to_string())?;
+            Ok(())
+        })();
+        let _ = tuned;
+
+        let listener = env
+            .get_static_field(
+                class,
+                "sUiListener",
+                "Landroid/app/UiAutomation$OnAccessibilityEventListener;",
+            )
+            .map_err(|error| error.to_string())?
+            .l()
+            .map_err(|error| error.to_string())?;
+        env.call_method(
+            &automation,
+            "setOnAccessibilityEventListener",
+            "(Landroid/app/UiAutomation$OnAccessibilityEventListener;)V",
+            &[JValue::Object(&listener)],
+        )
+        .map_err(|error| error.to_string())?;
+        let field = env
+            .get_static_field_id(class, "sUiAutomation", "Landroid/app/UiAutomation;")
+            .map_err(|error| error.to_string())?;
+        env.set_static_field(class, field, JValue::Object(&automation))
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeStartServer<'local>(
         mut env: JNIEnv<'local>,
@@ -1540,6 +1723,9 @@ mod android_bridge {
                 return -1;
             };
             let name: String = name_jstr.into();
+            if !name.starts_with("box_adb_m_") {
+                let _ = init_ui_automation(&mut env, &class);
+            }
             let Ok(mut handler) = JniHandler::new(env, class) else {
                 return -4;
             };
