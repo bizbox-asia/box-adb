@@ -11,6 +11,8 @@ use box_proto::{
 
 mod ui_walk;
 mod frame_encode;
+#[cfg(target_os = "android")]
+mod display;
 mod shell;
 #[cfg(target_os = "android")]
 pub mod jni_input;
@@ -468,7 +470,7 @@ mod android_bridge {
     use super::*;
     use crate::ui_walk::{self, RawNodeProps, Selector, UiFacade};
     use jni::JNIEnv;
-    use jni::objects::{JByteArray, JClass, JLongArray, JStaticMethodID, JString, JValue};
+    use jni::objects::{JByteArray, JClass, JLongArray, JObject, JStaticMethodID, JString, JValue};
     use jni::signature::{Primitive, ReturnType};
     use jni::sys::{jboolean, jint, jlong};
     use box_proto::{AudioPacket, VideoPacket};
@@ -1580,6 +1582,67 @@ mod android_bridge {
             0
         }))
         .unwrap_or(-99)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeLogicalSize<'local>(
+        mut env: JNIEnv<'local>,
+        _class: JClass<'local>,
+    ) -> jni::sys::jintArray {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let (width, height) = crate::display::logical_size(&mut env);
+            let Ok(array) = env.new_int_array(2) else {
+                return std::ptr::null_mut();
+            };
+            if env.set_int_array_region(&array, 0, &[width, height]).is_err() {
+                return std::ptr::null_mut();
+            }
+            array.into_raw()
+        }))
+        .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeCreateDisplay<'local>(
+        mut env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        name: JString<'local>,
+        phys_width: jint,
+        phys_height: jint,
+        width: jint,
+        height: jint,
+        surface: JObject<'local>,
+    ) -> jni::sys::jobject {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Ok(name) = env.get_string(&name) else {
+                return std::ptr::null_mut();
+            };
+            let name: String = name.into();
+            match crate::display::create(
+                &mut env,
+                &name,
+                phys_width,
+                phys_height,
+                width,
+                height,
+                &surface,
+            ) {
+                Ok(display) => display.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            }
+        }))
+        .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeDestroyDisplay<'local>(
+        mut env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        display: JObject<'local>,
+    ) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = crate::display::destroy(&mut env, &display);
+        }));
     }
 
     /// Create the warm screenshot AImageReader and return its Surface.
