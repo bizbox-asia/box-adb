@@ -16,6 +16,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 box-proto = { workspace = true }
+image = { workspace = true, features = ["jpeg", "png"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { workspace = true }
