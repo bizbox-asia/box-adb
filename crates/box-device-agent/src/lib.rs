@@ -38,6 +38,10 @@ pub trait ControlHandler {
     }
     fn exec_shell(&mut self, cmd: &str) -> Result<String, String>;
     fn find_ui_node(&mut self, query: &str) -> Result<String, String>;
+    /// Act on the first node matching a selector; returns `(performed, node JSON)`.
+    fn perform_ui_node(&mut self, _query: &str, _action: u32, _text: &str) -> Result<(bool, String), String> {
+        Err("UI actions are not supported by this agent".to_owned())
+    }
     fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String>;
 }
 
@@ -250,6 +254,10 @@ pub fn dispatch_control_msg(
             let json = handler.find_ui_node(&query)?;
             Ok((Some(ControlMsg::UiTreeData(json)), false))
         }
+        ControlMsg::UiPerform { query, action, text } => {
+            let (ok, node) = handler.perform_ui_node(&query, action, &text)?;
+            Ok((Some(ControlMsg::UiPerformed { ok, node }), false))
+        }
         ControlMsg::InjectTouchFast {
             action,
             pointer_id,
@@ -306,6 +314,7 @@ pub fn dispatch_control_msg(
         | ControlMsg::UiSnapshot(_)
         | ControlMsg::UiDelta(_)
         | ControlMsg::UiEvents(_)
+        | ControlMsg::UiPerformed { .. }
         | ControlMsg::OperationError(_)
         | ControlMsg::ShellOutput { .. }
         | ControlMsg::FrameData { .. }
@@ -354,6 +363,7 @@ fn needs_reply(msg: &ControlMsg) -> bool {
             | ControlMsg::UiTreeData(_)
             | ControlMsg::UiTreeBin(_)
             | ControlMsg::UiSnapshot(_)
+            | ControlMsg::UiPerformed { .. }
             | ControlMsg::OperationError(_)
             | ControlMsg::ShellOutput { .. }
             | ControlMsg::FrameData { .. }
@@ -514,19 +524,33 @@ mod android_bridge {
             let m_exec_shell = env.get_static_method_id(&class, "execShell", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_find_ui = env.get_static_method_id(&class, "findUiNodeJson", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_get_frame = env.get_static_method_id(&class, "getFrame", "(III)[B").map_err(|e| e.to_string())?;
+            // Optional lookups must clear their pending exception: a failed
+            // GetStaticMethodID otherwise poisons every later JNI call.
+            fn optional(
+                env: &mut JNIEnv<'_>,
+                class: &JClass<'_>,
+                name: &str,
+                sig: &str,
+            ) -> Option<JStaticMethodID> {
+                match env.get_static_method_id(class, name, sig) {
+                    Ok(id) => Some(id),
+                    Err(_) => {
+                        let _ = env.exception_clear();
+                        None
+                    }
+                }
+            }
             // Optional: older dex agents have no event journal.
-            let m_ui_events = env.get_static_method_id(&class, "getUiEvents", "(J)[B").ok();
+            let m_ui_events = optional(&mut env, &class, "getUiEvents", "(J)[B");
             // Optional: minimal facade that lets Rust own the walk (Phase 1).
-            let m_ui_reset = env.get_static_method_id(&class, "uiReset", "()V").ok();
-            let m_ui_window_count = env.get_static_method_id(&class, "uiWindowCount", "()I").ok();
-            let m_ui_window_props = env.get_static_method_id(&class, "uiWindowProps", "(I)[B").ok();
-            let m_ui_window_root = env.get_static_method_id(&class, "uiWindowRoot", "(I)J").ok();
-            let m_ui_children = env.get_static_method_id(&class, "uiChildren", "(J)[J").ok();
-            let m_ui_node_props = env.get_static_method_id(&class, "uiNodeProps", "(J)[B").ok();
-            let m_ui_perform = env
-                .get_static_method_id(&class, "uiPerform", "(JILjava/lang/String;)Z")
-                .ok();
-            let m_ui_generation = env.get_static_method_id(&class, "uiGeneration", "()J").ok();
+            let m_ui_reset = optional(&mut env, &class, "uiReset", "()V");
+            let m_ui_window_count = optional(&mut env, &class, "uiWindowCount", "()I");
+            let m_ui_window_props = optional(&mut env, &class, "uiWindowProps", "(I)[B");
+            let m_ui_window_root = optional(&mut env, &class, "uiWindowRoot", "(I)J");
+            let m_ui_children = optional(&mut env, &class, "uiChildren", "(J)[J");
+            let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
+            let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
+            let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
             Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_ui, m_ui_bin, m_ui_snapshot, m_get_clip, m_exec_shell, m_find_ui, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
@@ -1117,6 +1141,26 @@ mod android_bridge {
                 let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
                 Ok(s)
             })
+        }
+
+        fn perform_ui_node(
+            &mut self,
+            query: &str,
+            action: u32,
+            text: &str,
+        ) -> Result<(bool, String), String> {
+            if self.rust_walker_enabled() {
+                let selector = Selector::parse(query);
+                match ui_walk::find_ui_node(self, &selector) {
+                    Ok(Some(found)) => {
+                        let performed = self.perform(found.handle, action, text)?;
+                        return Ok((performed, ui_walk::found_node_json(&found)));
+                    }
+                    Ok(None) => return Ok((false, "[]".to_owned())),
+                    Err(_) => {}
+                }
+            }
+            Err("UI actions require the Rust walker".to_owned())
         }
 
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {

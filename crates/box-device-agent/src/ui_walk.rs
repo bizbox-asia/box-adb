@@ -266,11 +266,13 @@ impl Selector {
     }
 }
 
-/// First visible node matching a selector, with its window path.
+/// First visible node matching a selector, with its window path and the
+/// facade handle so callers can act on it before the next reset.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundNode {
     pub props: RawNodeProps,
     pub path: String,
+    pub handle: u64,
 }
 
 /// Early-exit selector walk: returns as soon as one node matches.
@@ -294,7 +296,11 @@ pub fn find_ui_node(
             // Like the legacy finder, invisible nodes are not matched but
             // their subtree is still searched.
             if props.visible() && selector.matches(&props) {
-                return Ok(Some(FoundNode { props, path }));
+                return Ok(Some(FoundNode {
+                    props,
+                    path,
+                    handle,
+                }));
             }
             let children = match facade.children(handle) {
                 Ok(children) => children,

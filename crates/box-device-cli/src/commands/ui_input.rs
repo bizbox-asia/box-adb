@@ -68,6 +68,13 @@ pub(crate) fn run(
             remote.tap_fast(x, y).map_err(|e| format!("{e:?}"))?;
             println!("Tapped {} at ({x}, {y}) on {serial}", found_label(&node));
         }
+        "act-text" => {
+            let (query, action, text, serial_arg) = crate::ui::parse_act_args(args)?;
+            let serial = pick_serial(client, serial_arg.or(global_target), aliases)?;
+            let (mut remote, _lease) = connect_remote(client, &serial)?;
+            let line = crate::ui::act_on_node(&mut remote, query, action, text)?;
+            println!("{line} on {serial}");
+        }
         "force-stop" | "stop" => {
             let pkg = args.get(1).ok_or_else(|| format!("usage: {prog} force-stop <package> [serial_or_alias]"))?;
             if pkg.is_empty()

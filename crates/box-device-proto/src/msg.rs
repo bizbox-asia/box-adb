@@ -111,6 +111,9 @@ pub enum ControlMsg {
     UiDelta(Vec<u8>),
     GetUiEvents { since: u64 },
     UiEvents(Vec<u8>),
+    /// Act on the first node matching a selector (click, set-text, scroll, ...).
+    UiPerform { query: String, action: u32, text: String },
+    UiPerformed { ok: bool, node: String },
     OperationError(String),
     Shutdown,
 }

@@ -60,6 +60,15 @@ pub const UI_ACTION_NAMES: &[(u32, &str)] = &[
     (UI_ACTION_CUT, "cut"),
 ];
 
+/// Parse an action name (`click`, `long-click`, `set-text`, ...) into its bit.
+pub fn parse_ui_action(name: &str) -> Option<u32> {
+    let normalized = name.trim().replace('-', "_");
+    UI_ACTION_NAMES
+        .iter()
+        .find(|(_, known)| *known == normalized)
+        .map(|(bit, _)| *bit)
+}
+
 /// Names of the actions present in `mask`; unknown bits are ignored.
 pub fn ui_action_names(mask: u32) -> Vec<&'static str> {
     UI_ACTION_NAMES

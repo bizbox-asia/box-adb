@@ -216,6 +216,14 @@ pub(crate) fn run(
                 }
             }
         }
+        "act-text" => {
+            let (query, action, text, serial_arg) = crate::ui::parse_act_args(args)?;
+            let serial = state.pick_serial(serial_arg.or(global_target), aliases)?;
+            let line = state.with_warm_remote(&serial, |remote| {
+                crate::ui::act_on_node(remote, query, action, text)
+            })?;
+            out.push_str(&format!("{line} on {serial}\n"));
+        }
         "tap-text" => {
             let query = args
                 .get(1)

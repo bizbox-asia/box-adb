@@ -40,6 +40,7 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "kill-reverse" => format!("Usage: {prog} kill-reverse <remote> [serial_or_alias]\nRemove an ADB reverse port mapping."),
         "dump-ui" => format!("Usage: {prog} dump-ui [--refresh] [serial_or_alias]\nDump interactive UI nodes (--refresh forces a fresh accessibility tree)."),
         "find-text" => format!("Usage: {prog} find-text <query> [serial_or_alias]\nFind a UI node by text/desc/id with the live on-device search."),
+        "act-text" => format!("Usage: {prog} act-text <query> <action> [text] [serial_or_alias]\nAct on the first matching node (click, long-click, set-text, scroll-forward, ...)."),
         "tap-text" => format!("Usage: {prog} tap-text <query> [serial_or_alias]\nFind a UI node on-device and tap its center."),
         "upgrade-agent" => format!("Usage: {prog} upgrade-agent <serial_or_alias>\nHand off and upgrade the on-device agent."),
         "ui-mirror" => format!("Usage: {prog} ui-mirror [status|invalidate] [serial_or_alias]\nShow or drop the daemon's UI mirror cache for a device."),

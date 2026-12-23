@@ -213,7 +213,7 @@ fn run_with_prog_inner(
         "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
             commands::run_device(&client, args, global_target, &aliases, prog)?
         }
-        "dump-ui" | "find-text" | "force-stop" | "stop" | "push" | "screenshot" | "screencap"
+        "dump-ui" | "find-text" | "act-text" | "force-stop" | "stop" | "push" | "screenshot" | "screencap"
         | "tap" | "swipe" | "key" | "logcat" => {
             commands::run_ui_input(&client, args, global_target, &aliases, prog)?
         }

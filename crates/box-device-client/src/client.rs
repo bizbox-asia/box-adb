@@ -206,6 +206,23 @@ impl RemoteClient {
         }
     }
 
+    /// Act on the first node matching `query`; returns `(performed, node JSON)`.
+    pub fn perform_ui_node(
+        &mut self,
+        query: &str,
+        action: u32,
+        text: &str,
+    ) -> Result<(bool, String), RemoteError> {
+        match self.send(&ControlMsg::UiPerform {
+            query: query.to_owned(),
+            action,
+            text: text.to_owned(),
+        })? {
+            ControlMsg::UiPerformed { ok, node } => Ok((ok, node)),
+            _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
+        }
+    }
+
     pub fn tap_fast(&mut self, x: i32, y: i32) -> Result<(), RemoteError> {
         self.send_pipelined(&ControlMsg::InjectTouchFast {
             action: TouchAction::Down,

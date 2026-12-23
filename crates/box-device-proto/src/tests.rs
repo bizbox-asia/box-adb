@@ -26,12 +26,39 @@ fn t14_10_ui_delta_control_messages_roundtrip() {
         ControlMsg::GetUiEvents { since: u64::MAX },
         ControlMsg::UiEvents(vec![1, 2, 3]),
         ControlMsg::UiEvents(Vec::new()),
+        ControlMsg::UiPerform {
+            query: "text_contains=Chrome;clickable=true".to_owned(),
+            action: 1,
+            text: "hello".to_owned(),
+        },
+        ControlMsg::UiPerform {
+            query: String::new(),
+            action: u32::MAX,
+            text: String::new(),
+        },
+        ControlMsg::UiPerformed {
+            ok: true,
+            node: "[{\"text\":\"Chrome\"}]".to_owned(),
+        },
+        ControlMsg::UiPerformed {
+            ok: false,
+            node: "[]".to_owned(),
+        },
     ] {
         assert_eq!(
             ControlMsg::decode_frame(&msg.encode_frame().unwrap()).unwrap(),
             msg
         );
     }
+}
+
+#[test]
+fn t14_11_ui_action_names_parse() {
+    assert_eq!(parse_ui_action("click"), Some(UI_ACTION_CLICK));
+    assert_eq!(parse_ui_action("long-click"), Some(UI_ACTION_LONG_CLICK));
+    assert_eq!(parse_ui_action("set-text"), Some(UI_ACTION_SET_TEXT));
+    assert_eq!(parse_ui_action("scroll_forward"), Some(UI_ACTION_SCROLL_FORWARD));
+    assert_eq!(parse_ui_action(" nope "), None);
 }
 
 #[test]
