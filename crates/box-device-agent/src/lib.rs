@@ -11,6 +11,7 @@ use box_proto::{
 
 mod ui_walk;
 mod frame_encode;
+mod shell;
 #[cfg(target_os = "android")]
 pub mod jni_input;
 
@@ -677,8 +678,6 @@ mod android_bridge {
     struct JniHandler<'local> {
         env: JNIEnv<'local>,
         class: JClass<'local>,
-        m_exec_shell: JStaticMethodID,
-        m_get_frame: JStaticMethodID,
         m_ui_events: Option<JStaticMethodID>,
         m_ui_reset: Option<JStaticMethodID>,
         m_ui_window_count: Option<JStaticMethodID>,
@@ -697,8 +696,6 @@ mod android_bridge {
 
     impl<'local> JniHandler<'local> {
         fn new(mut env: JNIEnv<'local>, class: JClass<'local>) -> Result<Self, String> {
-            let m_exec_shell = env.get_static_method_id(&class, "execShell", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
-            let m_get_frame = env.get_static_method_id(&class, "getFrame", "(III)[B").map_err(|e| e.to_string())?;
             // Optional lookups must clear their pending exception: a failed
             // GetStaticMethodID otherwise poisons every later JNI call.
             fn optional(
@@ -728,7 +725,7 @@ mod android_bridge {
             let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
             let m_ensure_frame = optional(&mut env, &class, "ensureWarmFrameReader", "()V");
             let input = crate::jni_input::InputHandles::new(&mut env);
-            Ok(Self { env, class, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, m_ensure_frame, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, m_ensure_frame, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
@@ -778,11 +775,7 @@ mod android_bridge {
         }
 
         fn rust_walker_enabled(&self) -> bool {
-            let wanted = std::env::var("BOX_UI_WALKER")
-                .map(|value| value != "java")
-                .unwrap_or(true);
-            wanted
-                && self.m_ui_reset.is_some()
+            self.m_ui_reset.is_some()
                 && self.m_ui_window_count.is_some()
                 && self.m_ui_window_props.is_some()
                 && self.m_ui_window_root.is_some()
@@ -1246,23 +1239,54 @@ mod android_bridge {
                 .get_clipboard(env)
         }
         fn exec_shell(&mut self, cmd: &str) -> Result<String, String> {
-            let m = self.m_exec_shell;
-            self.in_frame(|env, class| {
-                let jcmd = env.new_string(cmd).map_err(|e| e.to_string())?;
-                let res = unsafe {
-                    env.call_static_method_unchecked(
-                        class,
-                        m,
-                        ReturnType::Object,
-                        &[JValue::Object(&jcmd).as_jni()],
-                    )
+            let trimmed = cmd.trim();
+            // Fast path for getprop, like the old Java worker.
+            if let Some(key) = trimmed.strip_prefix("getprop ") {
+                let key = key.trim();
+                if !key.is_empty()
+                    && key
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+                {
+                    let class = self
+                        .env
+                        .find_class("android/os/SystemProperties")
+                        .map_err(|error| error.to_string())?;
+                    let get = self
+                        .env
+                        .get_static_method_id(
+                            &class,
+                            "get",
+                            "(Ljava/lang/String;)Ljava/lang/String;",
+                        )
+                        .map_err(|error| error.to_string())?;
+                    let key = self
+                        .env
+                        .new_string(key)
+                        .map_err(|error| error.to_string())?;
+                    let value = unsafe {
+                        self.env.call_static_method_unchecked(
+                            &class,
+                            get,
+                            ReturnType::Object,
+                            &[JValue::Object(&key).as_jni()],
+                        )
+                    }
+                    .map_err(|error| error.to_string())?
+                    .l()
+                    .map_err(|error| error.to_string())?;
+                    if !value.is_null() {
+                        let value = JString::from(value);
+                        let value: String = self
+                            .env
+                            .get_string(&value)
+                            .map_err(|error| error.to_string())?
+                            .into();
+                        return Ok(format!("{value}\n"));
+                    }
                 }
-                .map_err(|e| e.to_string())?;
-                let obj = res.l().map_err(|e| e.to_string())?;
-                let jstr = JString::from(obj);
-                let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
-                Ok(s)
-            })
+            }
+            shell::run(trimmed).map_err(|error| error.to_string())
         }
 
         fn inject_mouse(&mut self, action: MouseAction, buttons: u32, x: i32, y: i32) -> Result<(), String> {

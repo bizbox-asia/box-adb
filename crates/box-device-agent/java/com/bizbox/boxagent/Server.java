@@ -12,11 +12,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -31,17 +27,12 @@ import java.nio.charset.StandardCharsets;
 public final class Server {
     private Server() {}
 
-    private static Method sSysPropGet;
     private static UiAutomation sUiAutomation;
     private static volatile long sUiGeneration = 0;
 
     /** Rust owns the event journal; Java only forwards accessibility events. */
     private static native void nativeUiEvent(
         long seq, int type, int windowId, String pkg, String cls, String text);
-
-    private static BufferedWriter sShellIn;
-    private static BufferedReader sShellOut;
-    private static final Object sShellLock = new Object();
 
     private static Object sFrameDisplay;
     private static final Object sFrameLock = new Object();
@@ -143,10 +134,6 @@ public final class Server {
     }
 
     private static void initCaches(boolean useUiAutomation) {
-        try {
-            Class<?> sp = Class.forName("android.os.SystemProperties");
-            sSysPropGet = sp.getMethod("get", String.class);
-        } catch (Throwable ignored) {}
 
         if (useUiAutomation) {
             try {
@@ -193,12 +180,6 @@ public final class Server {
             } catch (Throwable ignored) {}
         }
 
-        // #1: Persistent /system/bin/sh worker
-        try {
-            Process proc = new ProcessBuilder("/system/bin/sh").redirectErrorStream(true).start();
-            sShellIn = new BufferedWriter(new OutputStreamWriter(proc.getOutputStream(), StandardCharsets.UTF_8));
-            sShellOut = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8));
-        } catch (Throwable ignored) {}
     }
 
     private static int sFramePhysW = 0;
@@ -359,40 +340,6 @@ public final class Server {
                 try { surface.release(); } catch (Throwable ignored) {}
             }
             nativeVideoStop();
-        }
-    }
-
-    public static String execShell(String cmd) {
-        if (cmd == null) return "";
-        String trimmed = cmd.trim();
-        if (trimmed.startsWith("getprop ") && sSysPropGet != null) {
-            String key = trimmed.substring(8).trim();
-            if (key.matches("[A-Za-z0-9_.-]+")) {
-                try {
-                    Object val = sSysPropGet.invoke(null, key);
-                    return (val != null ? val.toString() : "") + "\n";
-                } catch (Throwable ignored) {}
-            }
-        }
-        synchronized (sShellLock) {
-            if (sShellIn == null || sShellOut == null) return "";
-            try {
-                final String sentinel = "__BOX_SH_DONE_9F3A__";
-                sShellIn.write(trimmed);
-                sShellIn.newLine();
-                sShellIn.write("echo " + sentinel);
-                sShellIn.newLine();
-                sShellIn.flush();
-                StringBuilder out = new StringBuilder();
-                String line;
-                while ((line = sShellOut.readLine()) != null) {
-                    if (sentinel.equals(line)) break;
-                    out.append(line).append('\n');
-                }
-                return out.toString();
-            } catch (Throwable t) {
-                return "";
-            }
         }
     }
 
