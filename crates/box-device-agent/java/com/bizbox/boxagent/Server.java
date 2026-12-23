@@ -57,13 +57,11 @@ public final class Server {
     private static int sSetPrimaryClipArgCount;
     private static Method sSysPropGet;
     private static UiAutomation sUiAutomation;
-    private static volatile boolean sUiDirty = true;
     private static volatile long sUiGeneration = 0;
 
     /** Rust owns the event journal; Java only forwards accessibility events. */
     private static native void nativeUiEvent(
         long seq, int type, int windowId, String pkg, String cls, String text);
-    private static volatile String sCachedUiJson = "[]";
 
     private static BufferedWriter sShellIn;
     private static BufferedReader sShellOut;
@@ -262,7 +260,6 @@ public final class Server {
                                 || t == AccessibilityEvent.TYPE_VIEW_SCROLLED
                                 || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED
                                 || t == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-                            sUiDirty = true;
                             sUiGeneration++;
                         }
                         recordUiEvent(event, t);
@@ -1090,42 +1087,6 @@ public final class Server {
         return Boolean.TRUE.equals(sInjectMethod.invoke(sInputManager, event, 0));
     }
 
-    private static volatile int sLastUiWindowId = -1;
-    private static volatile String sLastUiPackage = "";
-
-    private static AccessibilityNodeInfo resolveActiveRoot() {
-        if (sUiAutomation == null) return null;
-        AccessibilityNodeInfo root = null;
-        try {
-            java.util.List<AccessibilityWindowInfo> wins = sUiAutomation.getWindows();
-            if (wins != null) {
-                for (AccessibilityWindowInfo win : wins) {
-                    if (win != null && win.isActive() && win.isFocused()
-                            && win.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                        root = win.getRoot();
-                        if (root != null) break;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-        if (root == null) {
-            root = sUiAutomation.getRootInActiveWindow();
-        }
-        if (root != null) {
-            int wid = root.getWindowId();
-            CharSequence p = root.getPackageName();
-            String pkg = p != null ? p.toString() : "";
-            if (wid != sLastUiWindowId || !pkg.equals(sLastUiPackage)) {
-                sLastUiWindowId = wid;
-                sLastUiPackage = pkg;
-                sUiDirty = true;
-                sUiGeneration++;
-            }
-        }
-        return root;
-    }
-
-    /** #4: Binary P5UI tree export with event + active-window cache. */
     private static void recordUiEvent(AccessibilityEvent event, int type) {
         try {
             String text = "";
@@ -1410,76 +1371,4 @@ public final class Server {
         baos.write(b, 0, len);
     }
 
-    public static String getUiTreeJson() {
-        if (sUiAutomation == null) return "[]";
-        try {
-            AccessibilityNodeInfo root = resolveActiveRoot();
-            if (root == null) return "[]";
-            if (!sUiDirty && sCachedUiJson != null) {
-                return sCachedUiJson;
-            }
-            StringBuilder sb = new StringBuilder(4096);
-            sb.append('[');
-            Deque<AccessibilityNodeInfo> stack = new ArrayDeque<>();
-            stack.push(root);
-            Rect rect = new Rect();
-            boolean first = true;
-            int count = 0;
-
-            while (!stack.isEmpty() && count < 400) {
-                AccessibilityNodeInfo node = stack.pop();
-                if (!node.isVisibleToUser()) {
-                    continue;
-                }
-                CharSequence txt = node.getText();
-                CharSequence desc = node.getContentDescription();
-                String id = node.getViewIdResourceName();
-                boolean clickable = node.isClickable();
-
-                if (clickable || (txt != null && txt.length() > 0) || (desc != null && desc.length() > 0)) {
-                    node.getBoundsInScreen(rect);
-                    if (!first) sb.append(',');
-                    first = false;
-                    sb.append("{\"id\":\"");
-                    appendEscaped(sb, id != null ? id : "");
-                    sb.append("\",\"text\":\"");
-                    appendEscaped(sb, txt != null ? txt.toString() : "");
-                    sb.append("\",\"desc\":\"");
-                    appendEscaped(sb, desc != null ? desc.toString() : "");
-                    sb.append("\",\"clickable\":").append(clickable);
-                    sb.append(",\"bounds\":[")
-                      .append(rect.left).append(',').append(rect.top).append(',')
-                      .append(rect.right).append(',').append(rect.bottom).append("]}");
-                    count++;
-                }
-
-                for (int i = node.getChildCount() - 1; i >= 0; i--) {
-                    AccessibilityNodeInfo child = node.getChild(i);
-                    if (child != null) stack.push(child);
-                }
-            }
-            sb.append(']');
-            String out = sb.toString();
-            sCachedUiJson = out;
-            sUiDirty = false;
-            return out;
-        } catch (Throwable t) {
-            return "[]";
-        }
-    }
-
-    private static void appendEscaped(StringBuilder sb, String s) {
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"': sb.append("\\\""); break;
-                case '\\': sb.append("\\\\"); break;
-                case '\n': sb.append("\\n"); break;
-                case '\r': sb.append("\\r"); break;
-                case '\t': sb.append("\\t"); break;
-                default:
-                    if (c >= 0x20) sb.append(c);
-            }
-        }
-    }
 }

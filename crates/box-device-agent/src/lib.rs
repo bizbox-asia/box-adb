@@ -624,7 +624,6 @@ mod android_bridge {
         m_key_meta: JStaticMethodID,
         m_scroll: JStaticMethodID,
         m_mouse: JStaticMethodID,
-        m_ui: JStaticMethodID,
         m_get_clip: JStaticMethodID,
         m_exec_shell: JStaticMethodID,
         m_get_frame: JStaticMethodID,
@@ -651,7 +650,6 @@ mod android_bridge {
             let m_key_meta = env.get_static_method_id(&class, "injectKeyMeta", "(II)Z").map_err(|e| e.to_string())?;
             let m_scroll = env.get_static_method_id(&class, "injectScroll", "(IIII)Z").map_err(|e| e.to_string())?;
             let m_mouse = env.get_static_method_id(&class, "injectMouse", "(IIII)Z").map_err(|e| e.to_string())?;
-            let m_ui = env.get_static_method_id(&class, "getUiTreeJson", "()Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_get_clip = env.get_static_method_id(&class, "getClipboard", "()Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_exec_shell = env.get_static_method_id(&class, "execShell", "(Ljava/lang/String;)Ljava/lang/String;").map_err(|e| e.to_string())?;
             let m_get_frame = env.get_static_method_id(&class, "getFrame", "(III)[B").map_err(|e| e.to_string())?;
@@ -682,7 +680,7 @@ mod android_bridge {
             let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
             let m_ui_generation = optional(&mut env, &class, "uiGeneration", "()J");
-            Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_ui, m_get_clip, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            Ok(Self { env, class, m_power, m_clip, m_touch, m_key, m_key_meta, m_scroll, m_mouse, m_get_clip, m_exec_shell, m_get_frame, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, m_ui_generation, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
@@ -1097,17 +1095,8 @@ mod android_bridge {
         }
 
         fn get_ui_tree(&mut self) -> Result<String, String> {
-            let m = self.m_ui;
-            self.in_frame(|env, class| {
-                let res = unsafe {
-                    env.call_static_method_unchecked(class, m, ReturnType::Object, &[])
-                }
-                .map_err(|e| e.to_string())?;
-                let obj = res.l().map_err(|e| e.to_string())?;
-                let jstr = JString::from(obj);
-                let s: String = env.get_string(&jstr).map_err(|e| e.to_string())?.into();
-                Ok(s)
-            })
+            let snapshot = self.current_ui_snapshot()?;
+            Ok(ui_walk::legacy_json(&snapshot))
         }
 
         fn get_ui_tree_bin(&mut self) -> Result<Vec<u8>, String> {
