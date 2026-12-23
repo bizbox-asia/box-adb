@@ -103,6 +103,8 @@ public final class Server {
     );
     private static native Surface nativeVideoStart(int width, int height, int bitrate, int fps);
     private static native String nativeVideoDrain(int timeoutMs);
+    private static native int nativeVideoStream(int sliceMs);
+    private static native String nativeVideoStats();
     private static native void nativeVideoStop();
     private static native int nativeAcceptAudioClient(String audSocket);
     private static native int nativeSendAudioFrame(
@@ -506,6 +508,46 @@ public final class Server {
         }
     }
 
+    /**
+     * NDK video session: Rust owns the H.264 encoder and forwards frames over
+     * the video socket, Java only owns the VirtualDisplay.
+     * Returns 0 (size changed), 1 (client gone) or -1 (error).
+     */
+    private static int runNdkVideoSession(int[] phys, int width, int height) {
+        Surface surface = null;
+        Object display = null;
+        int slices = 0;
+        try {
+            int probeRc = nativeSendVideoFrame(width, height, 0, false, true, new byte[]{1, 2, 3});
+            System.out.println("ndk-loop: probe send=" + probeRc);
+            surface = nativeVideoStart(width, height, 4_000_000, 30);
+            System.out.println("ndk-loop: start=" + (surface != null) + " " + width + "x" + height);
+            if (surface == null) return -1;
+            display = createVirtualDisplaySurface("box-mirror-ndk", phys[0], phys[1], width, height, surface);
+            System.out.println("ndk-loop: display=" + (display != null));
+            while (true) {
+                int sent = nativeVideoStream(500);
+                if (sent < 0) {
+                    System.out.println("ndk-loop: stream rc=" + sent);
+                    return 1;
+                }
+                if (slices++ == 3) {
+                    System.out.println("ndk-loop: stats " + nativeVideoStats());
+                }
+                int[] now = queryLogicalSize();
+                if (now[0] != phys[0] || now[1] != phys[1]) return 0;
+            }
+        } catch (Throwable t) {
+            return -1;
+        } finally {
+            destroyVirtualDisplay(display);
+            if (surface != null) {
+                try { surface.release(); } catch (Throwable ignored) {}
+            }
+            nativeVideoStop();
+        }
+    }
+
     /** Same display + encoder settings as {@link #ndkVideoProbe}, but the Java codec. */
     private static void javaVideoProbe() {
         MediaCodec codec = null;
@@ -582,6 +624,12 @@ public final class Server {
                 }
                 int width = enc[0];
                 int height = enc[1];
+
+                if ("1".equals(System.getenv("BOX_VIDEO_NDK"))) {
+                    int rc = runNdkVideoSession(phys, width, height);
+                    if (rc == 1) clientAlive = false;
+                    continue;
+                }
 
                 MediaCodec codec = null;
                 Object display = null;
