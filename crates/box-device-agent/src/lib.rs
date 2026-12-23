@@ -514,6 +514,45 @@ mod android_bridge {
     const COLOR_FORMAT_SURFACE: i32 = 0x7f_0007_89;
     const CONFIGURE_FLAG_ENCODE: u32 = 1;
 
+    #[link(name = "aaudio")]
+    unsafe extern "C" {
+        fn AAudio_createStreamBuilder(builder: *mut *mut AAudioStreamBuilder) -> i32;
+        fn AAudioStreamBuilder_setDirection(builder: *mut AAudioStreamBuilder, direction: i32);
+        fn AAudioStreamBuilder_setFormat(builder: *mut AAudioStreamBuilder, format: i32);
+        fn AAudioStreamBuilder_setChannelCount(builder: *mut AAudioStreamBuilder, channels: i32);
+        fn AAudioStreamBuilder_setSampleRate(builder: *mut AAudioStreamBuilder, rate: i32);
+        fn AAudioStreamBuilder_setPerformanceMode(builder: *mut AAudioStreamBuilder, mode: i32);
+        fn AAudioStreamBuilder_openStream(
+            builder: *mut AAudioStreamBuilder,
+            stream: *mut *mut AAudioStream,
+        ) -> i32;
+        fn AAudioStreamBuilder_delete(builder: *mut AAudioStreamBuilder) -> i32;
+        fn AAudioStream_requestStart(stream: *mut AAudioStream) -> i32;
+        fn AAudioStream_read(
+            stream: *mut AAudioStream,
+            buffer: *mut std::ffi::c_void,
+            frames: i32,
+            timeout_nanos: i64,
+        ) -> i32;
+        fn AAudioStream_requestStop(stream: *mut AAudioStream) -> i32;
+        fn AAudioStream_close(stream: *mut AAudioStream) -> i32;
+    }
+
+    #[repr(C)]
+    struct AAudioStreamBuilder {
+        _private: [u8; 0],
+    }
+    #[repr(C)]
+    struct AAudioStream {
+        _private: [u8; 0],
+    }
+    const AAUDIO_OK: i32 = 0;
+    const AAUDIO_DIRECTION_INPUT: i32 = 1;
+    const AAUDIO_FORMAT_PCM_I16: i32 = 1;
+    const AAUDIO_PERFORMANCE_MODE_LOW_LATENCY: i32 = 12;
+    static AUDIO_CAPTURE_RUNNING: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
     #[link(name = "android")]
     unsafe extern "C" {
         fn ANativeWindow_toSurface(
@@ -1677,6 +1716,97 @@ mod android_bridge {
         .unwrap_or(-99)
     }
 
+    fn send_audio_packet(packet: &AudioPacket) -> bool {
+        let Ok(encoded) = packet.encode() else {
+            return false;
+        };
+        match AUDIO_STREAM.lock() {
+            Ok(mut guard) => {
+                if let Some(stream) = guard.as_mut()
+                    && stream.write_all(&encoded).is_ok()
+                {
+                    true
+                } else {
+                    *guard = None;
+                    false
+                }
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Capture the microphone with AAudio and stream PCM16 to the audio client.
+    fn capture_audio() {
+        // SAFETY: handles are checked and released on every path.
+        unsafe {
+            let mut builder: *mut AAudioStreamBuilder = std::ptr::null_mut();
+            let mut code = AAudio_createStreamBuilder(&mut builder);
+            if code != AAUDIO_OK || builder.is_null() {
+                return;
+            }
+            AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_INPUT);
+            AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+            AAudioStreamBuilder_setChannelCount(builder, 2);
+            AAudioStreamBuilder_setSampleRate(builder, 48_000);
+            AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+            let mut stream: *mut AAudioStream = std::ptr::null_mut();
+            code = AAudioStreamBuilder_openStream(builder, &mut stream);
+            AAudioStreamBuilder_delete(builder);
+            if code != AAUDIO_OK || stream.is_null() {
+                return;
+            }
+            if AAudioStream_requestStart(stream) != AAUDIO_OK {
+                AAudioStream_close(stream);
+                return;
+            }
+            let started = std::time::Instant::now();
+            let mut pcm = vec![0i16; 1024];
+            loop {
+                let frames = AAudioStream_read(
+                    stream,
+                    pcm.as_mut_ptr().cast(),
+                    pcm.len() as i32,
+                    500_000_000,
+                );
+                if frames <= 0 {
+                    break;
+                }
+                let payload = std::slice::from_raw_parts(
+                    pcm.as_ptr().cast::<u8>(),
+                    frames as usize * 2 * std::mem::size_of::<i16>(),
+                )
+                .to_vec();
+                let packet = AudioPacket {
+                    sample_rate: 48_000,
+                    channels: 2,
+                    pts_us: started.elapsed().as_micros() as u64,
+                    payload,
+                };
+                if !send_audio_packet(&packet) {
+                    break;
+                }
+            }
+            AAudioStream_requestStop(stream);
+            AAudioStream_close(stream);
+        }
+    }
+
+    fn start_audio_capture() {
+        use std::sync::atomic::Ordering;
+        if AUDIO_CAPTURE_RUNNING.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let spawned = thread::Builder::new()
+            .name("box-audio-ndk".into())
+            .spawn(|| {
+                capture_audio();
+                AUDIO_CAPTURE_RUNNING.store(false, Ordering::Release);
+            });
+        if spawned.is_err() {
+            AUDIO_CAPTURE_RUNNING.store(false, Ordering::Release);
+        }
+    }
+
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeAcceptAudioClient<'local>(
         mut env: JNIEnv<'local>,
@@ -1702,6 +1832,7 @@ mod android_bridge {
             if let Ok(mut guard) = AUDIO_STREAM.lock() {
                 *guard = Some(stream);
             }
+            start_audio_capture();
             0
         }))
         .unwrap_or(-99)

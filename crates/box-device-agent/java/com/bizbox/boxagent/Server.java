@@ -5,14 +5,11 @@ import android.content.ClipData;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.media.AudioFormat;
-import android.media.AudioRecord;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
-import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -705,39 +702,10 @@ public final class Server {
     }
 
     private static void runAudioLoop(String audSocket) {
+        // Rust owns capture (AAudio) and streaming; Java only accepts clients.
         while (true) {
             if (nativeAcceptAudioClient(audSocket) != 0) {
                 return;
-            }
-            final int rate = 48_000;
-            final int minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            if (minBuf <= 0) return;
-            AudioRecord rec = null;
-            try {
-                rec = new AudioRecord(
-                    MediaRecorder.AudioSource.MIC, rate,
-                    AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT,
-                    Math.max(minBuf, 4096)
-                );
-                rec.startRecording();
-                byte[] buf = new byte[2048];
-                while (true) {
-                    int n = rec.read(buf, 0, buf.length);
-                    if (n <= 0) {
-                        break;
-                    }
-                    byte[] slice = new byte[n];
-                    System.arraycopy(buf, 0, slice, 0, n);
-                    if (nativeSendAudioFrame(rate, 2, SystemClock.elapsedRealtimeNanos() / 1000L, slice) != 0) {
-                        break;
-                    }
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                if (rec != null) {
-                    try { rec.stop(); } catch (Throwable ignored) {}
-                    try { rec.release(); } catch (Throwable ignored) {}
-                }
             }
         }
     }
