@@ -993,6 +993,65 @@ mod tests {
     }
 
     #[test]
+    fn tc_info_11_bounds_keep_every_i32() {
+        let extremes = [i32::MIN, -1, 0, 1, i32::MAX];
+        let mut nodes: Vec<UiNodeV2> = extremes
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                let mut node = node(&index.to_string());
+                node.bounds = [*value; 4];
+                node
+            })
+            .collect();
+        let mut ordered = node("ordered");
+        ordered.bounds = [i32::MAX, i32::MIN, 7, -7];
+        nodes.push(ordered);
+
+        let encoded = encode_ui_bin_v2(None, &[], &nodes).unwrap();
+        let decoded = decode_ui_bin_v2(&encoded).unwrap();
+        for (index, value) in extremes.iter().enumerate() {
+            assert_eq!(decoded.nodes[index].bounds, [*value; 4]);
+        }
+        assert_eq!(
+            decoded.nodes.last().unwrap().bounds,
+            [i32::MAX, i32::MIN, 7, -7]
+        );
+    }
+
+    #[test]
+    fn tc_info_12_nodes_point_at_existing_windows() {
+        let windows = vec![
+            UiWindowBin {
+                id: 101,
+                kind: UI_WINDOW_APPLICATION,
+                ..UiWindowBin::default()
+            },
+            UiWindowBin {
+                id: 102,
+                kind: UI_WINDOW_INPUT_METHOD,
+                ..UiWindowBin::default()
+            },
+        ];
+        let mut a = node("0");
+        a.window_id = 101;
+        let mut b = node("0/0");
+        b.window_id = 102;
+        let mut c = node("0/1");
+        c.window_id = 101;
+        let encoded = encode_ui_bin_v2(None, &windows, &[a, b, c]).unwrap();
+        let decoded = decode_ui_bin_v2(&encoded).unwrap();
+
+        let ids: Vec<i32> = decoded.windows.iter().map(|window| window.id).collect();
+        assert_eq!(ids, [101, 102]);
+        assert_eq!(
+            decoded.nodes.iter().map(|node| node.window_id).collect::<Vec<_>>(),
+            [101, 102, 101]
+        );
+        assert!(decoded.nodes.iter().all(|node| ids.contains(&node.window_id)));
+    }
+
+    #[test]
     fn tc_info_13_password_fields_are_redacted_for_display() {
         let node = UiNodeV2 {
             text: "secret".to_owned(),

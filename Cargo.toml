@@ -9,6 +9,7 @@ members = [
     "crates/box-device-cli",
     "crates/box-mirror",
     "crates/box-device-mcp",
+    "crates/box-media-probe",
 ]
 
 [workspace.package]
