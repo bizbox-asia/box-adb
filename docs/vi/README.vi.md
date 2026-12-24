@@ -220,6 +220,7 @@ Tài liệu: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Tài liệu
 
+- [`USAGE.vi.md`](USAGE.vi.md) — hướng dẫn sử dụng đầy đủ `box-adb`, `box-mirror` và MCP ([English](../USAGE.md))
 - [`FEATURES.vi.md`](FEATURES.vi.md) — bảng tính năng & trạng thái ([English](../FEATURES.md))
 - [`CHANGELOG.vi.md`](CHANGELOG.vi.md) — nhật ký thay đổi các phiên bản ([English](../CHANGELOG.md))
 - [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md) — bảng lệnh `adb` | `scrcpy` | `box-adb`, hỗ trợ OS & hướng dẫn chuyển đổi ([English](../CLI_MATRIX.md))

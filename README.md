@@ -220,6 +220,7 @@ Docs: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Documentation
 
+- [`USAGE.md`](docs/USAGE.md) — complete usage guide for `box-adb`, `box-mirror` and MCP ([Tiếng Việt](docs/vi/USAGE.vi.md))
 - [`FEATURES.md`](docs/FEATURES.md) — feature checklist & status ([Tiếng Việt](docs/vi/FEATURES.vi.md))
 - [`CHANGELOG.md`](docs/CHANGELOG.md) — release history ([Tiếng Việt](docs/vi/CHANGELOG.vi.md))
 - [`CLI_MATRIX.md`](docs/CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI matrix, OS support & migration guide ([Tiếng Việt](docs/vi/CLI_MATRIX.vi.md))

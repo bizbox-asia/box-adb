@@ -14,6 +14,7 @@
 - **原生 ADB 功能與 MCP：** 原生支援 `tcpip`/`usb` 切換、`wait-for-*`、`get-state`/`get-serialno`/`get-devpath`、`exec-out` 以及 `shell` 的 PTY 旗標（`-t`/`-T`/`-n`）；MCP 新增單次呼叫的 `box_ui_act` 與重複快照增量（共 31 個工具）。
 
 ### 改進
+- 新增詳細使用指南：`docs/USAGE.md`（英文）與 `docs/vi/USAGE.vi.md`（越南文），涵蓋 `box-adb`、`box-mirror` 與 MCP。
 - `box-mirror` 預設關閉音訊擷取；加上 `--audio` 開啟（`--no-audio` / `--no-audio-playback` 保持關閉）。
 - 新增驗證腳本：`scripts/check-device-parity.py`、`scripts/ui-matrix.py`、`scripts/check-keyguard.py`、`scripts/bench-agent.sh`、`scripts/read-video-stream.py` 與 `scripts/box-emulator.sh`（輕量 AOSP API 31 x86_64 AVD）。
 - 透過常駐 agent 連線、增量更新與 zero-fork daemon，加快重複的 UI 讀取與操作。
