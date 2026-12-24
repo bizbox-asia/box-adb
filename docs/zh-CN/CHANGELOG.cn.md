@@ -4,6 +4,27 @@
 
 ---
 
+## Unreleased
+
+### 新功能
+- **Rust 设备端 agent 与客户端：** UI 自动化现由 Rust 的 `box-agent`（`crates/box-device-agent`）与 `box-client`/`box-proto` 驱动；Java 层仅保留 `app_process` 启动器、`UiAutomation` 与无障碍节点门面。`box-adb device upgrade-agent` 部署内置 agent，`upgrade-agent --rollback` 恢复上一版本；内置包同时包含 ARM64 和 x86_64 库，并按 `ro.product.cpu.abi` 选择。
+- **UI envelope v2 与主机端 UI mirror：** 多窗口快照，包含窗口元数据（type、layer、bounds、active/focused、title）以及更完整的节点字段（class、enabled、editable、password、path、actions）。CLI/MCP 输出与 mirror 中的密码字段一律脱敏为 `<password>`；仍兼容 v1 快照。主机 mirror 提供缓存快照、应用 `UiDelta` 增量，并在无障碍事件到达时失效；`dump-ui --refresh` 强制完整读取。
+- **语义化 UI 操作与更多选择器：** `box-adb device act-text <query> <action> [text]` 执行 `uiPerform` 操作，如 `click`、`long-click`、`set-text`、`scroll-forward`；`find-text` 支持组合选择器（`id_contains`、`id_suffix`、`text`、`text_contains`、`desc_contains`、`class_contains`、`enabled`、`clickable`、`scrollable`、`checked`、`editable`、`password`）。
+- **agent 原生媒体：** 默认使用 `AMediaCodec` + EGL 进行 H.264 视频编码，音频采集使用 `AAudio`，热截图使用 `AImageReader` + `VirtualDisplay`；输入、剪贴板、显示电源、shell 和帧编码均在 Rust 中实现。
+- **原生 ADB 能力与 MCP：** 原生支持 `tcpip`/`usb` 切换、`wait-for-*`、`get-state`/`get-serialno`/`get-devpath`、`exec-out` 以及 `shell` 的 PTY 参数（`-t`/`-T`/`-n`）；MCP 新增一次调用的 `box_ui_act` 和重复快照增量（共 31 个工具）。
+
+### 改进
+- `box-mirror` 默认关闭音频采集；传入 `--audio` 开启（`--no-audio` / `--no-audio-playback` 保持关闭）。
+- 新增验证脚本：`scripts/check-device-parity.py`、`scripts/ui-matrix.py`、`scripts/check-keyguard.py`、`scripts/bench-agent.sh`、`scripts/read-video-stream.py` 与 `scripts/box-emulator.sh`（轻量 AOSP API 31 x86_64 AVD）。
+- 通过常驻 agent 连接、增量更新和 zero-fork daemon 加快重复 UI 读取与操作。
+
+### 修复
+- Android 12–15 加固：当其他进程占用 `UiAutomation` 或缺少可选 API（如 Android 14 之前的 `InputManagerGlobal`）时，未清除的 JNI 异常不再导致 agent 中止；`takeScreenshot()` 返回的 `Config#HARDWARE` 位图会先复制为 `ARGB_8888`。
+- 新 agent 会接手旧 agent 占用的唯一 `UiAutomation` 槽位；`ensure_ui_automation()` 返回明确错误并自动重连；客户端和 agent 启动超时适配慢速设备与模拟器。
+- 在 Pixel 5（Android 14）上验证 keyguard/PIN 流程：bouncer 输出 `<password>` 脱敏、通过键盘节点与注入数字键值解锁、锁屏/解锁期间缓存与增量更新正常。
+
+---
+
 ## v0.2.1 — 2026-12-21
 
 ### 新功能

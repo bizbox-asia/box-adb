@@ -4,6 +4,27 @@
 
 ---
 
+## Unreleased
+
+### Tính năng mới
+- **Agent thiết bị và client bằng Rust:** tự động hoá UI nay chạy qua `box-agent` bằng Rust (`crates/box-device-agent`) cùng `box-client`/`box-proto`; lớp Java chỉ còn bootstrap `app_process` mỏng cho `UiAutomation` và node accessibility. `box-adb device upgrade-agent` triển khai agent đóng gói sẵn và `upgrade-agent --rollback` khôi phục bản trước; gói chứa cả thư viện ARM64 và x86_64, tự chọn theo `ro.product.cpu.abi`.
+- **Envelope UI v2 và UI mirror phía host:** snapshot đa cửa sổ kèm metadata cửa sổ (type, layer, bounds, active/focused, title) và trường node đầy đủ hơn (class, enabled, editable, password, path, actions). Trường mật khẩu luôn bị che thành `<password>` trong output CLI/MCP và mirror; snapshot v1 vẫn đọc được. Mirror phía host phục vụ snapshot cache, áp delta `UiDelta` và invalidate theo sự kiện accessibility; `dump-ui --refresh` buộc đọc lại toàn bộ.
+- **Thao tác UI theo ngữ nghĩa và selector mở rộng:** `box-adb device act-text <query> <action> [text]` thực hiện các action `uiPerform` như `click`, `long-click`, `set-text`, `scroll-forward`; `find-text` nhận selector tổ hợp (`id_contains`, `id_suffix`, `text`, `text_contains`, `desc_contains`, `class_contains`, `enabled`, `clickable`, `scrollable`, `checked`, `editable`, `password`).
+- **Media native trong agent:** mã hoá video H.264 qua `AMediaCodec` + EGL là mặc định, thu âm dùng `AAudio`, ảnh chụp nhanh (warm) dùng `AImageReader` + `VirtualDisplay`; input, clipboard, display power, shell và mã hoá frame chạy trong Rust.
+- **Đầy đủ lệnh ADB native và MCP:** chuyển `tcpip`/`usb`, `wait-for-*`, `get-state`/`get-serialno`/`get-devpath`, `exec-out` và cờ PTY (`-t`/`-T`/`-n`) cho `shell`; MCP thêm `box_ui_act` một lần gọi và delta cho snapshot lặp lại (31 công cụ).
+
+### Cải thiện
+- `box-mirror` mặc định tắt thu âm; thêm `--audio` để bật (`--no-audio` / `--no-audio-playback` giữ tắt).
+- Bộ script kiểm chứng mới: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` và `scripts/box-emulator.sh` (AVD AOSP API 31 x86_64 nhẹ).
+- Đọc UI và thao tác lặp lại nhanh hơn nhờ kết nối agent thường trú, delta update và daemon zero-fork.
+
+### Sửa lỗi
+- Tăng độ ổn định Android 12–15: pending exception JNI không còn làm agent abort khi process khác giữ `UiAutomation` hoặc thiếu API tuỳ chọn như `InputManagerGlobal` (trước Android 14); bitmap `Config#HARDWARE` từ `takeScreenshot()` được copy sang `ARGB_8888`.
+- Agent mới tự bàn giao slot `UiAutomation` duy nhất từ agent cũ; `ensure_ui_automation()` báo lỗi rõ ràng và tự kết nối lại; timeout khởi động agent/client đủ cho thiết bị và emulator chậm.
+- Luồng keyguard/PIN đã kiểm chứng trên Pixel 5 (Android 14): dump bouncer với redaction `<password>`, mở khoá bằng node keypad và bằng keycode số, cache/delta cập nhật đúng khi khoá/mở khoá.
+
+---
+
 ## v0.2.1 — 2026-12-21
 
 ### Tính năng mới

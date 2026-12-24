@@ -4,6 +4,27 @@
 
 ---
 
+## Unreleased
+
+### Новое
+- **Устройство-агент и клиент на Rust:** автоматизация UI теперь работает через Rust-агент `box-agent` (`crates/box-device-agent`) и `box-client`/`box-proto`; Java-слой остался тонкой загрузочной оболочкой `app_process` для `UiAutomation` и фасада узлов доступности. `box-adb device upgrade-agent` устанавливает встроенный агент, а `upgrade-agent --rollback` восстанавливает предыдущий; пакет содержит библиотеки ARM64 и x86_64 и выбирает нужную по `ro.product.cpu.abi`.
+- **UI envelope v2 и UI-зеркало на хосте:** многооконные снимки с метаданными окна (type, layer, bounds, active/focused, title) и расширенными полями узлов (class, enabled, editable, password, path, actions). Парольные поля всегда отображаются как `<password>` в выводе CLI/MCP и в зеркале; снимки v1 по-прежнему декодируются. Зеркало отдаёт кэшированные снимки, применяет дельты `UiDelta` и сбрасывает кэш по событиям доступности; `dump-ui --refresh` принудительно обновляет дерево.
+- **Семантические действия UI и расширенные селекторы:** `box-adb device act-text <query> <action> [text]` выполняет действия `uiPerform` (`click`, `long-click`, `set-text`, `scroll-forward` и др.); `find-text` принимает составные селекторы (`id_contains`, `id_suffix`, `text`, `text_contains`, `desc_contains`, `class_contains`, `enabled`, `clickable`, `scrollable`, `checked`, `editable`, `password`).
+- **Нативные медиа в агенте:** кодирование видео H.264 через `AMediaCodec` + EGL включено по умолчанию, захват звука использует `AAudio`, «тёплые» скриншоты — `AImageReader` + `VirtualDisplay`; ввод, буфер обмена, питание экрана, shell и кодирование кадров реализованы на Rust.
+- **Нативная поддержка ADB и MCP:** переключатели `tcpip`/`usb`, `wait-for-*`, `get-state`/`get-serialno`/`get-devpath`, `exec-out` и PTY-флаги `shell` (`-t`/`-T`/`-n`); в MCP добавлены `box_ui_act` за один вызов и дельты повторных снимков (31 инструмент).
+
+### Улучшения
+- Захват звука в `box-mirror` отключён по умолчанию; включите флагом `--audio` (`--no-audio` / `--no-audio-playback` оставляют его выключенным).
+- Новые скрипты проверки: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` и `scripts/box-emulator.sh` (лёгкий AOSP API 31 x86_64 AVD).
+- Ускорены повторные чтения UI и действия благодаря постоянным соединениям с агентом, дельта-обновлениям и zero-fork daemon.
+
+### Исправления
+- Устойчивость на Android 12–15: незавершённые JNI-исключения больше не приводят к аварийному завершению агента, когда другой процесс занимает `UiAutomation` или отсутствуют необязательные API вроде `InputManagerGlobal` (до Android 14); аппаратные битмапы из `takeScreenshot()` копируются в `ARGB_8888`.
+- Новый агент забирает единственный слот `UiAutomation` у старых агентов; `ensure_ui_automation()` выдаёт понятную ошибку и переподключается автоматически; таймауты запуска клиента и агента увеличены для медленных устройств и эмуляторов.
+- Сценарий keyguard/PIN проверен на Pixel 5 (Android 14): дамп bouncer с маскировкой `<password>`, разблокировка нажатием клавиш экранной клавиатуры и инъекцией цифровых кодов клавиш, корректные кэш/дельты при блокировке и разблокировке.
+
+---
+
 ## v0.2.1 — 2026-12-21
 
 ### Новое

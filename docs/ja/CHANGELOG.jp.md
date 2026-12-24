@@ -4,6 +4,27 @@
 
 ---
 
+## Unreleased
+
+### 新機能
+- **Rust 製デバイスエージェントとクライアント：** UI 自動化は Rust の `box-agent`（`crates/box-device-agent`）と `box-client`/`box-proto` で実行され、Java 層は `app_process` ブートストラップ、`UiAutomation`、アクセシビリティノードのファサードのみを担当します。`box-adb device upgrade-agent` で同梱エージェントを配備し、`upgrade-agent --rollback` で前のバージョンを復元できます。同梱バンドルは ARM64 と x86_64 のライブラリを含み、`ro.product.cpu.abi` に応じて選択します。
+- **UI envelope v2 とホスト側 UI ミラー：** ウィンドウのメタデータ（type、layer、bounds、active/focused、title）とより詳細なノード項目（class、enabled、editable、password、path、actions）を持つマルチウィンドウスナップショット。パスワード項目は CLI/MCP 出力とミラーで常に `<password>` に伏せられます。v1 スナップショットもデコード可能。ホスト側ミラーはキャッシュ済みスナップショットを提供し、`UiDelta` 更新を適用し、アクセシビリティイベントで無効化します。`dump-ui --refresh` は完全再取得を強制します。
+- **意味ベースの UI 操作と拡張セレクター：** `box-adb device act-text <query> <action> [text]` は `click`、`long-click`、`set-text`、`scroll-forward` などの `uiPerform` アクションを実行します。`find-text` は複合セレクター（`id_contains`、`id_suffix`、`text`、`text_contains`、`desc_contains`、`class_contains`、`enabled`、`clickable`、`scrollable`、`checked`、`editable`、`password`）に対応。
+- **エージェント内のネイティブメディア：** H.264 動画エンコードは `AMediaCodec` + EGL がデフォルト、音声録音は `AAudio`、ウォームスクリーンショットは `AImageReader` + `VirtualDisplay` を使用。入力、クリップボード、画面電源、shell、フレームエンコードは Rust で実装されています。
+- **ネイティブ ADB コマンドと MCP：** `tcpip`/`usb` 切り替え、`wait-for-*`、`get-state`/`get-serialno`/`get-devpath`、`exec-out`、`shell` の PTY フラグ（`-t`/`-T`/`-n`）をネイティブ対応。MCP には 1 回の呼び出しで操作する `box_ui_act` と繰り返しスナップショットの差分（全 31 ツール）を追加。
+
+### 改善
+- `box-mirror` の音声キャプチャはデフォルトでオフになりました。有効にするには `--audio` を指定します（`--no-audio` / `--no-audio-playback` はオフのまま）。
+- 検証用スクリプトを追加：`scripts/check-device-parity.py`、`scripts/ui-matrix.py`、`scripts/check-keyguard.py`、`scripts/bench-agent.sh`、`scripts/read-video-stream.py`、`scripts/box-emulator.sh`（軽量な AOSP API 31 x86_64 AVD）。
+- 常駐エージェント接続、差分更新、zero-fork daemon により、繰り返しの UI 読み取りと操作を高速化。
+
+### 修正
+- Android 12–15 の堅牢化：他のプロセスが `UiAutomation` を保持している場合や、`InputManagerGlobal`（Android 14 未満）などのオプション API がない場合でも、未処理の JNI 例外でエージェントが異常終了しなくなりました。`takeScreenshot()` の `Config#HARDWARE` ビットマップは `ARGB_8888` にコピーしてから処理します。
+- 新しく配備されたエージェントは旧エージェントから唯一の `UiAutomation` スロットを引き継ぎます。`ensure_ui_automation()` は明確なエラーを返して自動再接続し、クライアントとエージェント起動のタイムアウトは低速な端末・エミュレーターに対応しました。
+- Pixel 5（Android 14）で keyguard/PIN フローを検証：bouncer ダンプの `<password>` 伏せ字、キーパッドノードと注入キーコードによる解除、ロック/解除をまたいだキャッシュ/差分更新を確認。
+
+---
+
 ## v0.2.1 — 2026-12-21
 
 ### 新機能

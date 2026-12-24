@@ -4,6 +4,27 @@
 
 ---
 
+## Unreleased
+
+### What's New
+- **Rust device agent and client:** UI automation now runs through the Rust `box-agent` (`crates/box-device-agent`) and `box-client`/`box-proto`; the Java layer is a thin `app_process` bootstrap for `UiAutomation` and the accessibility node facade. `box-adb device upgrade-agent` deploys the bundled agent and `upgrade-agent --rollback` restores the previous one; the bundle carries ARM64 and x86_64 libraries and picks one from `ro.product.cpu.abi`.
+- **UI envelope v2 and host-side UI mirror:** multi-window snapshots with window metadata (type, layer, bounds, active/focused, title) and richer node fields (class, enabled, editable, password, path, actions). Password fields are redacted as `<password>` in CLI/MCP output and the mirror; v1 snapshots still decode. The host mirror serves cached snapshots, applies `UiDelta` updates and invalidates on accessibility events; `dump-ui --refresh` forces a full dump.
+- **Semantic UI actions and richer selectors:** `box-adb device act-text <query> <action> [text]` performs `uiPerform` actions such as `click`, `long-click`, `set-text` and `scroll-forward`; `find-text` accepts composite selectors (`id_contains`, `id_suffix`, `text`, `text_contains`, `desc_contains`, `class_contains`, `enabled`, `clickable`, `scrollable`, `checked`, `editable`, `password`).
+- **Native media in the agent:** H.264 video encoding through `AMediaCodec` + EGL is the default, audio capture uses `AAudio`, and warm screenshots use `AImageReader` + `VirtualDisplay`; input, clipboard, display power, shell and frame encoding run in Rust.
+- **Native ADB coverage and MCP:** native `tcpip`/`usb` toggles, `wait-for-*`, `get-state`/`get-serialno`/`get-devpath`, `exec-out` and PTY flags (`-t`/`-T`/`-n`) for `shell`; MCP adds one-call `box_ui_act` and opt-in repeat-snapshot deltas (31 tools).
+
+### Improvements
+- `box-mirror` audio capture is off by default; pass `--audio` to enable it (`--no-audio` / `--no-audio-playback` keep it off).
+- New verification scripts: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` and `scripts/box-emulator.sh` (lightweight AOSP API 31 x86_64 AVD).
+- Faster repeated UI reads and actions through persistent agent connections, delta updates and the zero-fork daemon.
+
+### Fixes
+- Android 12–15 hardening: pending JNI exceptions no longer abort the agent when another process holds `UiAutomation` or optional APIs such as `InputManagerGlobal` (pre-Android 14) are missing; `takeScreenshot()` hardware bitmaps are copied to `ARGB_8888`.
+- A newly deployed agent hands off the single `UiAutomation` slot from older agents; `ensure_ui_automation()` reports a clear error and reconnects automatically; client and agent startup timeouts accommodate slow devices and emulators.
+- Keyguard/PIN flow verified on Pixel 5 (Android 14): bouncer dump with `<password>` redaction, unlock via keypad nodes and injected digit keycodes, and cache/delta updates across lock/unlock.
+
+---
+
 ## v0.2.1 — 2026-12-21
 
 ### What's New
