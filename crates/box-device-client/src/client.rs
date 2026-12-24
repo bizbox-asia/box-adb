@@ -5,10 +5,10 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 use box_proto::{
-    ControlMsg, DisplayPowerMode, FrameFormat, MAX_FRAME_SIZE, ProtoError, TouchAction, UiDeltaV2,
-    UiEventBin, UiNodeBin, UiSnapshot, UiSnapshotV2, decode_ui_bin, decode_ui_bin_v2,
-    decode_ui_delta, decode_ui_events,
-    decode_ui_snapshot, decode_ui_snapshot_v2,
+    BoxLensDelta, BoxLensEvent, BoxLensSnapshot, ControlMsg, DisplayPowerMode, FrameFormat,
+    MAX_FRAME_SIZE, ProtoError, TouchAction, UiNodeBin, UiSnapshot, decode_box_lens_delta,
+    decode_box_lens_events, decode_box_lens_snapshot, decode_box_lens_tree, decode_ui_bin,
+    decode_ui_snapshot,
 };
 
 use crate::error::RemoteError;
@@ -16,8 +16,8 @@ use crate::error::RemoteError;
 /// Reply to [`RemoteClient::get_ui_delta`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiUpdate {
-    Delta(UiDeltaV2),
-    Snapshot(UiSnapshotV2),
+    Delta(BoxLensDelta),
+    Snapshot(BoxLensSnapshot),
 }
 
 pub struct RemoteClient {
@@ -386,18 +386,18 @@ impl RemoteClient {
         }
     }
 
-    /// Envelope v2 (multi-window, hierarchy, actions); v1 payloads upgrade.
-    pub fn get_ui_tree_bin_v2(&mut self) -> Result<UiSnapshotV2, RemoteError> {
+    /// BoxLens tree (multi-window, hierarchy, actions); legacy v1 payloads upgrade.
+    pub fn get_box_lens_tree(&mut self) -> Result<BoxLensSnapshot, RemoteError> {
         match self.send(&ControlMsg::GetUiTreeBin)? {
-            ControlMsg::UiTreeBin(bytes) => Ok(decode_ui_bin_v2(&bytes)?),
+            ControlMsg::UiTreeBin(bytes) => Ok(decode_box_lens_tree(&bytes)?),
             _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
         }
     }
 
-    /// Envelope v2 snapshot (package + windows + nodes); v1 payloads upgrade.
-    pub fn get_ui_snapshot_v2(&mut self, refresh: bool) -> Result<UiSnapshotV2, RemoteError> {
+    /// BoxLens snapshot (package + windows + nodes); legacy v1 payloads upgrade.
+    pub fn get_box_lens_snapshot(&mut self, refresh: bool) -> Result<BoxLensSnapshot, RemoteError> {
         match self.send(&ControlMsg::GetUiSnapshot { refresh })? {
-            ControlMsg::UiSnapshot(data) => Ok(decode_ui_snapshot_v2(&data)?),
+            ControlMsg::UiSnapshot(data) => Ok(decode_box_lens_snapshot(&data)?),
             _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
         }
     }
@@ -406,16 +406,16 @@ impl RemoteClient {
     /// with a delta or a full snapshot when it cannot produce one.
     pub fn get_ui_delta(&mut self, base_seq: u64) -> Result<UiUpdate, RemoteError> {
         match self.send(&ControlMsg::GetUiDelta { base_seq })? {
-            ControlMsg::UiDelta(bytes) => Ok(UiUpdate::Delta(decode_ui_delta(&bytes)?)),
-            ControlMsg::UiSnapshot(data) => Ok(UiUpdate::Snapshot(decode_ui_snapshot_v2(&data)?)),
+            ControlMsg::UiDelta(bytes) => Ok(UiUpdate::Delta(decode_box_lens_delta(&bytes)?)),
+            ControlMsg::UiSnapshot(data) => Ok(UiUpdate::Snapshot(decode_box_lens_snapshot(&data)?)),
             _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
         }
     }
 
     /// Accessibility events newer than `since` (empty when the agent has none).
-    pub fn get_ui_events(&mut self, since: u64) -> Result<Vec<UiEventBin>, RemoteError> {
+    pub fn get_ui_events(&mut self, since: u64) -> Result<Vec<BoxLensEvent>, RemoteError> {
         match self.send(&ControlMsg::GetUiEvents { since })? {
-            ControlMsg::UiEvents(bytes) => Ok(decode_ui_events(&bytes)?),
+            ControlMsg::UiEvents(bytes) => Ok(decode_box_lens_events(&bytes)?),
             _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
         }
     }

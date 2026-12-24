@@ -33,12 +33,12 @@ pub trait ControlHandler {
         result.extend(self.get_ui_tree_bin()?);
         Ok(result)
     }
-    /// Answer a `GetUiDelta`: either `UiDelta` (encoded [`box_proto::UiDeltaV2`])
+    /// Answer a `GetUiDelta`: either `UiDelta` (encoded [`box_proto::BoxLensDelta`])
     /// or `UiSnapshot` for a full resync when the base is unknown.
     fn get_ui_delta(&mut self, _base_seq: u64) -> Result<ControlMsg, String> {
         Err("UI deltas are not supported by this agent".to_owned())
     }
-    /// Encoded [`box_proto::UiEventBin`] journal after `since`.
+    /// Encoded [`box_proto::BoxLensEvent`] journal after `since`.
     fn get_ui_events(&mut self, _since: u64) -> Result<Vec<u8>, String> {
         Err("UI events are not supported by this agent".to_owned())
     }
@@ -57,7 +57,7 @@ pub trait ControlHandler {
 /// base is still cached returns a splice delta instead of the full tree.
 #[derive(Debug)]
 pub struct UiDeltaCache {
-    entries: std::collections::VecDeque<(u64, box_proto::UiSnapshotV2)>,
+    entries: std::collections::VecDeque<(u64, box_proto::BoxLensSnapshot)>,
     capacity: usize,
     seq: u64,
 }
@@ -76,7 +76,7 @@ impl UiDeltaCache {
     }
 
     /// Store a snapshot and return its new sequence number.
-    pub fn store(&mut self, snapshot: box_proto::UiSnapshotV2) -> u64 {
+    pub fn store(&mut self, snapshot: box_proto::BoxLensSnapshot) -> u64 {
         self.seq += 1;
         self.entries.push_back((self.seq, snapshot));
         while self.entries.len() > self.capacity {
@@ -86,7 +86,7 @@ impl UiDeltaCache {
     }
 
     /// Store a snapshot under an explicit sequence (the host owns the counter).
-    pub fn store_at(&mut self, seq: u64, snapshot: box_proto::UiSnapshotV2) {
+    pub fn store_at(&mut self, seq: u64, snapshot: box_proto::BoxLensSnapshot) {
         self.seq = self.seq.max(seq);
         self.entries.push_back((seq, snapshot));
         while self.entries.len() > self.capacity {
@@ -102,11 +102,11 @@ impl UiDeltaCache {
     pub fn delta_since(
         &mut self,
         base_seq: u64,
-        current: box_proto::UiSnapshotV2,
-    ) -> Option<box_proto::UiDeltaV2> {
+        current: box_proto::BoxLensSnapshot,
+    ) -> Option<box_proto::BoxLensDelta> {
         let (_, base) = self.entries.iter().find(|(seq, _)| *seq == base_seq)?;
         let next = base_seq + 1;
-        let delta = box_proto::ui_delta_between(base, &current, base_seq, next);
+        let delta = box_proto::box_lens_delta_between(base, &current, base_seq, next);
         self.store_at(next, current);
         Some(delta)
     }
@@ -115,7 +115,7 @@ impl UiDeltaCache {
 /// Bounded accessibility-event journal used for event-driven mirror updates.
 #[derive(Debug)]
 pub struct UiEventBuffer {
-    entries: std::collections::VecDeque<box_proto::UiEventBin>,
+    entries: std::collections::VecDeque<box_proto::BoxLensEvent>,
     capacity: usize,
     seq: u64,
 }
@@ -143,7 +143,7 @@ impl UiEventBuffer {
         text: &str,
     ) -> u64 {
         self.seq += 1;
-        self.entries.push_back(box_proto::UiEventBin {
+        self.entries.push_back(box_proto::BoxLensEvent {
             seq: self.seq,
             event_type,
             window_id,
@@ -158,7 +158,7 @@ impl UiEventBuffer {
     }
 
     /// Events newer than `since`.
-    pub fn since(&self, since: u64) -> Vec<box_proto::UiEventBin> {
+    pub fn since(&self, since: u64) -> Vec<box_proto::BoxLensEvent> {
         self.entries
             .iter()
             .filter(|event| event.seq > since)
@@ -835,7 +835,7 @@ mod android_bridge {
         m_ui_perform: Option<JStaticMethodID>,
         input: Option<crate::jni_input::InputHandles<'local>>,
         /// Last walked snapshot keyed by the Java generation counter.
-        ui_cache: Option<(u64, box_proto::UiSnapshotV2)>,
+        ui_cache: Option<(u64, box_proto::BoxLensSnapshot)>,
         delta_cache: UiDeltaCache,
         /// Last lazy attempt to (re)connect UiAutomation.
         ui_automation_attempt: Option<std::time::Instant>,
@@ -932,7 +932,7 @@ mod android_bridge {
         fn current_ui_snapshot_with(
             &mut self,
             refresh: bool,
-        ) -> Result<box_proto::UiSnapshotV2, String> {
+        ) -> Result<box_proto::BoxLensSnapshot, String> {
             if !self.rust_walker_enabled() {
                 return Err("the Java facade does not expose the UI tree".to_owned());
             }
@@ -951,7 +951,7 @@ mod android_bridge {
             Ok(snapshot)
         }
 
-        fn current_ui_snapshot(&mut self) -> Result<box_proto::UiSnapshotV2, String> {
+        fn current_ui_snapshot(&mut self) -> Result<box_proto::BoxLensSnapshot, String> {
             self.current_ui_snapshot_with(false)
         }
 
@@ -1294,7 +1294,7 @@ mod android_bridge {
             })
         }
 
-        fn window_props(&mut self, index: usize) -> Result<box_proto::UiWindowBin, String> {
+        fn window_props(&mut self, index: usize) -> Result<box_proto::BoxLensWindow, String> {
             let m = self.m_ui_window_props.ok_or("uiWindowProps is not supported")?;
             self.in_frame(|env, class| {
                 let res = unsafe {
@@ -1323,7 +1323,7 @@ mod android_bridge {
                 let kind = read_packed_u8(&bytes, &mut pos)?.min(box_proto::UI_WINDOW_OTHER);
                 let state = read_packed_u8(&bytes, &mut pos)?;
                 let title = read_packed_str(&bytes, &mut pos)?;
-                Ok(box_proto::UiWindowBin {
+                Ok(box_proto::BoxLensWindow {
                     id,
                     kind,
                     layer,
@@ -1517,7 +1517,7 @@ mod android_bridge {
 
         fn get_ui_tree_bin(&mut self) -> Result<Vec<u8>, String> {
             let snapshot = self.current_ui_snapshot()?;
-            box_proto::encode_ui_bin_v2(
+            box_proto::encode_box_lens_tree(
                 snapshot.active_package.as_deref(),
                 &snapshot.windows,
                 &snapshot.nodes,
@@ -1535,7 +1535,7 @@ mod android_bridge {
                     .map(|buffer| buffer.since(since))
             };
             if let Some(events) = events {
-                return box_proto::encode_ui_events(&events).map_err(|error| error.to_string());
+                return box_proto::encode_box_lens_events(&events).map_err(|error| error.to_string());
             }
             // Fallback for a dex that still keeps the journal in Java.
             let Some(m) = self.m_ui_events else {
@@ -1562,11 +1562,11 @@ mod android_bridge {
             // is computed in Rust so old dex agents keep working unchanged.
             let bytes = self.get_ui_snapshot(false)?;
             let current =
-                box_proto::decode_ui_snapshot_v2(&bytes).map_err(|error| error.to_string())?;
+                box_proto::decode_box_lens_snapshot(&bytes).map_err(|error| error.to_string())?;
             match self.delta_cache.delta_since(base_seq, current.clone()) {
                 Some(delta) => {
                     let encoded =
-                        box_proto::encode_ui_delta(&delta).map_err(|error| error.to_string())?;
+                        box_proto::encode_box_lens_delta(&delta).map_err(|error| error.to_string())?;
                     Ok(ControlMsg::UiDelta(encoded))
                 }
                 None => {
@@ -1580,7 +1580,7 @@ mod android_bridge {
 
         fn get_ui_snapshot(&mut self, refresh: bool) -> Result<Vec<u8>, String> {
             let snapshot = self.current_ui_snapshot_with(refresh)?;
-            box_proto::encode_ui_snapshot_v2(&snapshot).map_err(|error| error.to_string())
+            box_proto::encode_box_lens_snapshot(&snapshot).map_err(|error| error.to_string())
         }
 
         fn get_clipboard(&mut self) -> Result<String, String> {
@@ -2554,14 +2554,14 @@ mod tests {
     #[test]
     fn snapshot_cache_produces_deltas_and_evicts() {
         let mut cache = UiDeltaCache::new(2);
-        let first = box_proto::UiSnapshotV2::default();
+        let first = box_proto::BoxLensSnapshot::default();
         let seq1 = cache.store(first.clone());
         let mut second = first.clone();
-        second.nodes.push(box_proto::UiNodeV2 {
+        second.nodes.push(box_proto::BoxLensNode {
             text: "next".to_owned(),
             enabled: true,
             visible: true,
-            ..box_proto::UiNodeV2::default()
+            ..box_proto::BoxLensNode::default()
         });
         let seq2 = cache.store(second.clone());
         assert_eq!((seq1, seq2), (1, 2));

@@ -2,13 +2,13 @@
 
 use box_adb::AdbClient;
 use box_client::RemoteClient;
-use box_proto::{UiNodeV2, UiSnapshotV2};
+use box_proto::{BoxLensNode, BoxLensSnapshot};
 use box_ui::{Rect, UiNode, dump_ui_via_adb};
 
 use crate::agent::connect_remote;
 use crate::record;
 
-fn to_ui_node(node: UiNodeV2) -> UiNode {
+fn to_ui_node(node: BoxLensNode) -> UiNode {
     let bounds = node.bounds;
     let text = node.display_text().to_owned();
     UiNode {
@@ -27,18 +27,18 @@ fn to_ui_node(node: UiNodeV2) -> UiNode {
     }
 }
 
-pub(crate) fn to_ui_nodes(nodes: Vec<UiNodeV2>) -> Vec<UiNode> {
+pub(crate) fn to_ui_nodes(nodes: Vec<BoxLensNode>) -> Vec<UiNode> {
     nodes.into_iter().map(to_ui_node).collect()
 }
 
-fn from_ui_node(node: UiNode) -> UiNodeV2 {
+fn from_ui_node(node: UiNode) -> BoxLensNode {
     let bounds = node.bounds.unwrap_or(Rect {
         left: 0,
         top: 0,
         right: 0,
         bottom: 0,
     });
-    UiNodeV2 {
+    BoxLensNode {
         id: node.resource_id,
         text: node.text,
         desc: node.content_desc,
@@ -47,31 +47,31 @@ fn from_ui_node(node: UiNode) -> UiNodeV2 {
         enabled: node.enabled,
         visible: true,
         bounds: [bounds.left, bounds.top, bounds.right, bounds.bottom],
-        ..UiNodeV2::default()
+        ..BoxLensNode::default()
     }
 }
 
-/// Envelope v2 snapshot from the agent (windows + hierarchy + attributes),
+/// BoxLens snapshot from the agent (windows + hierarchy + attributes),
 /// falling back to the uiautomator XML dump when no agent is available.
 pub(crate) fn fast_or_adb_ui_snapshot(
     adb: &AdbClient,
     serial: &str,
     refresh: bool,
-) -> Result<UiSnapshotV2, String> {
+) -> Result<BoxLensSnapshot, String> {
     let mut agent_error = None;
     if let Ok((mut remote, _lease)) = connect_remote(adb, serial) {
         let snapshot = remote
-            .get_ui_snapshot_v2(refresh)
-            .or_else(|_| remote.get_ui_tree_bin_v2());
+            .get_box_lens_snapshot(refresh)
+            .or_else(|_| remote.get_box_lens_tree());
         match snapshot {
             Ok(snapshot) => return Ok(snapshot),
             Err(error) => agent_error = Some(format!("box-agent: {error:?}")),
         }
     }
     match dump_ui_via_adb(adb, serial) {
-        Ok(nodes) => Ok(UiSnapshotV2 {
+        Ok(nodes) => Ok(BoxLensSnapshot {
             nodes: nodes.into_iter().map(from_ui_node).collect(),
-            ..UiSnapshotV2::default()
+            ..BoxLensSnapshot::default()
         }),
         Err(adb_error) => Err(match agent_error {
             Some(agent_error) => format!("{agent_error}; adb fallback: {adb_error}"),
@@ -89,7 +89,7 @@ pub(crate) fn fast_or_adb_ui_nodes(
 }
 
 /// Human-readable `dump-ui` lines shared by the live CLI and the daemon.
-pub(crate) fn dump_lines(snapshot: &UiSnapshotV2) -> Vec<String> {
+pub(crate) fn dump_lines(snapshot: &BoxLensSnapshot) -> Vec<String> {
     let mut lines = Vec::new();
     for window in &snapshot.windows {
         lines.push(format!(
@@ -153,9 +153,9 @@ pub(crate) fn note_pointer_target_on(remote: &mut RemoteClient, x: i32, y: i32) 
         return;
     }
     let nodes = remote
-        .get_ui_snapshot_v2(false)
+        .get_box_lens_snapshot(false)
         .map(|snap| to_ui_nodes(snap.nodes))
-        .or_else(|_| remote.get_ui_tree_bin_v2().map(|snap| to_ui_nodes(snap.nodes)));
+        .or_else(|_| remote.get_box_lens_tree().map(|snap| to_ui_nodes(snap.nodes)));
     if let Ok(nodes) = nodes
         && let Some(target) = record::target_at(&nodes, x, y)
     {
@@ -288,15 +288,15 @@ mod tests {
     }
 
     #[test]
-    fn v2_nodes_keep_class_enabled_and_redact_passwords() {
-        let node = UiNodeV2 {
+    fn box_lens_nodes_keep_class_enabled_and_redact_passwords() {
+        let node = BoxLensNode {
             id: "pkg:id/field".to_owned(),
             text: "secret".to_owned(),
             class: "android.widget.EditText".to_owned(),
             enabled: false,
             password: true,
             bounds: [1, 2, 3, 4],
-            ..UiNodeV2::default()
+            ..BoxLensNode::default()
         };
         let ui = to_ui_node(node);
         assert_eq!(ui.text, "<password>");
@@ -306,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn xml_fallback_nodes_roundtrip_into_v2() {
+    fn xml_fallback_nodes_roundtrip_into_box_lens() {
         let ui = UiNode {
             resource_id: "pkg:id/button".to_owned(),
             text: "Send".to_owned(),
@@ -321,10 +321,10 @@ mod tests {
                 bottom: 4,
             }),
         };
-        let v2 = from_ui_node(ui.clone());
-        assert_eq!(v2.class, "android.widget.Button");
-        assert_eq!(v2.bounds, [1, 2, 3, 4]);
-        assert_eq!(to_ui_node(v2), ui);
+        let snapshot = from_ui_node(ui.clone());
+        assert_eq!(snapshot.class, "android.widget.Button");
+        assert_eq!(snapshot.bounds, [1, 2, 3, 4]);
+        assert_eq!(to_ui_node(snapshot), ui);
 
         let no_bounds = UiNode { bounds: None, ..ui };
         assert_eq!(from_ui_node(no_bounds).bounds, [0, 0, 0, 0]);

@@ -2,13 +2,13 @@
 //! `0600` shared-memory file.
 //!
 //! The daemon keeps one [`UiMirror`] per device serial. Full snapshots come
-//! from the agent (envelope v2) and incremental updates are splice deltas with
+//! from the agent (BoxLens protocol) and incremental updates are splice deltas with
 //! an explicit `base_seq`. A delta whose base does not match the mirror is
 //! rejected, never applied partially; a gap marks the mirror stale so the
 //! caller resyncs with a full snapshot.
 //!
 //! Published snapshots use the same tmpfs-backed file layout as the frame
-//! cache: a fixed header plus the v2 payload, written to a temp file and
+//! cache: a fixed header plus the BoxLens payload, written to a temp file and
 //! atomically renamed. Readers therefore see either the previous or the new
 //! snapshot, and the CRC rejects anything torn or truncated.
 
@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use box_proto::{
-    UI_MAX_NODES, UiDeltaV2, UiNodeV2, UiSnapshotV2, decode_ui_node, decode_ui_snapshot_v2,
-    encode_ui_snapshot_v2, ui_node_offsets,
+    BOX_LENS_MAX_NODES, BoxLensDelta, BoxLensNode, BoxLensSnapshot, decode_box_lens_node, decode_box_lens_snapshot,
+    encode_box_lens_snapshot, box_lens_node_offsets,
 };
 
 pub const UI_SHM_MAGIC: &[u8; 8] = b"BXUI0002";
@@ -62,14 +62,14 @@ impl std::error::Error for MirrorError {}
 pub struct UiMirror {
     serial: String,
     seq: u64,
-    snapshot: Option<UiSnapshotV2>,
+    snapshot: Option<BoxLensSnapshot>,
     stale: bool,
     max_nodes: usize,
 }
 
 impl UiMirror {
     pub fn new(serial: impl Into<String>) -> Self {
-        Self::with_limit(serial, UI_MAX_NODES)
+        Self::with_limit(serial, BOX_LENS_MAX_NODES)
     }
 
     pub fn with_limit(serial: impl Into<String>, max_nodes: usize) -> Self {
@@ -95,12 +95,12 @@ impl UiMirror {
     }
 
     /// The current snapshot, or `None` while the mirror is stale.
-    pub fn snapshot(&self) -> Option<&UiSnapshotV2> {
+    pub fn snapshot(&self) -> Option<&BoxLensSnapshot> {
         if self.stale { None } else { self.snapshot.as_ref() }
     }
 
     /// The last stored snapshot even when stale (diagnostics only).
-    pub fn last_snapshot(&self) -> Option<&UiSnapshotV2> {
+    pub fn last_snapshot(&self) -> Option<&BoxLensSnapshot> {
         self.snapshot.as_ref()
     }
 
@@ -109,7 +109,7 @@ impl UiMirror {
     }
 
     /// Install a full snapshot at `seq` (initial sync or resync).
-    pub fn install(&mut self, seq: u64, snapshot: UiSnapshotV2) -> Result<u64, MirrorError> {
+    pub fn install(&mut self, seq: u64, snapshot: BoxLensSnapshot) -> Result<u64, MirrorError> {
         if snapshot.nodes.len() > self.max_nodes {
             return Err(MirrorError::TooLarge(snapshot.nodes.len()));
         }
@@ -126,7 +126,7 @@ impl UiMirror {
     }
 
     /// Apply a splice delta. Rejects without mutating on any validation error.
-    pub fn apply(&mut self, delta: &UiDeltaV2) -> Result<u64, MirrorError> {
+    pub fn apply(&mut self, delta: &BoxLensDelta) -> Result<u64, MirrorError> {
         let Some(snapshot) = self.snapshot.as_mut() else {
             self.stale = true;
             return Err(MirrorError::NoSnapshot);
@@ -196,7 +196,7 @@ impl UiMirror {
         };
         let mut redacted = snapshot.clone();
         redacted.redact_passwords();
-        let payload = encode_ui_snapshot_v2(&redacted)
+        let payload = encode_box_lens_snapshot(&redacted)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         publish_bytes(path, self.seq, &payload)?;
         Ok(true)
@@ -204,7 +204,7 @@ impl UiMirror {
 }
 
 /// Read a published snapshot; `None` when missing, torn or invalid.
-pub fn read_published(path: &Path) -> Option<(u64, UiSnapshotV2)> {
+pub fn read_published(path: &Path) -> Option<(u64, BoxLensSnapshot)> {
     let buf = fs::read(path).ok()?;
     let header = buf.get(..UI_SHM_HEADER_LEN)?;
     if &header[..8] != UI_SHM_MAGIC {
@@ -219,7 +219,7 @@ pub fn read_published(path: &Path) -> Option<(u64, UiSnapshotV2)> {
     if payload.len() != len || crc32(payload) != crc {
         return None;
     }
-    let snapshot = decode_ui_snapshot_v2(payload).ok()?;
+    let snapshot = decode_box_lens_snapshot(payload).ok()?;
     Some((seq, snapshot))
 }
 
@@ -227,7 +227,7 @@ pub fn read_published(path: &Path) -> Option<(u64, UiSnapshotV2)> {
 ///
 /// The file is replaced by atomic rename, so a reader always sees one
 /// consistent publish and does not need to decode the rest of the payload.
-pub fn read_published_node(path: &Path, index: usize) -> Option<UiNodeV2> {
+pub fn read_published_node(path: &Path, index: usize) -> Option<BoxLensNode> {
     PublishedReader::open(path)?.node(index)
 }
 
@@ -280,7 +280,7 @@ impl PublishedReader {
     }
 
     /// Decode only the node at `index` with a single positional read.
-    pub fn node(&mut self, index: usize) -> Option<UiNodeV2> {
+    pub fn node(&mut self, index: usize) -> Option<BoxLensNode> {
         let (offset, node_len) = *self.index.get(index)?;
         let offset = offset as usize;
         let node_len = node_len as usize;
@@ -289,7 +289,7 @@ impl PublishedReader {
         }
         let mut node = vec![0u8; node_len];
         read_exact_at(&self.file, &mut node, (self.payload_start + offset) as u64).ok()?;
-        decode_ui_node(&node).ok()
+        decode_box_lens_node(&node).ok()
     }
 }
 
@@ -331,7 +331,7 @@ fn publish_bytes(path: &Path, seq: u64, payload: &[u8]) -> io::Result<()> {
     let len = u32::try_from(payload.len()).map_err(|_| {
         io::Error::new(io::ErrorKind::InvalidInput, "UI snapshot payload too large")
     })?;
-    let offsets = ui_node_offsets(payload).unwrap_or_default();
+    let offsets = box_lens_node_offsets(payload).unwrap_or_default();
     let mut buf =
         Vec::with_capacity(UI_SHM_HEADER_LEN + 4 + offsets.len() * 8 + payload.len());
     buf.extend_from_slice(UI_SHM_MAGIC);
@@ -443,31 +443,31 @@ mod tests {
         }
     }
 
-    fn node(text: &str) -> UiNodeV2 {
-        UiNodeV2 {
+    fn node(text: &str) -> BoxLensNode {
+        BoxLensNode {
             text: text.to_owned(),
             enabled: true,
             visible: true,
-            ..UiNodeV2::default()
+            ..BoxLensNode::default()
         }
     }
 
-    fn nodes(texts: &[&str]) -> Vec<UiNodeV2> {
+    fn nodes(texts: &[&str]) -> Vec<BoxLensNode> {
         texts.iter().map(|text| node(text)).collect()
     }
 
-    fn texts(snapshot: &UiSnapshotV2) -> Vec<String> {
+    fn texts(snapshot: &BoxLensSnapshot) -> Vec<String> {
         snapshot.nodes.iter().map(|n| n.text.clone()).collect()
     }
 
-    fn snapshot(texts: &[&str]) -> UiSnapshotV2 {
-        UiSnapshotV2 {
+    fn snapshot(texts: &[&str]) -> BoxLensSnapshot {
+        BoxLensSnapshot {
             nodes: nodes(texts),
-            ..UiSnapshotV2::default()
+            ..BoxLensSnapshot::default()
         }
     }
 
-    fn delta(base_seq: u64, seq: u64, old: &[&str], new: &[&str]) -> UiDeltaV2 {
+    fn delta(base_seq: u64, seq: u64, old: &[&str], new: &[&str]) -> BoxLensDelta {
         let old_nodes = nodes(old);
         let new_nodes = nodes(new);
         let shortest = old_nodes.len().min(new_nodes.len());
@@ -481,7 +481,7 @@ mod tests {
         {
             suffix += 1;
         }
-        UiDeltaV2 {
+        BoxLensDelta {
             base_seq,
             seq,
             activity: None,
@@ -601,11 +601,11 @@ mod tests {
         let dir = TestDir::new("redact");
         let path = dir.0.join("ui.bin");
         let mut snapshot = snapshot(&["visible"]);
-        snapshot.nodes.push(UiNodeV2 {
+        snapshot.nodes.push(BoxLensNode {
             text: "secret123".to_owned(),
             hint: "PIN".to_owned(),
             password: true,
-            ..UiNodeV2::default()
+            ..BoxLensNode::default()
         });
         let mut mirror = UiMirror::new("SER");
         mirror.install(1, snapshot).unwrap();
@@ -652,7 +652,7 @@ mod tests {
     fn tc_mirror_10_published_read_benchmark() {
         let dir = TestDir::new("bench");
         let path = dir.0.join("ui.bin");
-        let texts: Vec<String> = (0..UI_MAX_NODES).map(|i| format!("node {i}")).collect();
+        let texts: Vec<String> = (0..BOX_LENS_MAX_NODES).map(|i| format!("node {i}")).collect();
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
         let mut mirror = UiMirror::new("SER");
         mirror.install(1, snapshot(&refs)).unwrap();
@@ -663,7 +663,7 @@ mod tests {
         for _ in 0..runs {
             let (seq, snapshot) = read_published(&path).unwrap();
             assert_eq!(seq, 1);
-            assert_eq!(snapshot.nodes.len(), UI_MAX_NODES);
+            assert_eq!(snapshot.nodes.len(), BOX_LENS_MAX_NODES);
         }
         let published = start.elapsed() / runs;
 
@@ -676,7 +676,7 @@ mod tests {
         let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
         eprintln!(
             "TC-MIRROR-10: in-process find over {} nodes {in_process:?}; published read {published:?} ({profile} build)",
-            UI_MAX_NODES
+            BOX_LENS_MAX_NODES
         );
         assert!(in_process < std::time::Duration::from_micros(200), "{in_process:?}");
         let published_bound = if cfg!(debug_assertions) {
@@ -691,15 +691,15 @@ mod tests {
     fn tc_mirror_11_indexed_node_read_is_fast() {
         let dir = TestDir::new("indexed");
         let path = dir.0.join("ui.bin");
-        let texts: Vec<String> = (0..UI_MAX_NODES).map(|i| format!("node {i}")).collect();
+        let texts: Vec<String> = (0..BOX_LENS_MAX_NODES).map(|i| format!("node {i}")).collect();
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
         let mut mirror = UiMirror::new("SER");
         mirror.install(1, snapshot(&refs)).unwrap();
         mirror.publish_to(&path).unwrap();
 
-        let last = read_published_node(&path, UI_MAX_NODES - 1).unwrap();
+        let last = read_published_node(&path, BOX_LENS_MAX_NODES - 1).unwrap();
         assert_eq!(last.text, "node 399");
-        assert!(read_published_node(&path, UI_MAX_NODES).is_none());
+        assert!(read_published_node(&path, BOX_LENS_MAX_NODES).is_none());
         assert!(read_published_node(&path, 0).is_some());
 
         let runs = 200;
@@ -710,7 +710,7 @@ mod tests {
         let cold = start.elapsed() / runs;
 
         let mut reader = PublishedReader::open(&path).unwrap();
-        assert_eq!(reader.len(), UI_MAX_NODES);
+        assert_eq!(reader.len(), BOX_LENS_MAX_NODES);
         let start = std::time::Instant::now();
         for _ in 0..runs {
             assert_eq!(reader.node(399).unwrap().text, "node 399");

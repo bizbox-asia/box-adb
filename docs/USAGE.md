@@ -31,7 +31,7 @@ Related docs:
 AI agent / terminal
   └─ box-adb (host)
       ├─ box-client ── control socket ──► box-agent (Android: app_process + Rust JNI)
-      │                                      ├─ UiAutomation / Accessibility tree (v2 envelope)
+      │                                      ├─ UiAutomation / Accessibility tree (BoxLens)
       │                                      ├─ InputManager (touch/key/scroll/mouse), clipboard, display power
       │                                      ├─ NDK: AImageReader + VirtualDisplay, AMediaCodec H.264, AAudio
       │                                      └─ persistent /system/bin/sh
@@ -39,6 +39,10 @@ AI agent / terminal
       ├─ background daemon (~/.config/box-adb/daemon.info)
       └─ box-mirror (mirror GUI window)
 ```
+
+### BoxLens UI protocol
+
+**BoxLens** (brand: **BizBox BoxLens**) is box-adb's own UI snapshot protocol served by the Rust `box-agent`. It is named separately from Android's `uiautomator` / `uiautomator2` tools, which are unrelated. A BoxLens snapshot carries multi-window metadata (type, layer, bounds, active/focused, title) and the full node tree (class, enabled, editable, password, path, actions). The host can keep one BoxLens mirror per device, apply splice deltas (`UiDelta`) and invalidate on accessibility events. Legacy P5UI v1 payloads are still decoded; the wire marker and version are internal to the protocol (`BOX_LENS_MARKER`, `BOX_LENS_WIRE_VERSION`).
 
 ### On-device agent (`box-agent`)
 - Ships `classes.dex` (a thin Java bootstrap: `main`, `UiAutomation`, `AccessibilityNodeInfo` node facade) plus a Rust native library.
@@ -105,7 +109,7 @@ $ box-adb --box-version
 box-adb 0.2.1
 
 $ box-adb agent-info
-agent-id=13151a68669d7727508d7612
+agent-id=e763c3451f7d8e2760e7015b
 
 $ box-adb device devices
 pixel5	08101FDD4000BP	Device	model=Pixel_5	device=redfin
@@ -756,7 +760,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0"
 | `box_long_press` | `x`*, `y`*, `duration_ms=600`, `serial` | `{"x":540,"y":1200,"duration_ms":600,"serial":"pixel5"}` |
 
 Notes on `box_ui_snapshot`:
-- Returns `{seq, active_package, activity, transport, refresh_applied, windows, nodes}`.
+- Returns `{seq, active_package, activity, transport, refresh_applied, windows, nodes}`; `transport` is `boxlens` when the BoxLens agent path is used (`legacy_socket` or `adb` on fallbacks).
 - Each node in the snapshot is `{id, text, desc, clickable, center}` (password text is redacted to `<password>`).
 - `delta: true` with `since: <previous seq>`: unchanged screens return `{unchanged: true, node_count, base_seq}`; changed screens return `delta: {prefix, suffix, old_count, new_count}` + `nodes` for the changed middle, spliced as `base[..prefix] + nodes + base[old_count-suffix..]`. A stale `since` returns the full list with `since_mismatch: true`.
 

@@ -31,7 +31,7 @@ Tài liệu liên quan:
 AI agent / terminal
   └─ box-adb (host)
       ├─ box-client ── control socket ──► box-agent (Android: app_process + Rust JNI)
-      │                                      ├─ UiAutomation / Accessibility tree (envelope v2)
+      │                                      ├─ UiAutomation / Accessibility tree (BoxLens)
       │                                      ├─ InputManager (touch/key/scroll/mouse), clipboard, display power
       │                                      ├─ NDK: AImageReader + VirtualDisplay, AMediaCodec H.264, AAudio
       │                                      └─ persistent /system/bin/sh
@@ -39,6 +39,10 @@ AI agent / terminal
       ├─ daemon nền (~/.config/box-adb/daemon.info)
       └─ box-mirror (GUI cửa sổ chiếu)
 ```
+
+### Giao thức UI BoxLens
+
+**BoxLens** (thương hiệu **BizBox BoxLens**) là giao thức snapshot cây UI riêng của box-adb, do `box-agent` (Rust) phục vụ. Tên này tách hẳn khỏi `uiautomator` / `uiautomator2` của Android. Một snapshot BoxLens gồm metadata đa cửa sổ (type, layer, bounds, active/focused, title) và toàn bộ cây node (class, enabled, editable, password, path, actions). Host giữ một mirror BoxLens cho mỗi thiết bị, áp delta dạng splice (`UiDelta`) và invalidate theo sự kiện accessibility. Payload P5UI v1 cũ vẫn đọc được; marker/version của wire format là chi tiết nội bộ (`BOX_LENS_MARKER`, `BOX_LENS_WIRE_VERSION`).
 
 ### On-device agent (`box-agent`)
 - Gồm `classes.dex` (bootstrap Java mỏng: `main`, `UiAutomation`, node facade `AccessibilityNodeInfo`) và thư viện native Rust.
@@ -105,7 +109,7 @@ $ box-adb --box-version
 box-adb 0.2.1
 
 $ box-adb agent-info
-agent-id=13151a68669d7727508d7612
+agent-id=e763c3451f7d8e2760e7015b
 
 $ box-adb device devices
 pixel5	08101FDD4000BP	Device	model=Pixel_5	device=redfin
@@ -756,7 +760,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0"
 | `box_long_press` | `x`*, `y`*, `duration_ms=600`, `serial` | `{"x":540,"y":1200,"duration_ms":600,"serial":"pixel5"}` |
 
 Ghi chú `box_ui_snapshot`:
-- Trả `{seq, active_package, activity, transport, refresh_applied, windows, nodes}`.
+- Trả `{seq, active_package, activity, transport, refresh_applied, windows, nodes}`; `transport` là `boxlens` khi đi đường agent BoxLens (`legacy_socket` hoặc `adb` khi fallback).
 - Node trong snapshot: `{id, text, desc, clickable, center}` (password text đã redact thành `<password>`).
 - `delta: true` với `since: <seq trước>`: nếu không đổi trả `{unchanged: true, node_count, base_seq}`; nếu đổi trả `delta: {prefix, suffix, old_count, new_count}` + `nodes` là phần giữa thay đổi, ghép lại bằng `base[..prefix] + nodes + base[old_count-suffix..]`. `since` cũ không còn khớp trả full list kèm `since_mismatch: true`.
 

@@ -37,6 +37,7 @@ It is built for teams that drive real Android phones from a Mac: Pixel 5 (`redfi
 > **Why teams switch from `adb` + `scrcpy`:** one warm Rust toolkit replaces slow process spawns, brittle coordinate taps, and separate mirroring/agent scripts. Full checklist: [`FEATURES.md`](docs/FEATURES.md) · [`FEATURES.vi.md`](docs/vi/FEATURES.vi.md).
 
 - **Sub-4 ms UI & 1.5 ms frames** — resident daemon + shared-memory screenshots (`dump-ui`, `find-text`, `tap-text`) with automatic `uiautomator`/ADB fallback when an agent isn't installed.
+- **BoxLens UI protocol** — BizBox's own multi-window UI snapshot protocol (window metadata, node attributes, password redaction, host mirror + delta cache), served by the Rust on-device agent.
 - **Tap by meaning, not coordinates** — `tap-text` finds & taps in one round-trip; `record` / `replay` re-resolves UI targets semantically with composite identity (`id` + `text`/`desc`) and `wait` / `expect` guards so flows don't break when layouts shift.
 - **Flawless Vietnamese & emoji input** — direct UTF-8 injection (`tap`, `swipe`, `long-press`, `key`, clipboard) with zero Telex keyboard mangling.
 - **Zero-fork drop-in CLI** — `init zsh|bash|powershell`, friendly aliases (`pixel5`, `zfold3`), multi-device targeting (`-s`, `-d`, `-e`), wireless pairing, direct USB discovery, `push`/`pull`/`ls`, `install` (`-r -t -d -g -l`), `upgrade-agent`.

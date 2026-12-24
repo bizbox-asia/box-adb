@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use box_client::{RemoteClient, UiUpdate};
 use box_proto::{
-    ControlMsg, UiDeltaV2, UiNodeV2, UiSnapshotV2, encode_ui_delta, encode_ui_snapshot_v2,
+    ControlMsg, BoxLensDelta, BoxLensNode, BoxLensSnapshot, encode_box_lens_delta, encode_box_lens_snapshot,
 };
 use box_ui::mirror::{UiMirror, read_published};
 
@@ -26,16 +26,16 @@ fn write_msg(stream: &mut TcpStream, msg: &ControlMsg) {
     stream.write_all(&msg.encode_frame().unwrap()).unwrap();
 }
 
-fn node(text: &str) -> UiNodeV2 {
-    UiNodeV2 {
+fn node(text: &str) -> BoxLensNode {
+    BoxLensNode {
         text: text.to_owned(),
         enabled: true,
         visible: true,
-        ..UiNodeV2::default()
+        ..BoxLensNode::default()
     }
 }
 
-fn texts(snapshot: &UiSnapshotV2) -> Vec<String> {
+fn texts(snapshot: &BoxLensSnapshot) -> Vec<String> {
     snapshot.nodes.iter().map(|n| n.text.clone()).collect()
 }
 
@@ -46,7 +46,7 @@ fn agent_delta_and_resync_update_the_mirror_end_to_end() {
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         assert_eq!(read_msg(&mut stream), ControlMsg::GetUiDelta { base_seq: 1 });
-        let delta = UiDeltaV2 {
+        let delta = BoxLensDelta {
             base_seq: 1,
             seq: 2,
             activity: Some(Some("pkg/.Main".to_owned())),
@@ -58,12 +58,12 @@ fn agent_delta_and_resync_update_the_mirror_end_to_end() {
             new_count: 2,
             nodes: vec![node("b")],
         };
-        write_msg(&mut stream, &ControlMsg::UiDelta(encode_ui_delta(&delta).unwrap()));
+        write_msg(&mut stream, &ControlMsg::UiDelta(encode_box_lens_delta(&delta).unwrap()));
 
         // The agent cannot produce a delta for an old base: it answers with a
         // full snapshot so the host can resync.
         assert_eq!(read_msg(&mut stream), ControlMsg::GetUiDelta { base_seq: 99 });
-        let snapshot = UiSnapshotV2 {
+        let snapshot = BoxLensSnapshot {
             active_package: Some("pkg".to_owned()),
             activity: Some("pkg/.Other".to_owned()),
             windows: Vec::new(),
@@ -71,7 +71,7 @@ fn agent_delta_and_resync_update_the_mirror_end_to_end() {
         };
         write_msg(
             &mut stream,
-            &ControlMsg::UiSnapshot(encode_ui_snapshot_v2(&snapshot).unwrap()),
+            &ControlMsg::UiSnapshot(encode_box_lens_snapshot(&snapshot).unwrap()),
         );
     });
 
@@ -80,9 +80,9 @@ fn agent_delta_and_resync_update_the_mirror_end_to_end() {
     mirror
         .install(
             1,
-            UiSnapshotV2 {
+            BoxLensSnapshot {
                 nodes: vec![node("a")],
-                ..UiSnapshotV2::default()
+                ..BoxLensSnapshot::default()
             },
         )
         .unwrap();
@@ -125,10 +125,10 @@ fn published_mirror_roundtrips_through_the_shm_file() {
     mirror
         .install(
             7,
-            UiSnapshotV2 {
+            BoxLensSnapshot {
                 active_package: Some("pkg".to_owned()),
                 nodes: vec![node("a"), node("b")],
-                ..UiSnapshotV2::default()
+                ..BoxLensSnapshot::default()
             },
         )
         .unwrap();
@@ -149,7 +149,7 @@ fn live_agent_eventually_answers_with_a_delta() {
         return;
     };
     let mut client = RemoteClient::connect(addr).unwrap();
-    let full = client.get_ui_snapshot_v2(false).unwrap();
+    let full = client.get_box_lens_snapshot(false).unwrap();
     let mut base = 1;
     let mut saw_delta = false;
     for _ in 0..3 {

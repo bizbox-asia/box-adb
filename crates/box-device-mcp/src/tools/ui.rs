@@ -29,13 +29,13 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
             let want_delta = args.get("delta").and_then(Value::as_bool).unwrap_or(false);
             let since = args.get("since").and_then(Value::as_u64);
             let snapshot = with_cached_remote_with_serial(serial_opt, |r| {
-                r.get_ui_snapshot_v2(refresh)
-                    .or_else(|_| r.get_ui_tree_bin_v2())
+                r.get_box_lens_snapshot(refresh)
+                    .or_else(|_| r.get_box_lens_tree())
                     .map_err(|e| format!("{e:?}"))
             });
             match snapshot {
                 Ok((serial, snapshot)) => {
-                    let box_proto::UiSnapshotV2 {
+                    let box_proto::BoxLensSnapshot {
                         active_package,
                         activity,
                         windows,
@@ -55,7 +55,7 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
                         &serial,
                         nodes.iter().map(|n| n.to_v1()).collect(),
                         active_package,
-                        "fast_socket_v2",
+                        "boxlens",
                         refresh,
                         want_delta,
                         since,

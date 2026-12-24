@@ -37,6 +37,7 @@ ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự �
 > **Vì sao chuyển từ `adb` + `scrcpy` sang `box-adb`:** một bộ công cụ Rust giữ phiên nóng thay thế hoàn toàn cảnh chờ khởi động tiến trình, kịch bản tap toạ độ dễ gãy và việc phải ghép nhiều tool rời rạc. Danh sách đầy đủ: [`FEATURES.vi.md`](FEATURES.vi.md) · [`FEATURES.md`](../FEATURES.md).
 
 - **Đọc UI dưới 4 ms & chụp màn hình 1.5 ms** — daemon thường trú + shared memory (`dump-ui`, `find-text`, `tap-text`), tự động fallback sang `uiautomator`/ADB khi máy chưa có agent.
+- **Giao thức UI BoxLens** — giao thức snapshot cây UI đa cửa sổ riêng của BizBox (metadata cửa sổ, thuộc tính node, che mật khẩu, mirror + delta cache phía host), do agent Rust trên thiết bị phục vụ.
 - **Tap theo ngữ nghĩa, không đoán toạ độ** — `tap-text` tìm và chạm chỉ trong một kết nối; `record` / `replay` tự phân giải lại nút UI theo danh tính tổ hợp (`id` + `text`/`desc`) kèm guard `wait` / `expect`, không hỏng flow khi giao diện xê dịch.
 - **Gõ tiếng Việt có dấu & emoji chuẩn xác** — bơm thẳng UTF-8 (`tap`, `swipe`, `long-press`, `key`, clipboard), không bị bàn phím Telex làm biến dạng chữ.
 - **Thay thế `adb` không cần đổi thói quen** — `init zsh|bash|powershell` zero-fork, alias thiết bị (`pixel5`, `zfold3`), đa thiết bị (`-s`, `-d`, `-e`), pair Wi-Fi, dò USB trực tiếp, `push`/`pull`/`ls`, `install` (`-r -t -d -g -l`), `upgrade-agent`.
