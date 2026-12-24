@@ -78,7 +78,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Input bàn phím / chuột
 - [x] ✅ Ghi lại (`-r`)
 - [x] ✅ `-m` / `--max-fps` / `--always-on-top` / `--window-title`
-- [x] ✅ `--no-audio` / `--no-audio-playback` (hiện cả hai đều tắt thu audio)
+- [x] ✅ Thu audio tắt mặc định; `--audio` bật lại, `--no-audio` / `--no-audio-playback` giữ tắt
 - [x] ✅ `-S` tắt màn hình / `-w` giữ thức / `-t` hiện điểm chạm
 - [x] ✅ Keymap tuỳ chỉnh
 - [x] ✅ Clipboard hai chiều (cơ bản)

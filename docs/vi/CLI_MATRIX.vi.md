@@ -27,7 +27,7 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 **Nguyên tắc nhanh:**
 - **Giữ nguyên thói quen `adb`:** `box-adb <mọi-lệnh-adb>` giữ đúng cú pháp của Platform Tools `adb`, đồng thời `box-adb -s <alias>` tự đổi tên ngắn đã lưu trong `devices.conf`.
 - **Dùng `box-adb device [-s <target>] <cmd>` để tự động hoá siêu nhanh:** chạm/gửi phím ~`1.2 ms`, đọc cây UI `3.8–12.6 ms` (`dump-ui`, `find-text`), gõ tiếng Việt UTF-8 (`type`), chụp màn hình 720p `1.5 ms` khung sẵn (`15–68 ms` chụp trực tiếp), `clipboard` và chạy song song nhiều máy (`44.5 ms` cho trọn chuỗi 10 lệnh trên 2 máy).
-- **Dùng `box-adb mirror` trên macOS, Linux và Windows để thay `scrcpy`** (`-s`, `-d`, `-e`, `-S`, `-w`, `-t`, `-Sw`, `-m`, `--max-fps`, `--always-on-top`, `--window-title`, `--no-audio`, `--no-audio-playback`, `-r`, `--keymap`).
+- **Dùng `box-adb mirror` trên macOS, Linux và Windows để thay `scrcpy`** (`-s`, `-d`, `-e`, `-S`, `-w`, `-t`, `-Sw`, `-m`, `--max-fps`, `--always-on-top`, `--window-title`, `--audio`, `--no-audio`, `--no-audio-playback`, `-r`, `--keymap`). Thu audio tắt mặc định; thêm `--audio` để bật.
 
 - **macOS / Linux (`zsh` / `bash`):**
   ```sh
@@ -98,7 +98,7 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | Chọn nhanh 1 máy USB / TCP | `adb -d` / `adb -e` | `scrcpy -d` / `scrcpy -e` | `box-adb mirror -d` / `box-adb mirror -e` |
 | Chiếu tắt màn + giữ sáng + hiện điểm chạm | ❌ | `scrcpy -Sw -t` | `box-adb mirror -Sw -t [target]` (`--screen-off --stay-awake --show-touches`) |
 | Chỉnh kích thước, FPS, tiêu đề, luôn nổi | ❌ | `scrcpy -m 1280 --max-fps 60 --always-on-top` | `box-adb mirror -m 1280 --max-fps 60 --always-on-top --window-title "Pixel 5"` |
-| Tuỳ chỉnh âm thanh khi chiếu | ❌ | `scrcpy --no-audio` / `--no-audio-playback` | `box-adb mirror --no-audio` / `--no-audio-playback` |
+| Tuỳ chỉnh âm thanh khi chiếu | ❌ | `scrcpy --no-audio` / `--no-audio-playback` | `box-adb mirror --audio` (audio tắt mặc định; `--no-audio` / `--no-audio-playback` giữ tắt) |
 | Ghi luồng H.264 / keymap chơi game | ❌ | `scrcpy -r out.mp4` | `box-adb mirror -r out.h264 --keymap game.cfg` |
 
 ### D. Ứng dụng, Shell & Log

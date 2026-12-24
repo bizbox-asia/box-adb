@@ -78,7 +78,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Keyboard / mouse input
 - [x] ✅ Recording (`-r`)
 - [x] ✅ `-m` / `--max-fps` / `--always-on-top` / `--window-title`
-- [x] ✅ `--no-audio` / `--no-audio-playback` (both currently disable audio capture)
+- [x] ✅ Audio capture is off by default; `--audio` enables it, `--no-audio` / `--no-audio-playback` keep it disabled
 - [x] ✅ `-S` screen off / `-w` stay awake / `-t` show touches
 - [x] ✅ Custom keymap
 - [x] ✅ Clipboard in both directions (basic)
