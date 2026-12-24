@@ -5,6 +5,7 @@
 A complete guide to `box-adb`, `box-mirror` and the box-adb MCP server: installation, device selection, every `box-adb device` command, screen mirroring, action recording/replay and AI-agent setup.
 
 Related docs:
+- [`BOXLENS.md`](BOXLENS.md) — BoxLens UI introduction & detailed features ([Tiếng Việt](vi/BOXLENS.vi.md))
 - [`CLI_MATRIX.md`](CLI_MATRIX.md) — `adb` / `scrcpy` / `box-adb` command matrix
 - [`MCP_TOOLS.md`](MCP_TOOLS.md) — full reference for the 31 MCP tools (generated from source)
 - [`FEATURES.md`](FEATURES.md) — feature checklist & status

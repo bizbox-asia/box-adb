@@ -5,6 +5,7 @@
 Hướng dẫn đầy đủ để dùng `box-adb`, `box-mirror` và MCP server của box-adb: cài đặt, chọn thiết bị, toàn bộ lệnh `box-adb device`, chiếu màn hình, ghi/phát lại thao tác và kết nối AI agent.
 
 Tài liệu liên quan:
+- [`BOXLENS.vi.md`](BOXLENS.vi.md) — giới thiệu & tính năng chi tiết BoxLens UI ([English](../BOXLENS.md))
 - [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md) — bảng đối chiếu `adb` / `scrcpy` / `box-adb`
 - [`../MCP_TOOLS.md`](../MCP_TOOLS.md) — tham chiếu 31 công cụ MCP (tự sinh từ source)
 - [`FEATURES.vi.md`](FEATURES.vi.md) — bảng tính năng & trạng thái

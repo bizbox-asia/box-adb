@@ -221,6 +221,7 @@ Docs: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Documentation
 
+- [`BOXLENS.md`](docs/BOXLENS.md) — BoxLens UI introduction & detailed features ([Tiếng Việt](docs/vi/BOXLENS.vi.md))
 - [`USAGE.md`](docs/USAGE.md) — complete usage guide for `box-adb`, `box-mirror` and MCP ([Tiếng Việt](docs/vi/USAGE.vi.md))
 - [`FEATURES.md`](docs/FEATURES.md) — feature checklist & status ([Tiếng Việt](docs/vi/FEATURES.vi.md))
 - [`CHANGELOG.md`](docs/CHANGELOG.md) — release history ([Tiếng Việt](docs/vi/CHANGELOG.vi.md))

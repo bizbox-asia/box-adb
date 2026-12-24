@@ -14,7 +14,7 @@
 - **Native ADB coverage and MCP:** native `tcpip`/`usb` toggles, `wait-for-*`, `get-state`/`get-serialno`/`get-devpath`, `exec-out` and PTY flags (`-t`/`-T`/`-n`) for `shell`; MCP adds one-call `box_ui_act` and opt-in repeat-snapshot deltas (31 tools).
 
 ### Improvements
-- New detailed usage guide: `docs/USAGE.md` (English) and `docs/vi/USAGE.vi.md` (Vietnamese) covering `box-adb`, `box-mirror` and MCP.
+- New detailed usage guide: `docs/USAGE.md` (English) and `docs/vi/USAGE.vi.md` (Vietnamese) covering `box-adb`, `box-mirror` and MCP; plus the BoxLens UI introduction and feature list in `docs/BOXLENS.md` / `docs/vi/BOXLENS.vi.md`.
 - `box-mirror` audio capture is off by default; pass `--audio` to enable it (`--no-audio` / `--no-audio-playback` keep it off).
 - New verification scripts: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` and `scripts/box-emulator.sh` (lightweight AOSP API 31 x86_64 AVD).
 - Faster repeated UI reads and actions through persistent agent connections, delta updates and the zero-fork daemon.
