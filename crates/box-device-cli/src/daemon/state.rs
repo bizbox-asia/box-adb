@@ -29,10 +29,7 @@ fn event_check_due(last: Option<Instant>, now: Instant) -> bool {
     last.is_none_or(|last| now.saturating_duration_since(last) >= UI_EVENT_CHECK_INTERVAL)
 }
 
-const EVENT_VIEW_TEXT_CHANGED: u32 = 0x10;
 const EVENT_WINDOW_STATE_CHANGED: u32 = 0x20;
-const EVENT_WINDOW_CONTENT_CHANGED: u32 = 0x800;
-const EVENT_VIEW_SCROLLED: u32 = 0x1000;
 const EVENT_WINDOWS_CHANGED: u32 = 0x400000;
 
 /// Events that change the window structure. Content/text/scroll events are
