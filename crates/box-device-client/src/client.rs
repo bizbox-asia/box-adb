@@ -27,7 +27,9 @@ pub struct RemoteClient {
 
 impl RemoteClient {
     pub fn connect(addr: impl ToSocketAddrs) -> Result<Self, RemoteError> {
-        Self::connect_with_timeout(addr, Duration::from_secs(5))
+        // The agent serves requests on one JNI thread; a busy device or an
+        // emulator can take tens of seconds to answer a full UI walk.
+        Self::connect_with_timeout(addr, Duration::from_secs(30))
     }
 
     pub fn connect_with_timeout(

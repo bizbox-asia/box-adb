@@ -298,12 +298,13 @@ public final class Server {
 
     private static final java.util.HashMap<Long, AccessibilityNodeInfo> sFacadeNodes =
         new java.util.HashMap<Long, AccessibilityNodeInfo>();
+    private static java.util.List<AccessibilityWindowInfo> sFacadeWindows = null;
     private static long sFacadeHandle = 1;
 
-    /** Monotonic counter bumped whenever the UI tree may have changed. */
     /** Drop every node handle from the previous walk. */
     public static void uiReset() {
         sFacadeNodes.clear();
+        sFacadeWindows = null;
     }
 
     private static long uiHandle(AccessibilityNodeInfo node) {
@@ -313,33 +314,34 @@ public final class Server {
         return handle;
     }
 
-    public static int uiWindowCount() {
-        if (sUiAutomation == null) return 0;
-        try {
-            java.util.List<AccessibilityWindowInfo> wins = sUiAutomation.getWindows();
-            if (wins == null) return 0;
-            int count = 0;
-            for (AccessibilityWindowInfo win : wins) {
-                if (win != null && win.getRoot() != null) count++;
+    /** Windows whose root resolves, fetched once per walk. */
+    private static java.util.List<AccessibilityWindowInfo> uiWindows() {
+        if (sFacadeWindows == null) {
+            java.util.List<AccessibilityWindowInfo> found =
+                new java.util.ArrayList<AccessibilityWindowInfo>();
+            if (sUiAutomation != null) {
+                try {
+                    java.util.List<AccessibilityWindowInfo> wins = sUiAutomation.getWindows();
+                    if (wins != null) {
+                        for (AccessibilityWindowInfo win : wins) {
+                            if (win != null && win.getRoot() != null) found.add(win);
+                        }
+                    }
+                } catch (Throwable ignored) {}
             }
-            return count;
-        } catch (Throwable ignored) {
-            return 0;
+            sFacadeWindows = found;
         }
+        return sFacadeWindows;
+    }
+
+    public static int uiWindowCount() {
+        return uiWindows().size();
     }
 
     private static AccessibilityWindowInfo uiWindow(int index) {
-        if (sUiAutomation == null || index < 0) return null;
-        try {
-            java.util.List<AccessibilityWindowInfo> wins = sUiAutomation.getWindows();
-            if (wins == null) return null;
-            int seen = 0;
-            for (AccessibilityWindowInfo win : wins) {
-                if (win == null || win.getRoot() == null) continue;
-                if (seen++ == index) return win;
-            }
-        } catch (Throwable ignored) {}
-        return null;
+        if (index < 0) return null;
+        java.util.List<AccessibilityWindowInfo> wins = uiWindows();
+        return index < wins.size() ? wins.get(index) : null;
     }
 
     /** Packed window props: id, layer, bounds, kind, active|focused<<1, title. */

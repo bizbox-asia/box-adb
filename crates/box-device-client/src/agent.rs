@@ -16,13 +16,30 @@ pub struct AgentBundle {
     pub id: &'static str,
     dex: &'static [u8],
     native: &'static [u8],
+    native_x86_64: Option<&'static [u8]>,
 }
+
+#[cfg(box_embedded_agent)]
+const EMBEDDED_X86_64: Option<&'static [u8]> = {
+    #[cfg(box_embedded_agent_x86_64)]
+    {
+        Some(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/libbox_agent_x86_64.so"
+        )))
+    }
+    #[cfg(not(box_embedded_agent_x86_64))]
+    {
+        None
+    }
+};
 
 #[cfg(box_embedded_agent)]
 static EMBEDDED: AgentBundle = AgentBundle {
     id: env!("BOX_ADB_EMBEDDED_ID"),
     dex: include_bytes!(concat!(env!("OUT_DIR"), "/classes.dex")),
     native: include_bytes!(concat!(env!("OUT_DIR"), "/libbox_agent.so")),
+    native_x86_64: EMBEDDED_X86_64,
 };
 
 pub fn embedded() -> Option<&'static AgentBundle> {
@@ -52,8 +69,27 @@ impl AgentBundle {
         let dex = format!("{prefix}.dex");
         let native = format!("{prefix}.so");
         Self::install_file(adb, serial, &dex, self.dex, 0o644)?;
-        Self::install_file(adb, serial, &native, self.native, 0o755)?;
+        Self::install_file(
+            adb,
+            serial,
+            &native,
+            self.native_for(adb, serial),
+            0o755,
+        )?;
         Ok((dex, native))
+    }
+
+    /// Pick the embedded native library for the device ABI: x86_64 emulator
+    /// images cannot load the ARM64 build.
+    fn native_for(&self, adb: &AdbClient, serial: &str) -> &'static [u8] {
+        if let Some(x86_64) = self.native_x86_64
+            && adb
+                .shell(serial, "getprop ro.product.cpu.abi")
+                .is_ok_and(|abi| abi.trim() == "x86_64")
+        {
+            return x86_64;
+        }
+        self.native
     }
 
     fn install_file(
@@ -337,11 +373,12 @@ fn stop_control(adb: &AdbClient, serial: &str, socket: &str) -> Result<(), Strin
     // The app_process main thread can exit before the shutdown reply is written,
     // and a stale agent may not speak the protocol at all: never block the
     // upgrade on a graceful reply.
-    let shutdown = wait_for_control_at_attempts(lease.addr(), 5).and_then(|mut client| {
-        client
-            .shutdown()
-            .map_err(|error| format!("stop previous agent {socket}: {error:?}"))
-    });
+    let shutdown = wait_for_control_at_attempts_with(lease.addr(), 5, Duration::from_millis(600))
+        .and_then(|mut client| {
+            client
+                .shutdown()
+                .map_err(|error| format!("stop previous agent {socket}: {error:?}"))
+        });
     if wait_until_gone(adb, serial, socket, 10)? {
         return Ok(());
     }
@@ -416,7 +453,11 @@ fn launch(
 }
 
 fn ping(addr: SocketAddr) -> Option<RemoteClient> {
-    let mut client = RemoteClient::connect(addr).ok()?;
+    ping_with_timeout(addr, Duration::from_secs(30))
+}
+
+fn ping_with_timeout(addr: SocketAddr, timeout: Duration) -> Option<RemoteClient> {
+    let mut client = RemoteClient::connect_with_timeout(addr, timeout).ok()?;
     (client.ping(1).ok() == Some(1)).then_some(client)
 }
 
@@ -425,12 +466,18 @@ pub fn wait_for_control(port: u16) -> Result<RemoteClient, String> {
 }
 
 fn wait_for_control_at(addr: SocketAddr) -> Result<RemoteClient, String> {
-    wait_for_control_at_attempts(addr, 40)
+    // app_process + UiAutomation startup can take well over 5 s on slow
+    // hardware and emulator images; wait up to ~18 s.
+    wait_for_control_at_attempts_with(addr, 150, Duration::from_secs(15))
 }
 
-fn wait_for_control_at_attempts(addr: SocketAddr, attempts: u32) -> Result<RemoteClient, String> {
+fn wait_for_control_at_attempts_with(
+    addr: SocketAddr,
+    attempts: u32,
+    timeout: Duration,
+) -> Result<RemoteClient, String> {
     for _ in 0..attempts {
-        if let Some(client) = ping(addr) {
+        if let Some(client) = ping_with_timeout(addr, timeout) {
             return Ok(client);
         }
         thread::sleep(Duration::from_millis(120));

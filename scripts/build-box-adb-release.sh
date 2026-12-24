@@ -25,6 +25,7 @@ case "$(uname -s)" in
     *) echo "Unsupported Android NDK host" >&2; exit 2 ;;
 esac
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER:-$ndk/toolchains/llvm/prebuilt/$ndk_host/bin/aarch64-linux-android34-clang}"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="${CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER:-$ndk/toolchains/llvm/prebuilt/$ndk_host/bin/x86_64-linux-android34-clang}"
 ndk_bin="$ndk/toolchains/llvm/prebuilt/$ndk_host/bin"
 work="$(mktemp -d "${TMPDIR:-/tmp}/box-adb-release.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -33,8 +34,11 @@ mkdir -p "${CARGO_TARGET_DIR:-$root/target}"
 export CARGO_TARGET_DIR="$(cd "${CARGO_TARGET_DIR:-$root/target}" && pwd)"
 
 cargo build --locked --release --target aarch64-linux-android -p box-agent
+cargo build --locked --release --target x86_64-linux-android -p box-agent
 "$ndk_bin/llvm-strip" --strip-all -o "$work/agent/libbox_agent.so" \
     "$CARGO_TARGET_DIR/aarch64-linux-android/release/libbox_agent.so"
+"$ndk_bin/llvm-strip" --strip-all -o "$work/agent/libbox_agent_x86_64.so" \
+    "$CARGO_TARGET_DIR/x86_64-linux-android/release/libbox_agent.so"
 javac --release 8 -Xlint:-options -classpath "$platform" -d "$work/java" \
     crates/box-device-agent/java/com/bizbox/boxagent/Server.java
 jar cf "$work/classes.jar" -C "$work/java" .
@@ -59,10 +63,12 @@ printf '%s\n' "$agent_id" > "$work/agent/agent-id"
 grep -Fq 'Lcom/bizbox/boxagent/Server;' "$work/dex.txt"
 "$ndk_bin/llvm-nm" -D --defined-only "$work/agent/libbox_agent.so" > "$work/jni.txt"
 grep -Fq 'Java_com_bizbox_boxagent_Server_nativeStartServer' "$work/jni.txt"
+"$ndk_bin/llvm-nm" -D --defined-only "$work/agent/libbox_agent_x86_64.so" > "$work/jni-x86_64.txt"
+grep -Fq 'Java_com_bizbox_boxagent_Server_nativeStartServer' "$work/jni-x86_64.txt"
 
 agent_dir="$CARGO_TARGET_DIR/box-adb-release/agents/$agent_id"
 mkdir -p "$agent_dir"
-for artifact in classes.dex libbox_agent.so agent-id; do
+for artifact in classes.dex libbox_agent.so libbox_agent_x86_64.so agent-id; do
     if ! cmp -s "$work/agent/$artifact" "$agent_dir/$artifact"; then
         cp "$work/agent/$artifact" "$agent_dir/.$artifact-$$"
         mv -f "$agent_dir/.$artifact-$$" "$agent_dir/$artifact"
@@ -110,7 +116,7 @@ if [[ "$platform_name" == macos-* ]]; then
 fi
 cp LICENSE NOTICE README.md docs/vi/README.vi.md docs/CLI_MATRIX.md docs/BENCHMARK.md docs/vi/BENCHMARK.vi.md "$dest/"
 {
-    printf 'box-adb %s\nHost: %s\nAgent: %s (Android ARM64)\n' "$version" "$release_target" "$agent_id"
+    printf 'box-adb %s\nHost: %s\nAgent: %s (Android ARM64 + x86_64)\n' "$version" "$release_target" "$agent_id"
     printf 'Git: %s\n' "$(git rev-parse HEAD)"
     if [[ -n "$(git status --porcelain)" ]]; then printf 'Source: working tree with local changes\n'; fi
     rustc --version

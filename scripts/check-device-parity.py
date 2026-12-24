@@ -100,17 +100,29 @@ class Device:
         self.shell("am start -a android.settings.SETTINGS")
         time.sleep(2.0)
 
+    def wait_find(self, selector: str, timeout: float = 15.0) -> str:
+        """Poll find-text until it matches or the timeout expires."""
+        deadline = time.time() + timeout
+        result = ""
+        while time.time() < deadline:
+            result = self.find(selector)
+            if "tap=" in result:
+                return result
+            time.sleep(0.5)
+        return result
+
     def open_search(self) -> str:
         """Tap the Settings search entry; return the editable field match."""
-        for selector in SEARCH_TARGETS:
-            point = tap_point(self.find(selector))
-            if not point:
-                continue
-            self.box("tap", *point)
-            time.sleep(1.5)
-            field = self.find("editable=true")
-            if "tap=" in field:
-                return field
+        # Settings can take several seconds to draw on slow devices/emulators.
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            for selector in SEARCH_TARGETS:
+                point = tap_point(self.find(selector))
+                if not point:
+                    continue
+                self.box("tap", *point)
+                return self.wait_find("editable=true", timeout=15.0)
+            time.sleep(1.0)
         return self.find("editable=true")
 
 
@@ -153,8 +165,7 @@ def check_device(device: Device) -> None:
         device.settings()
         field = device.open_search()
         typed = device.box("type", "battery", "--clear")
-        time.sleep(2.0)
-        hit = device.find("text_contains=battery")
+        hit = device.wait_find("text_contains=battery", timeout=10.0)
         typed_ok = "tap=" in field and "tap=" in hit
         detail = (
             f"attempt={attempt + 1} field={field!r} "
@@ -165,20 +176,29 @@ def check_device(device: Device) -> None:
     device.check("type", typed_ok, detail)
 
     # 5. act-text: semantic uiPerform set-text on the same field.
-    device.clean()
-    device.settings()
-    field = device.open_search()
-    acted = device.box("act-text", "editable=true", "set-text", "wifi")
-    time.sleep(1.5)
-    hit = device.find("text_contains=wifi")
-    device.check(
-        "act-text",
-        "tap=" in field
-        and acted.returncode == 0
-        and "ok=true" in acted.stdout
-        and "tap=" in hit,
-        f"field={field!r} {acted.stdout.strip()!r}/{acted.stderr.strip()!r} find={hit!r}",
-    )
+    # The search field can accept the node before it accepts ACTION_SET_TEXT,
+    # so allow one clean retry like the type check above.
+    acted_ok = False
+    detail = ""
+    for attempt in range(2):
+        device.clean()
+        device.settings()
+        field = device.open_search()
+        acted = device.box("act-text", "editable=true", "set-text", "wifi")
+        hit = device.wait_find("text_contains=wifi", timeout=10.0)
+        acted_ok = (
+            "tap=" in field
+            and acted.returncode == 0
+            and "ok=true" in acted.stdout
+            and "tap=" in hit
+        )
+        detail = (
+            f"attempt={attempt + 1} field={field!r} "
+            f"{acted.stdout.strip()!r}/{acted.stderr.strip()!r} find={hit!r}"
+        )
+        if acted_ok:
+            break
+    device.check("act-text", acted_ok, detail)
     device.clean()
 
 
