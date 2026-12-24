@@ -1446,45 +1446,69 @@ mod android_bridge {
     impl<'local> ControlHandler for JniHandler<'local> {
         fn set_display_power(&mut self, mode: DisplayPowerMode) -> Result<(), String> {
             let Self { env, input, .. } = self;
-            input
+            let result = input
                 .as_mut()
                 .ok_or_else(|| "input bridge unavailable".to_owned())?
-                .set_display_power(env, mode as i32)
+                .set_display_power(env, mode as i32);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
         }
         fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), String> {
             let Self { env, input, .. } = self;
-            input
+            let result = input
                 .as_mut()
                 .ok_or_else(|| "input bridge unavailable".to_owned())?
-                .set_clipboard(env, text, paste)
+                .set_clipboard(env, text, paste);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
         }
         fn inject_touch(&mut self, action: TouchAction, pointer_id: u64, x: i32, y: i32) -> Result<(), String> {
             let Self { env, input, .. } = self;
-            input
+            let result = input
                 .as_mut()
                 .ok_or_else(|| "input bridge unavailable".to_owned())?
-                .inject_touch(env, action, pointer_id, x, y)
+                .inject_touch(env, action, pointer_id, x, y);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
         }
         fn inject_key(&mut self, keycode: i32) -> Result<(), String> {
             let Self { env, input, .. } = self;
-            input
+            let result = input
                 .as_mut()
                 .ok_or_else(|| "input bridge unavailable".to_owned())?
-                .inject_key(env, keycode)
+                .inject_key(env, keycode);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
         }
         fn inject_key_meta(&mut self, keycode: i32, metastate: i32) -> Result<(), String> {
             let Self { env, input, .. } = self;
-            input
+            let result = input
                 .as_mut()
                 .ok_or_else(|| "input bridge unavailable".to_owned())?
-                .inject_key_meta(env, keycode, metastate)
+                .inject_key_meta(env, keycode, metastate);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
         }
         fn inject_scroll(&mut self, x: i32, y: i32, hscroll: i32, vscroll: i32) -> Result<(), String> {
             let Self { env, input, .. } = self;
-            input
+            let result = input
                 .as_mut()
                 .ok_or_else(|| "input bridge unavailable".to_owned())?
-                .inject_scroll(env, x, y, hscroll, vscroll)
+                .inject_scroll(env, x, y, hscroll, vscroll);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
         }
         fn get_ui_tree(&mut self) -> Result<String, String> {
             let snapshot = self.current_ui_snapshot()?;
@@ -1561,10 +1585,14 @@ mod android_bridge {
 
         fn get_clipboard(&mut self) -> Result<String, String> {
             let Self { env, input, .. } = self;
-            input
+            let result = input
                 .as_mut()
                 .ok_or_else(|| "input bridge unavailable".to_owned())?
-                .get_clipboard(env)
+                .get_clipboard(env);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
         }
         fn exec_shell(&mut self, cmd: &str) -> Result<String, String> {
             let trimmed = cmd.trim();
@@ -1619,10 +1647,14 @@ mod android_bridge {
 
         fn inject_mouse(&mut self, action: MouseAction, buttons: u32, x: i32, y: i32) -> Result<(), String> {
             let Self { env, input, .. } = self;
-            input
+            let result = input
                 .as_mut()
                 .ok_or_else(|| "input bridge unavailable".to_owned())?
-                .inject_mouse(env, action, buttons, x, y)
+                .inject_mouse(env, action, buttons, x, y);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
         }
         fn find_ui_node(&mut self, query: &str) -> Result<String, String> {
             if !self.rust_walker_enabled() {

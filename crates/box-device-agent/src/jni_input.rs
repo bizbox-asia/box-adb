@@ -97,8 +97,27 @@ pub struct InputHandles<'local> {
     active: usize,
 }
 
+/// Clear a pending Java exception after a failed optional JNI lookup.
+fn clear_exception(env: &mut JNIEnv<'_>) {
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+}
+
 /// Load a class from `SYSTEMSERVERCLASSPATH` through the system-server loader.
 fn system_server_class<'local>(
+    env: &mut JNIEnv<'local>,
+    bootstrap: &JClass<'local>,
+    name: &str,
+) -> Option<JClass<'local>> {
+    let result = load_system_server_class(env, bootstrap, name);
+    if result.is_none() {
+        clear_exception(env);
+    }
+    result
+}
+
+fn load_system_server_class<'local>(
     env: &mut JNIEnv<'local>,
     bootstrap: &JClass<'local>,
     name: &str,
@@ -158,6 +177,14 @@ fn system_server_class<'local>(
 
 impl<'local> InputHandles<'local> {
     pub fn new(env: &mut JNIEnv<'local>) -> Option<Self> {
+        let result = Self::init(env);
+        if result.is_none() {
+            clear_exception(env);
+        }
+        result
+    }
+
+    fn init(env: &mut JNIEnv<'local>) -> Option<Self> {
         let clock = env.find_class("android/os/SystemClock").ok()?;
         let uptime = env.get_static_method_id(&clock, "uptimeMillis", "()J").ok()?;
 
@@ -168,6 +195,7 @@ impl<'local> InputHandles<'local> {
             "android/hardware/input/InputManager",
         ] {
             let Ok(class) = env.find_class(name) else {
+                clear_exception(env);
                 continue;
             };
             let Ok(get_instance) = env.get_static_method_id(&class, "getInstance", "()Landroid/hardware/input/InputManagerGlobal;")
@@ -310,6 +338,9 @@ impl<'local> InputHandles<'local> {
             )?;
             Some((display_control, surface_control, ids, token, power))
         });
+        if display.is_none() {
+            clear_exception(env);
+        }
 
         let mut handles = Self {
             manager,
@@ -424,22 +455,26 @@ impl<'local> InputHandles<'local> {
             Ok(())
         })();
         if result.is_err() {
-            let _ = env.exception_clear();
+            clear_exception(env);
         }
     }
 
     fn now(&self, env: &mut JNIEnv<'local>) -> i64 {
-        unsafe {
+        let value = unsafe {
             env.call_static_method_unchecked(
                 &self.clock,
                 self.uptime,
                 ReturnType::Primitive(Primitive::Long),
                 &[],
             )
+        };
+        match value.and_then(|value| value.j()) {
+            Ok(now) => now,
+            Err(_) => {
+                clear_exception(env);
+                0
+            }
         }
-        .ok()
-        .and_then(|value| value.j().ok())
-        .unwrap_or(0)
     }
 
     fn inject_event(&mut self, env: &mut JNIEnv<'local>, event: &JObject<'local>) -> Result<(), String> {
