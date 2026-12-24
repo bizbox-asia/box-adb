@@ -14,6 +14,7 @@
 - **Нативная поддержка ADB и MCP:** переключатели `tcpip`/`usb`, `wait-for-*`, `get-state`/`get-serialno`/`get-devpath`, `exec-out` и PTY-флаги `shell` (`-t`/`-T`/`-n`); в MCP добавлены `box_ui_act` за один вызов и дельты повторных снимков (31 инструмент).
 
 ### Улучшения
+- Добавлено подробное руководство пользователя: `docs/USAGE.md` (английский) и `docs/vi/USAGE.vi.md` (вьетнамский) по `box-adb`, `box-mirror` и MCP.
 - Захват звука в `box-mirror` отключён по умолчанию; включите флагом `--audio` (`--no-audio` / `--no-audio-playback` оставляют его выключенным).
 - Новые скрипты проверки: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` и `scripts/box-emulator.sh` (лёгкий AOSP API 31 x86_64 AVD).
 - Ускорены повторные чтения UI и действия благодаря постоянным соединениям с агентом, дельта-обновлениям и zero-fork daemon.
