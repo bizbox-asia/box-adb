@@ -255,10 +255,11 @@ impl DaemonState {
     }
 
     pub(crate) fn fast_ui_nodes(&self, serial: &str) -> Result<Vec<UiNode>, String> {
-        if let Ok(snapshot) = self.fast_ui_snapshot(serial, false) {
-            return Ok(crate::ui::to_ui_nodes(snapshot.nodes));
+        match self.fast_ui_snapshot(serial, false) {
+            Ok(snapshot) => Ok(crate::ui::to_ui_nodes(snapshot.nodes)),
+            Err(agent_error) => dump_ui_via_adb(&self.adb, serial)
+                .map_err(|adb_error| format!("{agent_error}; adb fallback: {adb_error}")),
         }
-        dump_ui_via_adb(&self.adb, serial).map_err(|e| e.to_string())
     }
 
     /// `(seq, nodes, windows, stale, shm path)` for a device mirror, if any.

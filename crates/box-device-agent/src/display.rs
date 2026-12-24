@@ -81,7 +81,7 @@ pub fn create<'local>(
 ) -> Result<JObject<'local>, String> {
     let surface_control = env
         .find_class("android/view/SurfaceControl")
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("SurfaceControl class: {error}"))?;
     let create_display = env
         .get_static_method_id(
             &surface_control,
@@ -109,15 +109,15 @@ pub fn create<'local>(
 
     let display_manager = env
         .find_class("android/hardware/display/DisplayManager")
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("DisplayManager class: {error}"))?;
     let create_virtual = env
         .get_static_method_id(
             &display_manager,
             "createVirtualDisplay",
             "(Ljava/lang/String;IIILandroid/view/Surface;)Landroid/hardware/display/VirtualDisplay;",
         )
-        .map_err(|error| error.to_string())?;
-    let name = env.new_string(name).map_err(|error| error.to_string())?;
+        .map_err(|error| format!("DisplayManager.createVirtualDisplay lookup: {error}"))?;
+    let name = env.new_string(name).map_err(|error| format!("display name: {error}"))?;
     unsafe {
         env.call_static_method_unchecked(
             &display_manager,
@@ -132,9 +132,9 @@ pub fn create<'local>(
             ],
         )
     }
-    .map_err(|error| error.to_string())?
+    .map_err(|error| format!("DisplayManager.createVirtualDisplay: {error}"))?
     .l()
-    .map_err(|error| error.to_string())
+    .map_err(|error| format!("DisplayManager.createVirtualDisplay value: {error}"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -149,7 +149,7 @@ fn call_display<'local>(
     width: i32,
     height: i32,
 ) -> Result<JObject<'local>, String> {
-    let name = env.new_string(name).map_err(|error| error.to_string())?;
+    let name = env.new_string(name).map_err(|error| format!("display name: {error}"))?;
     let display = unsafe {
         env.call_static_method_unchecked(
             surface_control,
@@ -158,41 +158,41 @@ fn call_display<'local>(
             &[JValue::Object(&name).as_jni(), JValue::Bool(0).as_jni()],
         )
     }
-    .map_err(|error| error.to_string())?
+    .map_err(|error| format!("SurfaceControl.createDisplay: {error}"))?
     .l()
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| format!("SurfaceControl.createDisplay value: {error}"))?;
 
     let open = env
         .get_static_method_id(surface_control, "openTransaction", "()V")
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("openTransaction lookup: {error}"))?;
     let set_surface = env
         .get_static_method_id(
             surface_control,
             "setDisplaySurface",
             "(Landroid/os/IBinder;Landroid/view/Surface;)V",
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("setDisplaySurface lookup: {error}"))?;
     let set_projection = env
         .get_static_method_id(
             surface_control,
             "setDisplayProjection",
             "(Landroid/os/IBinder;ILandroid/graphics/Rect;Landroid/graphics/Rect;)V",
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("setDisplayProjection lookup: {error}"))?;
     let set_layer_stack = env
         .get_static_method_id(
             surface_control,
             "setDisplayLayerStack",
             "(Landroid/os/IBinder;I)V",
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("setDisplayLayerStack lookup: {error}"))?;
     let close = env
         .get_static_method_id(surface_control, "closeTransaction", "()V")
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("closeTransaction lookup: {error}"))?;
 
     let rect_class = env
         .find_class("android/graphics/Rect")
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("Rect class: {error}"))?;
     let source_rect = env
         .new_object(
             &rect_class,
@@ -204,7 +204,7 @@ fn call_display<'local>(
                 JValue::Int(phys_height),
             ],
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("source Rect: {error}"))?;
     let dest_rect = env
         .new_object(
             &rect_class,
@@ -216,11 +216,11 @@ fn call_display<'local>(
                 JValue::Int(height),
             ],
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("dest Rect: {error}"))?;
 
     unsafe {
         env.call_static_method_unchecked(surface_control, open, ReturnType::Primitive(Primitive::Void), &[])
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("openTransaction: {error}"))?;
         let result = (|| -> Result<(), String> {
             unsafe {
                 env.call_static_method_unchecked(
@@ -230,7 +230,7 @@ fn call_display<'local>(
                     &[JValue::Object(&display).as_jni(), JValue::Object(surface).as_jni()],
                 )
             }
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("setDisplaySurface: {error}"))?;
             unsafe {
                 env.call_static_method_unchecked(
                     surface_control,
@@ -244,7 +244,7 @@ fn call_display<'local>(
                     ],
                 )
             }
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("setDisplayProjection: {error}"))?;
             unsafe {
                 env.call_static_method_unchecked(
                     surface_control,
@@ -253,7 +253,7 @@ fn call_display<'local>(
                     &[JValue::Object(&display).as_jni(), JValue::Int(0).as_jni()],
                 )
             }
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("setDisplayLayerStack: {error}"))?;
             Ok(())
         })();
         let _ = unsafe {
