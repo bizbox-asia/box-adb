@@ -95,19 +95,34 @@ pub(crate) fn run(
             let save_path = args.get(1).map(String::as_str).unwrap_or("screenshot.jpg");
             let max_size: u16 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
             let serial = pick_serial(client, args.get(3).map(String::as_str).or(global_target), aliases)?;
+            let save_path = std::path::Path::new(save_path);
             if max_size == 0
                 && let Some((w, h, data)) = shm::read_fresh_jpeg(&serial, 500)
             {
-                fs::write(save_path, &data).map_err(|e| e.to_string())?;
-                println!("Saved {w}x{h} screenshot -> {save_path} ({} bytes, shm)", data.len());
+                crate::frame::write_atomic(save_path, &data)?;
+                println!(
+                    "Saved {w}x{h} screenshot -> {} ({} bytes, shm)",
+                    save_path.display(),
+                    data.len()
+                );
                 return Ok(());
             }
             let (mut remote, _lease) = connect_remote(client, &serial)?;
-            let (w, h, data) = remote
-                .get_frame(max_size, FrameFormat::Jpeg, 85)
-                .map_err(|e| format!("{e:?}"))?;
-            fs::write(save_path, &data).map_err(|e| e.to_string())?;
-            println!("Saved {w}x{h} screenshot -> {save_path} ({} bytes)", data.len());
+            let (w, h, bytes) = crate::frame::save_capture(
+                save_path,
+                max_size,
+                || {
+                    remote
+                        .get_frame(max_size, FrameFormat::Jpeg, 85)
+                        .map_err(|e| format!("{e:?}"))
+                },
+                || crate::frame::screencap_png(client, &serial),
+            )?;
+            println!(
+                "Saved {w}x{h} screenshot -> {} ({} bytes)",
+                save_path.display(),
+                bytes
+            );
         }
         "tap" => {
             let x: i32 = args.get(1).and_then(|s| s.parse().ok()).ok_or_else(|| format!("usage: {prog} tap <x> <y> [serial_or_alias]"))?;

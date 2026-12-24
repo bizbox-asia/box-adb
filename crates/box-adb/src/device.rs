@@ -103,7 +103,22 @@ pub fn resolve_target(
 ) -> Result<String, TargetError> {
     if let Some(target) = explicit {
         let resolved_serial = aliases.get(target).map(String::as_str).unwrap_or(target);
-        let Some(dev) = devices.iter().find(|d| d.serial == resolved_serial) else {
+        let dev = devices
+            .iter()
+            .find(|d| d.serial == resolved_serial)
+            .or_else(|| devices.iter().find(|d| serial_matches(&d.serial, resolved_serial)));
+        let Some(dev) = dev else {
+            // An alias names "my phone": when its serial changed transport form and
+            // exactly one device is online, resolve to that device instead of failing.
+            if aliases.contains_key(target) {
+                let online: Vec<&DeviceInfo> = devices
+                    .iter()
+                    .filter(|d| d.state == DeviceState::Device)
+                    .collect();
+                if online.len() == 1 {
+                    return Ok(online[0].serial.clone());
+                }
+            }
             return Err(TargetError::NotFound(target.to_owned()));
         };
         return match dev.state {
@@ -173,4 +188,142 @@ pub fn parse_devices_l(output: &str) -> Vec<DeviceInfo> {
             })
         })
         .collect()
+}
+
+/// Unwrap an mDNS wireless-debugging serial to the hardware serial the same
+/// phone reports over USB.
+///
+/// `adb-R58M12345AB-xY9zQ1._adb-tls-connect._tcp` -> `R58M12345AB`
+///
+/// Non-mDNS serials (USB, `host:port`) are returned unchanged.
+fn canonical_serial(serial: &str) -> &str {
+    let base = serial
+        .split_once("._adb-tls")
+        .map_or(serial, |(stem, _)| stem);
+    let Some(rest) = base.strip_prefix("adb-") else {
+        return base;
+    };
+    rest.rsplit_once('-').map_or(rest, |(hardware, _)| hardware)
+}
+
+/// `host:port` wireless serials re-pair on a new port, so compare by host alone.
+fn wifi_host(serial: &str) -> Option<&str> {
+    let (host, port) = serial.rsplit_once(':')?;
+    if !host.is_empty() && !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+        Some(host)
+    } else {
+        None
+    }
+}
+
+/// Match a device serial against a requested serial across transport rewrites:
+/// exact, USB-vs-mDNS of the same hardware, or same Wi-Fi host on a new port.
+fn serial_matches(actual: &str, wanted: &str) -> bool {
+    actual == wanted
+        || canonical_serial(actual) == canonical_serial(wanted)
+        || matches!((wifi_host(actual), wifi_host(wanted)), (Some(a), Some(w)) if a == w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn device(serial: &str, state: DeviceState) -> DeviceInfo {
+        DeviceInfo {
+            serial: serial.to_owned(),
+            state,
+            product: None,
+            model: None,
+            device: None,
+            transport: "usb".to_owned(),
+            transport_id: None,
+        }
+    }
+
+    fn aliases(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn mdns_serial_unwraps_to_hardware_serial() {
+        assert_eq!(
+            canonical_serial("adb-R58M12345AB-xY9zQ1._adb-tls-connect._tcp"),
+            "R58M12345AB"
+        );
+        assert_eq!(canonical_serial("R58M12345AB"), "R58M12345AB");
+        assert_eq!(canonical_serial("192.0.2.10:37959"), "192.0.2.10:37959");
+    }
+
+    #[test]
+    fn serial_matches_across_transport_forms() {
+        let usb = "R58M12345AB";
+        let mdns = "adb-R58M12345AB-xY9zQ1._adb-tls-connect._tcp";
+        let stem = "adb-R58M12345AB-xY9zQ1";
+        assert!(serial_matches(usb, mdns));
+        assert!(serial_matches(mdns, usb));
+        assert!(serial_matches(usb, stem));
+        assert!(serial_matches(mdns, stem));
+        assert_eq!(canonical_serial(stem), usb);
+        assert!(serial_matches("192.0.2.10:41234", "192.0.2.10:37959"));
+        assert!(!serial_matches("R58M12345AB", "OTHERDEVICE"));
+        assert!(!serial_matches("192.0.2.10:37959", "192.0.2.99:37959"));
+    }
+
+    #[test]
+    fn alias_resolves_to_online_usb_device_when_mdns_form_is_listed() {
+        let devices = vec![
+            device("R58M12345AB", DeviceState::Device),
+            device("adb-R58M12345AB-xY9zQ1._adb-tls-connect._tcp", DeviceState::Device),
+        ];
+        let map = aliases(&[("f22", "R58M12345AB")]);
+        assert_eq!(resolve_target(&devices, &map, Some("f22")).unwrap(), "R58M12345AB");
+        assert_eq!(
+            resolve_target(&devices, &map, Some("adb-R58M12345AB-xY9zQ1._adb-tls-connect._tcp")).unwrap(),
+            "adb-R58M12345AB-xY9zQ1._adb-tls-connect._tcp"
+        );
+    }
+
+    #[test]
+    fn wifi_alias_survives_port_change() {
+        let devices = vec![device("192.0.2.10:41234", DeviceState::Device)];
+        let map = aliases(&[("f22", "192.0.2.10:37959")]);
+        assert_eq!(resolve_target(&devices, &map, Some("f22")).unwrap(), "192.0.2.10:41234");
+    }
+
+    #[test]
+    fn stale_alias_falls_back_only_when_one_device_is_online() {
+        // Wi-Fi serial that matches no listed transport form.
+        let map = aliases(&[("f22", "192.0.2.10:37959")]);
+        let single = vec![device("R58M12345AB", DeviceState::Device)];
+        assert_eq!(resolve_target(&single, &map, Some("f22")).unwrap(), "R58M12345AB");
+
+        let two = vec![
+            device("R58M12345AB", DeviceState::Device),
+            device("OTHERDEVICE", DeviceState::Device),
+        ];
+        assert_eq!(
+            resolve_target(&two, &map, Some("f22")),
+            Err(TargetError::NotFound("f22".to_owned()))
+        );
+    }
+
+    #[test]
+    fn mdns_alias_resolves_to_usb_device() {
+        let devices = vec![device("R58M12345AB", DeviceState::Device)];
+        let map = aliases(&[("f22", "adb-R58M12345AB-xY9zQ1._adb-tls-connect._tcp")]);
+        assert_eq!(resolve_target(&devices, &map, Some("f22")).unwrap(), "R58M12345AB");
+    }
+
+    #[test]
+    fn unknown_serial_still_errors_when_not_an_alias() {
+        let devices = vec![device("R58M12345AB", DeviceState::Device)];
+        assert_eq!(
+            resolve_target(&devices, &BTreeMap::new(), Some("nope")),
+            Err(TargetError::NotFound("nope".to_owned()))
+        );
+    }
 }

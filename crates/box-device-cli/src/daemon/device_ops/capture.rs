@@ -1,7 +1,6 @@
 //! `box-adb device` command handlers (capture).
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
@@ -33,22 +32,27 @@ pub(crate) fn run(
             if max_size == 0
                 && let Some((w, h, data)) = crate::shm::read_fresh_jpeg(&serial, 500)
             {
-                fs::write(&save_path, &data).map_err(|e| e.to_string())?;
+                crate::frame::write_atomic(&save_path, &data)?;
                 out.push_str(&format!(
                     "Saved {w}x{h} screenshot -> {save_raw} ({} bytes, shm)\n",
                     data.len()
                 ));
                 return Ok(());
             }
-            let (w, h, data) = state.with_warm_remote(&serial, |remote| {
-                remote
-                    .get_frame(max_size, FrameFormat::Jpeg, 85)
-                    .map_err(|e| format!("{e:?}"))
-            })?;
-            fs::write(&save_path, &data).map_err(|e| e.to_string())?;
+            let (w, h, bytes) = crate::frame::save_capture(
+                &save_path,
+                max_size,
+                || {
+                    state.with_warm_remote(&serial, |remote| {
+                        remote
+                            .get_frame(max_size, FrameFormat::Jpeg, 85)
+                            .map_err(|e| format!("{e:?}"))
+                    })
+                },
+                || crate::frame::screencap_png(&state.adb, &serial),
+            )?;
             out.push_str(&format!(
-                "Saved {w}x{h} screenshot -> {save_raw} ({} bytes)\n",
-                data.len()
+                "Saved {w}x{h} screenshot -> {save_raw} ({bytes} bytes)\n"
             ));
         }
         "screen" => {
