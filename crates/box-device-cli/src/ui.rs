@@ -52,25 +52,32 @@ fn from_ui_node(node: UiNode) -> UiNodeV2 {
 }
 
 /// Envelope v2 snapshot from the agent (windows + hierarchy + attributes),
-/// falling back to the uiautomator XML dump.
+/// falling back to the uiautomator XML dump when no agent is available.
 pub(crate) fn fast_or_adb_ui_snapshot(
     adb: &AdbClient,
     serial: &str,
     refresh: bool,
 ) -> Result<UiSnapshotV2, String> {
+    let mut agent_error = None;
     if let Ok((mut remote, _lease)) = connect_remote(adb, serial) {
         let snapshot = remote
             .get_ui_snapshot_v2(refresh)
             .or_else(|_| remote.get_ui_tree_bin_v2());
-        if let Ok(snapshot) = snapshot {
-            return Ok(snapshot);
+        match snapshot {
+            Ok(snapshot) => return Ok(snapshot),
+            Err(error) => agent_error = Some(format!("box-agent: {error:?}")),
         }
     }
-    let nodes = dump_ui_via_adb(adb, serial).map_err(|e| e.to_string())?;
-    Ok(UiSnapshotV2 {
-        nodes: nodes.into_iter().map(from_ui_node).collect(),
-        ..UiSnapshotV2::default()
-    })
+    match dump_ui_via_adb(adb, serial) {
+        Ok(nodes) => Ok(UiSnapshotV2 {
+            nodes: nodes.into_iter().map(from_ui_node).collect(),
+            ..UiSnapshotV2::default()
+        }),
+        Err(adb_error) => Err(match agent_error {
+            Some(agent_error) => format!("{agent_error}; adb fallback: {adb_error}"),
+            None => adb_error.to_string(),
+        }),
+    }
 }
 
 pub(crate) fn fast_or_adb_ui_nodes(

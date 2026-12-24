@@ -37,8 +37,12 @@ DEFAULT_SERIALS = ["08101FDD4000BP", "RFCRA0MGGGT"]
 
 SEARCH_TARGETS = [
     "id_contains=search_action_bar_title",
+    "desc_contains=Tìm chế độ cài đặt",
+    "desc_contains=Search settings",
+    "desc_contains=Tìm kiếm cài đặt",
     "id_contains=search_src_text",
-    "desc_contains=Tìm",
+    "text_contains=Search settings",
+    "text_contains=Tìm kiếm",
     "desc_contains=Search",
     "id_contains=search",
 ]

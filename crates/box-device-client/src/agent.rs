@@ -99,6 +99,14 @@ impl AgentBundle {
         if let Some(client) = ping(lease.addr()) {
             return Ok((client, lease));
         }
+        // Only one process can hold the device's UiAutomation slot: stale
+        // agents from older builds must be stopped before launching this one.
+        for running in control_processes(&checked_shell(adb, serial, "ps -A -o ARGS")?)?
+            .into_iter()
+            .filter(|running| *running != socket)
+        {
+            let _ = stop_control(adb, serial, &running);
+        }
         let (dex, native) = self.deploy(adb, serial)?;
         launch(adb, serial, &dex, &native, [&socket, "", ""], 1280)?;
         wait_for_control_at(lease.addr()).map(|client| (client, lease))

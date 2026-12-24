@@ -837,6 +837,8 @@ mod android_bridge {
         /// Last walked snapshot keyed by the Java generation counter.
         ui_cache: Option<(u64, box_proto::UiSnapshotV2)>,
         delta_cache: UiDeltaCache,
+        /// Last lazy attempt to (re)connect UiAutomation.
+        ui_automation_attempt: Option<std::time::Instant>,
     }
 
     impl<'local> JniHandler<'local> {
@@ -868,7 +870,56 @@ mod android_bridge {
             let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
             let input = crate::jni_input::InputHandles::new(&mut env);
-            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, input, ui_cache: None, delta_cache: UiDeltaCache::new(8) })
+            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, input, ui_cache: None, delta_cache: UiDeltaCache::new(8), ui_automation_attempt: None })
+        }
+
+        /// True when Java's `sUiAutomation` holds a live object.
+        fn ui_automation_connected(&mut self) -> bool {
+            let value = self.env.get_static_field(
+                &self.class,
+                "sUiAutomation",
+                "Landroid/app/UiAutomation;",
+            );
+            match value {
+                Ok(value) => match value.l() {
+                    Ok(object) => !object.is_null(),
+                    Err(_) => {
+                        clear_pending_exception(&mut self.env);
+                        false
+                    }
+                },
+                Err(_) => {
+                    clear_pending_exception(&mut self.env);
+                    false
+                }
+            }
+        }
+
+        /// Fail clearly instead of walking an empty tree when UiAutomation is
+        /// missing (for example while another agent holds the single slot).
+        /// Retries the connection at most every two seconds so the agent
+        /// recovers on its own once the slot becomes free.
+        fn ensure_ui_automation(&mut self) -> Result<(), String> {
+            if self.ui_automation_connected() {
+                return Ok(());
+            }
+            let now = std::time::Instant::now();
+            let due = self.ui_automation_attempt.is_none_or(|last| {
+                now.duration_since(last) >= std::time::Duration::from_secs(2)
+            });
+            if due {
+                self.ui_automation_attempt = Some(now);
+                if init_ui_automation(&mut self.env, &self.class).is_ok()
+                    && self.ui_automation_connected()
+                {
+                    return Ok(());
+                }
+                clear_pending_exception(&mut self.env);
+            }
+            Err(
+                "UI automation is not connected (another process may hold the UiAutomation slot)"
+                    .to_owned(),
+            )
         }
 
         /// The Rust walker is the default once the dex exposes the facade;
@@ -885,6 +936,7 @@ mod android_bridge {
             if !self.rust_walker_enabled() {
                 return Err("the Java facade does not expose the UI tree".to_owned());
             }
+            self.ensure_ui_automation()?;
             let generation = self.ui_generation().ok();
             if !refresh
                 && let (Some(generation), Some((cached, snapshot))) = (generation, &self.ui_cache)
@@ -934,10 +986,80 @@ mod android_bridge {
         }
     }
 
-    /// Java `Server.nativeUiEvent`: append one accessibility event to the
-    /// Rust journal instead of keeping a second copy in Java.
-    /// Java listener callback: extract the event, bump the generation and
-    /// append it to the Rust journal.
+    /// `call_method` that yields an object, clearing a pending exception when
+    /// the call fails so the next JNI call cannot abort ART.
+    fn call_object_method<'local>(
+        env: &mut JNIEnv<'local>,
+        object: &JObject<'_>,
+        method: &str,
+        sig: &str,
+        args: &[JValue<'_, '_>],
+    ) -> Option<JObject<'local>> {
+        match env.call_method(object, method, sig, args) {
+            Ok(value) => match value.l() {
+                Ok(result) => Some(result),
+                Err(_) => {
+                    clear_pending_exception(env);
+                    None
+                }
+            },
+            Err(_) => {
+                clear_pending_exception(env);
+                None
+            }
+        }
+    }
+
+    /// `call_method` that yields an int, clearing a pending exception on failure.
+    fn call_int_method(
+        env: &mut JNIEnv<'_>,
+        object: &JObject<'_>,
+        method: &str,
+        sig: &str,
+        args: &[JValue<'_, '_>],
+    ) -> Option<i32> {
+        match env.call_method(object, method, sig, args) {
+            Ok(value) => match value.i() {
+                Ok(result) => Some(result),
+                Err(_) => {
+                    clear_pending_exception(env);
+                    None
+                }
+            },
+            Err(_) => {
+                clear_pending_exception(env);
+                None
+            }
+        }
+    }
+
+    fn call_string_method(env: &mut JNIEnv<'_>, object: &JObject<'_>, method: &str) -> String {
+        let Some(value) =
+            call_object_method(env, object, method, "()Ljava/lang/CharSequence;", &[])
+        else {
+            return String::new();
+        };
+        if value.is_null() {
+            return String::new();
+        }
+        let Some(text) = call_object_method(env, &value, "toString", "()Ljava/lang/String;", &[])
+        else {
+            return String::new();
+        };
+        if text.is_null() {
+            return String::new();
+        }
+        match env.get_string(&JString::from(text)) {
+            Ok(value) => value.into(),
+            Err(_) => {
+                clear_pending_exception(env);
+                String::new()
+            }
+        }
+    }
+
+    /// Java listener callback: extract the event in Rust, bump the generation
+    /// and append it to the Rust journal.
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_bizbox_boxagent_Server_nativeUiEvent<'local>(
         mut env: JNIEnv<'local>,
@@ -945,65 +1067,39 @@ mod android_bridge {
         event: JObject<'local>,
     ) {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let event_type = env
-                .call_method(&event, "getEventType", "()I", &[])
-                .ok()
-                .and_then(|value| value.i().ok())
-                .unwrap_or(0);
-            let window_id = env
-                .call_method(&event, "getWindowId", "()I", &[])
-                .ok()
-                .and_then(|value| value.i().ok())
-                .unwrap_or(0);
-            fn char_sequence(
-                env: &mut JNIEnv<'_>,
-                event: &JObject<'_>,
-                method: &str,
-            ) -> String {
-                let value = env
-                    .call_method(event, method, "()Ljava/lang/CharSequence;", &[])
-                    .ok()
-                    .and_then(|value| value.l().ok());
-                let Some(value) = value.filter(|value| !value.is_null()) else {
-                    return String::new();
-                };
-                let text = env
-                    .call_method(&value, "toString", "()Ljava/lang/String;", &[])
-                    .ok()
-                    .and_then(|value| value.l().ok());
-                let Some(text) = text else {
-                    return String::new();
-                };
-                env.get_string(&JString::from(text))
-                    .map(Into::into)
-                    .unwrap_or_default()
-            }
-            let package = char_sequence(&mut env, &event, "getPackageName");
-            let class = char_sequence(&mut env, &event, "getClassName");
+            let event_type =
+                call_int_method(&mut env, &event, "getEventType", "()I", &[]).unwrap_or(0);
+            let window_id =
+                call_int_method(&mut env, &event, "getWindowId", "()I", &[]).unwrap_or(0);
+            let package = call_string_method(&mut env, &event, "getPackageName");
+            let class = call_string_method(&mut env, &event, "getClassName");
             let mut text = String::new();
-            if let Ok(list) = env
-                .call_method(&event, "getText", "()Ljava/util/List;", &[])
-                .and_then(|value| value.l())
+            if let Some(list) =
+                call_object_method(&mut env, &event, "getText", "()Ljava/util/List;", &[])
                 && !list.is_null()
             {
-                let count = env
-                    .call_method(&list, "size", "()I", &[])
-                    .ok()
-                    .and_then(|value| value.i().ok())
-                    .unwrap_or(0);
+                let count = call_int_method(&mut env, &list, "size", "()I", &[]).unwrap_or(0);
                 for index in 0..count {
-                    if let Ok(item) = env
-                        .call_method(&list, "get", "(I)Ljava/lang/Object;", &[JValue::Int(index)])
-                        .and_then(|value| value.l())
-                        && !item.is_null()
+                    if let Some(item) = call_object_method(
+                        &mut env,
+                        &list,
+                        "get",
+                        "(I)Ljava/lang/Object;",
+                        &[JValue::Int(index)],
+                    ) && !item.is_null()
                     {
-                        if let Ok(part) = env
-                            .call_method(&item, "toString", "()Ljava/lang/String;", &[])
-                            .and_then(|value| value.l())
+                        if let Some(part) = call_object_method(
+                            &mut env,
+                            &item,
+                            "toString",
+                            "()Ljava/lang/String;",
+                            &[],
+                        ) && !part.is_null()
                         {
-                            text.push_str(
-                                &env.get_string(&JString::from(part)).map(String::from).unwrap_or_default(),
-                            );
+                            match env.get_string(&JString::from(part)) {
+                                Ok(part) => text.push_str(&String::from(part)),
+                                Err(_) => clear_pending_exception(&mut env),
+                            }
                         }
                     }
                 }
@@ -1016,6 +1112,7 @@ mod android_bridge {
                     .get_or_insert_with(|| UiEventBuffer::new(128))
                     .push(event_type as u32, window_id, &package, &class, &text);
             }
+            clear_pending_exception(&mut env);
         }));
     }
 
@@ -1065,59 +1162,102 @@ mod android_bridge {
     impl<'local> JniHandler<'local> {
         /// One-shot `UiAutomation.takeScreenshot` when the warm reader is not ready.
         fn fallback_screenshot(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
-            let automation = self
-                .env
-                .get_static_field(
-                    &self.class,
-                    "sUiAutomation",
-                    "Landroid/app/UiAutomation;",
-                )
-                .map_err(|error| error.to_string())?
-                .l()
-                .map_err(|error| error.to_string())?;
-            if automation.is_null() {
-                return Err("UI automation unavailable".to_owned());
-            }
-            let bitmap = self
-                .env
-                .call_method(
-                    &automation,
-                    "takeScreenshot",
-                    "()Landroid/graphics/Bitmap;",
-                    &[],
-                )
-                .map_err(|error| error.to_string())?
-                .l()
-                .map_err(|error| error.to_string())?;
-            if bitmap.is_null() {
-                return Err("takeScreenshot returned null".to_owned());
-            }
-            let width = self
-                .env
-                .call_method(&bitmap, "getWidth", "()I", &[])
-                .and_then(|value| value.i())
-                .map_err(|error| error.to_string())? as u32;
-            let height = self
-                .env
-                .call_method(&bitmap, "getHeight", "()I", &[])
-                .and_then(|value| value.i())
-                .map_err(|error| error.to_string())? as u32;
-            let mut pixels = vec![0u8; width as usize * height as usize * 4];
-            let direct = unsafe {
-                self.env
-                    .new_direct_byte_buffer(pixels.as_mut_ptr(), pixels.len())
-            }
-            .map_err(|error| error.to_string())?;
-            self.env
-                .call_method(
-                    &bitmap,
+            let result = (|| -> Result<(Vec<u8>, u32, u32), String> {
+                let automation = self
+                    .env
+                    .get_static_field(
+                        &self.class,
+                        "sUiAutomation",
+                        "Landroid/app/UiAutomation;",
+                    )
+                    .map_err(|error| format!("sUiAutomation: {error}"))?
+                    .l()
+                    .map_err(|error| format!("sUiAutomation value: {error}"))?;
+                if automation.is_null() {
+                    return Err("UI automation unavailable".to_owned());
+                }
+                let bitmap = self
+                    .env
+                    .call_method(
+                        &automation,
+                        "takeScreenshot",
+                        "()Landroid/graphics/Bitmap;",
+                        &[],
+                    )
+                    .map_err(|error| format!("takeScreenshot: {error}"))?
+                    .l()
+                    .map_err(|error| format!("takeScreenshot value: {error}"))?;
+                if bitmap.is_null() {
+                    return Err("takeScreenshot returned null".to_owned());
+                }
+                // takeScreenshot returns a Config#HARDWARE bitmap on Android 14;
+                // copyPixelsToBuffer rejects those, so copy into ARGB_8888 first.
+                let config_class = self
+                    .env
+                    .find_class("android/graphics/Bitmap$Config")
+                    .map_err(|error| format!("Bitmap.Config: {error}"))?;
+                let argb_8888 = self
+                    .env
+                    .get_static_field(
+                        &config_class,
+                        "ARGB_8888",
+                        "Landroid/graphics/Bitmap$Config;",
+                    )
+                    .map_err(|error| format!("Bitmap.Config.ARGB_8888: {error}"))?
+                    .l()
+                    .map_err(|error| format!("Bitmap.Config.ARGB_8888 value: {error}"))?;
+                let software = self
+                    .env
+                    .call_method(
+                        &bitmap,
+                        "copy",
+                        "(Landroid/graphics/Bitmap$Config;Z)Landroid/graphics/Bitmap;",
+                        &[JValue::Object(&argb_8888), JValue::Bool(0)],
+                    )
+                    .map_err(|error| format!("Bitmap.copy: {error}"))?
+                    .l()
+                    .map_err(|error| format!("Bitmap.copy value: {error}"))?;
+                let _ = self.env.call_method(&bitmap, "recycle", "()V", &[]);
+                if software.is_null() {
+                    return Err("Bitmap.copy returned null".to_owned());
+                }
+                let width = self
+                    .env
+                    .call_method(&software, "getWidth", "()I", &[])
+                    .and_then(|value| value.i())
+                    .map_err(|error| format!("Bitmap.getWidth: {error}"))? as u32;
+                let height = self
+                    .env
+                    .call_method(&software, "getHeight", "()I", &[])
+                    .and_then(|value| value.i())
+                    .map_err(|error| format!("Bitmap.getHeight: {error}"))? as u32;
+                if width == 0 || height == 0 {
+                    return Err("takeScreenshot returned an empty bitmap".to_owned());
+                }
+                let mut pixels = vec![0u8; width as usize * height as usize * 4];
+                let direct = unsafe {
+                    self.env
+                        .new_direct_byte_buffer(pixels.as_mut_ptr(), pixels.len())
+                }
+                .map_err(|error| format!("direct buffer: {error}"))?;
+                let copied = self.env.call_method(
+                    &software,
                     "copyPixelsToBuffer",
                     "(Ljava/nio/Buffer;)V",
                     &[JValue::Object(&direct)],
-                )
-                .map_err(|error| error.to_string())?;
-            let _ = self.env.call_method(&bitmap, "recycle", "()V", &[]);
-            Ok((pixels, width, height))
+                );
+                match copied {
+                    Ok(_) => {
+                        let _ = self.env.call_method(&software, "recycle", "()V", &[]);
+                        Ok((pixels, width, height))
+                    }
+                    Err(error) => Err(format!("copyPixelsToBuffer: {error}")),
+                }
+            })();
+            if result.is_err() {
+                clear_pending_exception(&mut self.env);
+            }
+            result
         }
     }
 
@@ -1488,6 +1628,7 @@ mod android_bridge {
             if !self.rust_walker_enabled() {
                 return Err("the Java facade does not expose the UI tree".to_owned());
             }
+            self.ensure_ui_automation()?;
             let selector = Selector::parse(query);
             match ui_walk::find_ui_node(self, &selector).map_err(|error| error)? {
                 Some(found) => Ok(ui_walk::found_node_json(&found)),
@@ -1502,6 +1643,7 @@ mod android_bridge {
             text: &str,
         ) -> Result<(bool, String), String> {
             if self.rust_walker_enabled() {
+                self.ensure_ui_automation()?;
                 let selector = Selector::parse(query);
                 match ui_walk::find_ui_node(self, &selector) {
                     Ok(Some(found)) => {
@@ -1517,7 +1659,8 @@ mod android_bridge {
 
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             // Rust owns the warm reader, the scaling and the JPEG/PNG encode.
-            ensure_warm_frame_reader(&mut self.env)?;
+            ensure_warm_frame_reader(&mut self.env)
+                .inspect_err(|error| eprintln!("box-agent: warm frame reader: {error}"))?;
             // Same policy as the old Java path: the 720p warm reader only
             // serves requests it can satisfy by scaling down.
             let warm = if max_size > 0 && max_size <= 720 {
@@ -1529,7 +1672,9 @@ mod android_bridge {
             };
             let (pixels, width, height) = match warm {
                 Some(frame) => frame,
-                None => self.fallback_screenshot()?,
+                None => self
+                    .fallback_screenshot()
+                    .inspect_err(|error| eprintln!("box-agent: fallback screenshot: {error}"))?,
             };
             crate::frame_encode::encode_frame(&pixels, width, height, max_size, format as i32, quality)
                 .ok_or_else(|| "could not encode the frame".to_owned())
@@ -1574,46 +1719,63 @@ mod android_bridge {
         rc == 0 && (cred.uid == 0 || cred.uid == 2000)
     }
 
+    /// Drop a pending Java exception. ART aborts when a JNI lookup tries to
+    /// raise a second exception while one is already pending, so every failed
+    /// optional lookup must clear before the next call.
+    fn clear_pending_exception(env: &mut JNIEnv<'_>) {
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+    }
+
     /// Construct and connect `UiAutomation`, tune its service info and install
     /// the minimal Java listener (`Server.sUiListener`).
     fn init_ui_automation(env: &mut JNIEnv<'_>, class: &JClass<'_>) -> Result<(), String> {
+        let result = init_ui_automation_inner(env, class);
+        if result.is_err() {
+            clear_pending_exception(env);
+        }
+        result
+    }
+
+    fn init_ui_automation_inner(env: &mut JNIEnv<'_>, class: &JClass<'_>) -> Result<(), String> {
         let handler_thread_class = env
             .find_class("android/os/HandlerThread")
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("HandlerThread class: {error}"))?;
         let thread_name = env
             .new_string("box-uiautomation")
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("thread name: {error}"))?;
         let handler_thread = env
             .new_object(
                 &handler_thread_class,
                 "(Ljava/lang/String;)V",
                 &[JValue::Object(&thread_name)],
             )
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("HandlerThread(): {error}"))?;
         env.call_method(&handler_thread, "start", "()V", &[])
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("HandlerThread.start: {error}"))?;
         let looper = env
             .call_method(&handler_thread, "getLooper", "()Landroid/os/Looper;", &[])
-            .map_err(|error| error.to_string())?
+            .map_err(|error| format!("HandlerThread.getLooper: {error}"))?
             .l()
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("HandlerThread.getLooper value: {error}"))?;
 
         let connection_class = env
             .find_class("android/app/UiAutomationConnection")
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("UiAutomationConnection class: {error}"))?;
         let connection = env
             .new_object(&connection_class, "()V", &[])
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("UiAutomationConnection(): {error}"))?;
         let automation_class = env
             .find_class("android/app/UiAutomation")
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("UiAutomation class: {error}"))?;
         let automation = env
             .new_object(
                 &automation_class,
                 "(Landroid/os/Looper;Landroid/app/IUiAutomationConnection;)V",
                 &[JValue::Object(&looper), JValue::Object(&connection)],
             )
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("UiAutomation(looper, connection): {error}"))?;
 
         // Android 14 takes a flags argument, older releases do not.
         let connected = match env.get_method_id(&automation_class, "connect", "(I)V") {
@@ -1626,10 +1788,10 @@ mod android_bridge {
                 )
             },
             Err(_) => {
-                let _ = env.exception_clear();
+                clear_pending_exception(env);
                 let connect = env
                     .get_method_id(&automation_class, "connect", "()V")
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| format!("UiAutomation.connect() lookup: {error}"))?;
                 unsafe {
                     env.call_method_unchecked(
                         &automation,
@@ -1640,7 +1802,7 @@ mod android_bridge {
                 }
             }
         };
-        connected.map_err(|error| error.to_string())?;
+        connected.map_err(|error| format!("UiAutomation.connect: {error}"))?;
 
         // Best effort: ask for interactive windows and view ids.
         let tuned = (|| -> Result<(), String> {
@@ -1651,42 +1813,46 @@ mod android_bridge {
                     "()Landroid/accessibilityservice/AccessibilityServiceInfo;",
                     &[],
                 )
-                .map_err(|error| error.to_string())?
+                .map_err(|error| format!("getServiceInfo: {error}"))?
                 .l()
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| format!("getServiceInfo value: {error}"))?;
             if info.is_null() {
                 return Ok(());
             }
             let info_class = env
                 .find_class("android/accessibilityservice/AccessibilityServiceInfo")
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| format!("AccessibilityServiceInfo class: {error}"))?;
             let retrieve = env
                 .get_static_field(&info_class, "FLAG_RETRIEVE_INTERACTIVE_WINDOWS", "I")
-                .map_err(|error| error.to_string())?
+                .map_err(|error| format!("FLAG_RETRIEVE_INTERACTIVE_WINDOWS: {error}"))?
                 .i()
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| format!("FLAG_RETRIEVE_INTERACTIVE_WINDOWS value: {error}"))?;
             let view_ids = env
                 .get_static_field(&info_class, "FLAG_REPORT_VIEW_IDS", "I")
-                .map_err(|error| error.to_string())?
+                .map_err(|error| format!("FLAG_REPORT_VIEW_IDS: {error}"))?
                 .i()
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| format!("FLAG_REPORT_VIEW_IDS value: {error}"))?;
             let flags = env
                 .get_field(&info, "flags", "I")
-                .map_err(|error| error.to_string())?
+                .map_err(|error| format!("service info flags: {error}"))?
                 .i()
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| format!("service info flags value: {error}"))?;
             env.set_field(&info, "flags", "I", JValue::Int(flags | retrieve | view_ids))
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| format!("set service info flags: {error}"))?;
             env.call_method(
                 &automation,
                 "setServiceInfo",
                 "(Landroid/accessibilityservice/AccessibilityServiceInfo;)V",
                 &[JValue::Object(&info)],
             )
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("setServiceInfo: {error}"))?;
             Ok(())
         })();
-        let _ = tuned;
+        if let Err(error) = tuned {
+            // Best effort only: clear the exception and continue.
+            clear_pending_exception(env);
+            eprintln!("box-agent: ui automation service info: {error}");
+        }
 
         let listener = env
             .get_static_field(
@@ -1694,21 +1860,21 @@ mod android_bridge {
                 "sUiListener",
                 "Landroid/app/UiAutomation$OnAccessibilityEventListener;",
             )
-            .map_err(|error| error.to_string())?
+            .map_err(|error| format!("sUiListener: {error}"))?
             .l()
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("sUiListener value: {error}"))?;
         env.call_method(
             &automation,
             "setOnAccessibilityEventListener",
             "(Landroid/app/UiAutomation$OnAccessibilityEventListener;)V",
             &[JValue::Object(&listener)],
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("setOnAccessibilityEventListener: {error}"))?;
         let field = env
             .get_static_field_id(class, "sUiAutomation", "Landroid/app/UiAutomation;")
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("sUiAutomation field: {error}"))?;
         env.set_static_field(class, field, JValue::Object(&automation))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("sUiAutomation assign: {error}"))?;
         Ok(())
     }
 
@@ -1724,7 +1890,10 @@ mod android_bridge {
             };
             let name: String = name_jstr.into();
             if !name.starts_with("box_adb_m_") {
-                let _ = init_ui_automation(&mut env, &class);
+                if let Err(error) = init_ui_automation(&mut env, &class) {
+                    eprintln!("box-agent: ui automation init failed: {error}");
+                }
+                clear_pending_exception(&mut env);
             }
             let Ok(mut handler) = JniHandler::new(env, class) else {
                 return -4;
@@ -2046,6 +2215,9 @@ mod android_bridge {
             )
             .is_err()
             {
+                eprintln!(
+                    "box-agent: video session failed for {width}x{height} (phys {phys_width}x{phys_height})"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 return true;
             }
