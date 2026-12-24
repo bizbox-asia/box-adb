@@ -1,7 +1,10 @@
-//! UI tree envelope v2: multiple windows, hierarchy and full node attributes.
+//! BoxLens UI protocol (BizBox): multi-window tree snapshots, hierarchy and full
+//! node attributes.
 //!
-//! The v1 payload starts with a 16-bit node count (at most [`UI_MAX_NODES`]),
-//! so its first byte is never [`UI_V2_MARKER`]. A v2 payload is:
+//! BoxLens is box-adb's own UI snapshot protocol (brand: **BizBox BoxLens**), served
+//! by the Rust `box-agent`. The legacy P5UI v1 payload starts with a 16-bit node
+//! count (at most [`BOX_LENS_MAX_NODES`]), so its first byte is never
+//! [`BOX_LENS_MARKER`]. A BoxLens payload is:
 //!
 //! ```text
 //! FF 02 | activity (2-byte len + UTF-8) | window count (u8)
@@ -12,16 +15,16 @@
 //! Node: `window_id i32 | parent u16 | depth u16 | actions u32 | bounds 4*i32
 //!        | flags u16 | id, text, desc, hint, state_desc, class, package, path (str)`.
 //!
-//! Snapshots keep the v1 wrapper: `package str | payload`.
+//! Snapshots keep the legacy wrapper: `package str | payload`.
 
 use crate::codec::{ProtoError, UiNodeBin, decode_ui_bin};
 
-/// First byte of a v2 UI payload; impossible as the high byte of a v1 count.
-pub const UI_V2_MARKER: u8 = 0xFF;
-pub const UI_V2_VERSION: u8 = 2;
-pub const UI_MAX_WINDOWS: usize = 32;
-pub const UI_MAX_NODES: usize = 400;
-pub const UI_PARENT_NONE: u16 = u16::MAX;
+/// First byte of a BoxLens UI payload; impossible as the high byte of a legacy P5UI count.
+pub const BOX_LENS_MARKER: u8 = 0xFF;
+pub const BOX_LENS_WIRE_VERSION: u8 = 2;
+pub const BOX_LENS_MAX_WINDOWS: usize = 32;
+pub const BOX_LENS_MAX_NODES: usize = 400;
+pub const BOX_LENS_PARENT_NONE: u16 = u16::MAX;
 
 pub const UI_ACTION_CLICK: u32 = 1 << 0;
 pub const UI_ACTION_LONG_CLICK: u32 = 1 << 1;
@@ -98,7 +101,7 @@ pub const UI_WINDOW_ACCESSIBILITY_OVERLAY: u8 = 3;
 pub const UI_WINDOW_OTHER: u8 = 4;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct UiWindowBin {
+pub struct BoxLensWindow {
     pub id: i32,
     pub kind: u8,
     pub layer: i32,
@@ -108,7 +111,7 @@ pub struct UiWindowBin {
     pub title: String,
 }
 
-impl UiWindowBin {
+impl BoxLensWindow {
     pub fn kind_name(&self) -> &'static str {
         match self.kind {
             UI_WINDOW_APPLICATION => "application",
@@ -121,7 +124,7 @@ impl UiWindowBin {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct UiNodeV2 {
+pub struct BoxLensNode {
     pub id: String,
     pub text: String,
     pub desc: String,
@@ -149,7 +152,7 @@ pub struct UiNodeV2 {
     pub visible: bool,
 }
 
-impl UiNodeV2 {
+impl BoxLensNode {
     /// Upgrade a v1 node. Unknown flags keep the historic consumer defaults
     /// (`enabled` and `visible` were assumed true) and no hierarchy is invented.
     pub fn from_v1(node: UiNodeBin) -> Self {
@@ -160,7 +163,7 @@ impl UiNodeV2 {
             clickable: node.clickable,
             enabled: true,
             visible: true,
-            parent: UI_PARENT_NONE,
+            parent: BOX_LENS_PARENT_NONE,
             bounds: node.bounds,
             ..Self::default()
         }
@@ -228,14 +231,14 @@ impl UiNodeV2 {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct UiSnapshotV2 {
+pub struct BoxLensSnapshot {
     pub active_package: Option<String>,
     pub activity: Option<String>,
-    pub windows: Vec<UiWindowBin>,
-    pub nodes: Vec<UiNodeV2>,
+    pub windows: Vec<BoxLensWindow>,
+    pub nodes: Vec<BoxLensNode>,
 }
 
-impl UiSnapshotV2 {
+impl BoxLensSnapshot {
     /// Clear sensitive text before publishing a snapshot outside the agent.
     pub fn redact_passwords(&mut self) {
         for node in &mut self.nodes {
@@ -247,20 +250,20 @@ impl UiSnapshotV2 {
     }
 
     pub fn truncated_windows(&self) -> bool {
-        self.windows.len() >= UI_MAX_WINDOWS
+        self.windows.len() >= BOX_LENS_MAX_WINDOWS
     }
 
     pub fn truncated_nodes(&self) -> bool {
-        self.nodes.len() >= UI_MAX_NODES
+        self.nodes.len() >= BOX_LENS_MAX_NODES
     }
 }
 
-struct UiReader<'a> {
+struct BoxLensReader<'a> {
     buf: &'a [u8],
     pos: usize,
 }
 
-impl<'a> UiReader<'a> {
+impl<'a> BoxLensReader<'a> {
     fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
     }
@@ -316,14 +319,14 @@ impl<'a> UiReader<'a> {
     }
 }
 
-fn read_window(reader: &mut UiReader<'_>) -> Result<UiWindowBin, ProtoError> {
+fn read_window(reader: &mut BoxLensReader<'_>) -> Result<BoxLensWindow, ProtoError> {
     let id = reader.i32()?;
     let kind = reader.u8()?;
     let layer = reader.i32()?;
     let flags = reader.u8()?;
     let bounds = reader.bounds()?;
     let title = reader.string()?;
-    Ok(UiWindowBin {
+    Ok(BoxLensWindow {
         id,
         kind,
         layer,
@@ -334,14 +337,14 @@ fn read_window(reader: &mut UiReader<'_>) -> Result<UiWindowBin, ProtoError> {
     })
 }
 
-fn read_node(reader: &mut UiReader<'_>) -> Result<UiNodeV2, ProtoError> {
+fn read_node(reader: &mut BoxLensReader<'_>) -> Result<BoxLensNode, ProtoError> {
     let window_id = reader.i32()?;
     let parent = reader.u16()?;
     let depth = reader.u16()?;
     let actions = reader.u32()?;
     let bounds = reader.bounds()?;
     let flags = reader.u16()?;
-    let mut node = UiNodeV2 {
+    let mut node = BoxLensNode {
         id: reader.string()?,
         text: reader.string()?,
         desc: reader.string()?,
@@ -355,7 +358,7 @@ fn read_node(reader: &mut UiReader<'_>) -> Result<UiNodeV2, ProtoError> {
         depth,
         actions,
         bounds,
-        ..UiNodeV2::default()
+        ..BoxLensNode::default()
     };
     node.apply_flags(flags);
     Ok(node)
@@ -368,22 +371,22 @@ fn push_str(out: &mut Vec<u8>, value: &str) -> Result<(), ProtoError> {
     Ok(())
 }
 
-/// Encode a v2 tree payload (without the package wrapper).
-pub fn encode_ui_bin_v2(
+/// Encode a BoxLens tree payload (without the package wrapper).
+pub fn encode_box_lens_tree(
     activity: Option<&str>,
-    windows: &[UiWindowBin],
-    nodes: &[UiNodeV2],
+    windows: &[BoxLensWindow],
+    nodes: &[BoxLensNode],
 ) -> Result<Vec<u8>, ProtoError> {
     let mut out = Vec::with_capacity(64 + nodes.len() * 48);
-    out.push(UI_V2_MARKER);
-    out.push(UI_V2_VERSION);
+    out.push(BOX_LENS_MARKER);
+    out.push(BOX_LENS_WIRE_VERSION);
     push_str(&mut out, activity.unwrap_or(""))?;
-    let windows = &windows[..windows.len().min(UI_MAX_WINDOWS)];
+    let windows = &windows[..windows.len().min(BOX_LENS_MAX_WINDOWS)];
     out.push(windows.len() as u8);
     for window in windows {
         push_window(&mut out, window)?;
     }
-    let nodes = &nodes[..nodes.len().min(UI_MAX_NODES)];
+    let nodes = &nodes[..nodes.len().min(BOX_LENS_MAX_NODES)];
     out.extend_from_slice(&(nodes.len() as u16).to_be_bytes());
     for node in nodes {
         push_node(&mut out, node)?;
@@ -391,7 +394,7 @@ pub fn encode_ui_bin_v2(
     Ok(out)
 }
 
-fn push_window(out: &mut Vec<u8>, window: &UiWindowBin) -> Result<(), ProtoError> {
+fn push_window(out: &mut Vec<u8>, window: &BoxLensWindow) -> Result<(), ProtoError> {
     out.extend_from_slice(&window.id.to_be_bytes());
     out.push(window.kind);
     out.extend_from_slice(&window.layer.to_be_bytes());
@@ -402,7 +405,7 @@ fn push_window(out: &mut Vec<u8>, window: &UiWindowBin) -> Result<(), ProtoError
     push_str(out, &window.title)
 }
 
-fn push_node(out: &mut Vec<u8>, node: &UiNodeV2) -> Result<(), ProtoError> {
+fn push_node(out: &mut Vec<u8>, node: &BoxLensNode) -> Result<(), ProtoError> {
     out.extend_from_slice(&node.window_id.to_be_bytes());
     out.extend_from_slice(&node.parent.to_be_bytes());
     out.extend_from_slice(&node.depth.to_be_bytes());
@@ -426,32 +429,32 @@ fn push_node(out: &mut Vec<u8>, node: &UiNodeV2) -> Result<(), ProtoError> {
     Ok(())
 }
 
-/// Decode a v2 tree payload; v1 payloads are upgraded with default attributes.
-pub fn decode_ui_bin_v2(buf: &[u8]) -> Result<UiSnapshotV2, ProtoError> {
-    if buf.first() != Some(&UI_V2_MARKER) {
+/// Decode a BoxLens tree payload; legacy P5UI v1 payloads are upgraded with default attributes.
+pub fn decode_box_lens_tree(buf: &[u8]) -> Result<BoxLensSnapshot, ProtoError> {
+    if buf.first() != Some(&BOX_LENS_MARKER) {
         let nodes = decode_ui_bin(buf)?
             .into_iter()
             .enumerate()
             .map(|(index, node)| {
-                let mut node = UiNodeV2::from_v1(node);
+                let mut node = BoxLensNode::from_v1(node);
                 node.path = index.to_string();
                 node
             })
             .collect();
-        return Ok(UiSnapshotV2 {
+        return Ok(BoxLensSnapshot {
             nodes,
-            ..UiSnapshotV2::default()
+            ..BoxLensSnapshot::default()
         });
     }
-    let mut reader = UiReader::new(buf);
+    let mut reader = BoxLensReader::new(buf);
     reader.u8()?; // marker
     let version = reader.u8()?;
-    if version != UI_V2_VERSION {
+    if version != BOX_LENS_WIRE_VERSION {
         return Err(ProtoError::UnsupportedUiVersion(version));
     }
     let activity = reader.opt_string()?;
     let window_count = reader.u8()? as usize;
-    if window_count > UI_MAX_WINDOWS {
+    if window_count > BOX_LENS_MAX_WINDOWS {
         return Err(ProtoError::Oversized(window_count));
     }
     let mut windows = Vec::with_capacity(window_count);
@@ -459,14 +462,14 @@ pub fn decode_ui_bin_v2(buf: &[u8]) -> Result<UiSnapshotV2, ProtoError> {
         windows.push(read_window(&mut reader)?);
     }
     let node_count = reader.u16()? as usize;
-    if node_count > UI_MAX_NODES {
+    if node_count > BOX_LENS_MAX_NODES {
         return Err(ProtoError::Oversized(node_count));
     }
     let mut nodes = Vec::with_capacity(node_count.min(reader.remaining() / 30));
     for _ in 0..node_count {
         nodes.push(read_node(&mut reader)?);
     }
-    Ok(UiSnapshotV2 {
+    Ok(BoxLensSnapshot {
         active_package: None,
         activity,
         windows,
@@ -474,26 +477,26 @@ pub fn decode_ui_bin_v2(buf: &[u8]) -> Result<UiSnapshotV2, ProtoError> {
     })
 }
 
-/// Decode a v2 snapshot (`package str | tree payload`), accepting v1 trees.
-pub fn decode_ui_snapshot_v2(buf: &[u8]) -> Result<UiSnapshotV2, ProtoError> {
+/// Decode a BoxLens snapshot (`package str | tree payload`), accepting legacy v1 trees.
+pub fn decode_box_lens_snapshot(buf: &[u8]) -> Result<BoxLensSnapshot, ProtoError> {
     let (len, rest) = buf.split_first_chunk::<2>().ok_or(ProtoError::Truncated)?;
     let (package, nodes) = rest
         .split_at_checked(usize::from(u16::from_be_bytes(*len)))
         .ok_or(ProtoError::Truncated)?;
     let package = std::str::from_utf8(package).map_err(|_| ProtoError::InvalidUtf8)?;
-    let mut snapshot = decode_ui_bin_v2(nodes)?;
+    let mut snapshot = decode_box_lens_tree(nodes)?;
     snapshot.active_package = (!package.is_empty()).then(|| package.to_owned());
     Ok(snapshot)
 }
 
-/// Encode a v2 snapshot (`package str | tree payload`).
-pub fn encode_ui_snapshot_v2(snapshot: &UiSnapshotV2) -> Result<Vec<u8>, ProtoError> {
+/// Encode a BoxLens snapshot (`package str | tree payload`).
+pub fn encode_box_lens_snapshot(snapshot: &BoxLensSnapshot) -> Result<Vec<u8>, ProtoError> {
     let package = snapshot.active_package.as_deref().unwrap_or("");
     let len = u16::try_from(package.len()).map_err(|_| ProtoError::Oversized(package.len()))?;
     let mut out = Vec::new();
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(package.as_bytes());
-    out.extend(encode_ui_bin_v2(
+    out.extend(encode_box_lens_tree(
         snapshot.activity.as_deref(),
         &snapshot.windows,
         &snapshot.nodes,
@@ -502,35 +505,35 @@ pub fn encode_ui_snapshot_v2(snapshot: &UiSnapshotV2) -> Result<Vec<u8>, ProtoEr
 }
 
 
-/// Splice delta between two envelope-v2 snapshots.
+/// Splice delta between two BoxLens snapshots.
 ///
 /// `activity` / `active_package` / `windows` use `Option<Option<_>>`: the outer
 /// `None` means "unchanged", `Some(None)` means "cleared". Node metadata is
 /// replaced only when present.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UiDeltaV2 {
+pub struct BoxLensDelta {
     pub base_seq: u64,
     pub seq: u64,
     pub activity: Option<Option<String>>,
     pub active_package: Option<Option<String>>,
-    pub windows: Option<Vec<UiWindowBin>>,
+    pub windows: Option<Vec<BoxLensWindow>>,
     pub prefix: usize,
     pub suffix: usize,
     pub old_count: usize,
     pub new_count: usize,
-    pub nodes: Vec<UiNodeV2>,
+    pub nodes: Vec<BoxLensNode>,
 }
 
-pub const UI_DELTA_VERSION: u8 = 1;
+pub const BOX_LENS_DELTA_VERSION: u8 = 1;
 
 const UI_DELTA_ACTIVITY: u8 = 1;
 const UI_DELTA_PACKAGE: u8 = 2;
 const UI_DELTA_WINDOWS: u8 = 4;
 
 /// Encode a splice delta (`version | base_seq | seq | meta | metadata... | splice | nodes`).
-pub fn encode_ui_delta(delta: &UiDeltaV2) -> Result<Vec<u8>, ProtoError> {
+pub fn encode_box_lens_delta(delta: &BoxLensDelta) -> Result<Vec<u8>, ProtoError> {
     let mut out = Vec::with_capacity(48 + delta.nodes.len() * 48);
-    out.push(UI_DELTA_VERSION);
+    out.push(BOX_LENS_DELTA_VERSION);
     out.extend_from_slice(&delta.base_seq.to_be_bytes());
     out.extend_from_slice(&delta.seq.to_be_bytes());
     let mut meta = 0u8;
@@ -551,7 +554,7 @@ pub fn encode_ui_delta(delta: &UiDeltaV2) -> Result<Vec<u8>, ProtoError> {
         push_str(&mut out, package.as_deref().unwrap_or(""))?;
     }
     if let Some(windows) = &delta.windows {
-        if windows.len() > UI_MAX_WINDOWS {
+        if windows.len() > BOX_LENS_MAX_WINDOWS {
             return Err(ProtoError::Oversized(windows.len()));
         }
         out.extend_from_slice(&(windows.len() as u16).to_be_bytes());
@@ -563,7 +566,7 @@ pub fn encode_ui_delta(delta: &UiDeltaV2) -> Result<Vec<u8>, ProtoError> {
         let value = u32::try_from(value).map_err(|_| ProtoError::Oversized(value))?;
         out.extend_from_slice(&value.to_be_bytes());
     }
-    if delta.nodes.len() > UI_MAX_NODES {
+    if delta.nodes.len() > BOX_LENS_MAX_NODES {
         return Err(ProtoError::Oversized(delta.nodes.len()));
     }
     out.extend_from_slice(&(delta.nodes.len() as u16).to_be_bytes());
@@ -574,10 +577,10 @@ pub fn encode_ui_delta(delta: &UiDeltaV2) -> Result<Vec<u8>, ProtoError> {
 }
 
 /// Decode a splice delta; rejects unknown versions and over-limit counts.
-pub fn decode_ui_delta(buf: &[u8]) -> Result<UiDeltaV2, ProtoError> {
-    let mut reader = UiReader::new(buf);
+pub fn decode_box_lens_delta(buf: &[u8]) -> Result<BoxLensDelta, ProtoError> {
+    let mut reader = BoxLensReader::new(buf);
     let version = reader.u8()?;
-    if version != UI_DELTA_VERSION {
+    if version != BOX_LENS_DELTA_VERSION {
         return Err(ProtoError::UnsupportedUiVersion(version));
     }
     let base_seq = reader.u64()?;
@@ -598,7 +601,7 @@ pub fn decode_ui_delta(buf: &[u8]) -> Result<UiDeltaV2, ProtoError> {
     };
     let windows = if meta & UI_DELTA_WINDOWS != 0 {
         let count = reader.u16()? as usize;
-        if count > UI_MAX_WINDOWS {
+        if count > BOX_LENS_MAX_WINDOWS {
             return Err(ProtoError::Oversized(count));
         }
         let mut windows = Vec::with_capacity(count);
@@ -614,14 +617,14 @@ pub fn decode_ui_delta(buf: &[u8]) -> Result<UiDeltaV2, ProtoError> {
     let old_count = reader.u32()? as usize;
     let new_count = reader.u32()? as usize;
     let count = reader.u16()? as usize;
-    if count > UI_MAX_NODES {
+    if count > BOX_LENS_MAX_NODES {
         return Err(ProtoError::Oversized(count));
     }
     let mut nodes = Vec::with_capacity(count.min(reader.remaining() / 30));
     for _ in 0..count {
         nodes.push(read_node(&mut reader)?);
     }
-    Ok(UiDeltaV2 {
+    Ok(BoxLensDelta {
         base_seq,
         seq,
         activity,
@@ -639,12 +642,12 @@ pub fn decode_ui_delta(buf: &[u8]) -> Result<UiDeltaV2, ProtoError> {
 ///
 /// Metadata fields are included only when they changed, so the receiver keeps
 /// its own copy otherwise.
-pub fn ui_delta_between(
-    base: &UiSnapshotV2,
-    current: &UiSnapshotV2,
+pub fn box_lens_delta_between(
+    base: &BoxLensSnapshot,
+    current: &BoxLensSnapshot,
     base_seq: u64,
     seq: u64,
-) -> UiDeltaV2 {
+) -> BoxLensDelta {
     let old = &base.nodes;
     let new = &current.nodes;
     let shortest = old.len().min(new.len());
@@ -658,7 +661,7 @@ pub fn ui_delta_between(
     {
         suffix += 1;
     }
-    UiDeltaV2 {
+    BoxLensDelta {
         base_seq,
         seq,
         activity: (base.activity != current.activity).then(|| current.activity.clone()),
@@ -673,19 +676,19 @@ pub fn ui_delta_between(
     }
 }
 
-/// Byte ranges `(offset, length)` of each node inside an encoded v2 snapshot.
+/// Byte ranges `(offset, length)` of each node inside an encoded BoxLens snapshot.
 ///
 /// Lets a shm reader seek to one node instead of decoding the whole payload.
-pub fn ui_node_offsets(payload: &[u8]) -> Result<Vec<(u32, u32)>, ProtoError> {
-    let mut reader = UiReader::new(payload);
-    if payload.first() != Some(&UI_V2_MARKER) {
+pub fn box_lens_node_offsets(payload: &[u8]) -> Result<Vec<(u32, u32)>, ProtoError> {
+    let mut reader = BoxLensReader::new(payload);
+    if payload.first() != Some(&BOX_LENS_MARKER) {
         // Snapshot wrapper: package string before the tree payload.
         let len = u16::from_be_bytes(reader.take(2)?.try_into().unwrap()) as usize;
         reader.take(len)?;
     }
     reader.u8()?; // marker
     let version = reader.u8()?;
-    if version != UI_V2_VERSION {
+    if version != BOX_LENS_WIRE_VERSION {
         return Err(ProtoError::UnsupportedUiVersion(version));
     }
     reader.opt_string()?;
@@ -694,7 +697,7 @@ pub fn ui_node_offsets(payload: &[u8]) -> Result<Vec<(u32, u32)>, ProtoError> {
         read_window(&mut reader)?;
     }
     let node_count = reader.u16()? as usize;
-    if node_count > UI_MAX_NODES {
+    if node_count > BOX_LENS_MAX_NODES {
         return Err(ProtoError::Oversized(node_count));
     }
     let mut offsets = Vec::with_capacity(node_count);
@@ -709,14 +712,14 @@ pub fn ui_node_offsets(payload: &[u8]) -> Result<Vec<(u32, u32)>, ProtoError> {
     Ok(offsets)
 }
 
-/// Decode exactly one node record (as returned by [`ui_node_offsets`]).
-pub fn decode_ui_node(buf: &[u8]) -> Result<UiNodeV2, ProtoError> {
-    read_node(&mut UiReader::new(buf))
+/// Decode exactly one node record (as returned by [`box_lens_node_offsets`]).
+pub fn decode_box_lens_node(buf: &[u8]) -> Result<BoxLensNode, ProtoError> {
+    read_node(&mut BoxLensReader::new(buf))
 }
 
 /// One accessibility event, kept in a bounded agent-side journal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct UiEventBin {
+pub struct BoxLensEvent {
     pub seq: u64,
     /// Raw `AccessibilityEvent.getEventType()` value.
     pub event_type: u32,
@@ -726,11 +729,11 @@ pub struct UiEventBin {
     pub text: String,
 }
 
-pub const UI_MAX_EVENTS: usize = 128;
+pub const BOX_LENS_MAX_EVENTS: usize = 128;
 
 /// Encode a UI event journal (`u16 count` + records).
-pub fn encode_ui_events(events: &[UiEventBin]) -> Result<Vec<u8>, ProtoError> {
-    if events.len() > UI_MAX_EVENTS {
+pub fn encode_box_lens_events(events: &[BoxLensEvent]) -> Result<Vec<u8>, ProtoError> {
+    if events.len() > BOX_LENS_MAX_EVENTS {
         return Err(ProtoError::Oversized(events.len()));
     }
     let mut out = Vec::with_capacity(2 + events.len() * 48);
@@ -747,15 +750,15 @@ pub fn encode_ui_events(events: &[UiEventBin]) -> Result<Vec<u8>, ProtoError> {
 }
 
 /// Decode a UI event journal.
-pub fn decode_ui_events(buf: &[u8]) -> Result<Vec<UiEventBin>, ProtoError> {
-    let mut reader = UiReader::new(buf);
+pub fn decode_box_lens_events(buf: &[u8]) -> Result<Vec<BoxLensEvent>, ProtoError> {
+    let mut reader = BoxLensReader::new(buf);
     let count = reader.u16()? as usize;
-    if count > UI_MAX_EVENTS {
+    if count > BOX_LENS_MAX_EVENTS {
         return Err(ProtoError::Oversized(count));
     }
     let mut events = Vec::with_capacity(count.min(reader.remaining() / 20));
     for _ in 0..count {
-        events.push(UiEventBin {
+        events.push(BoxLensEvent {
             seq: reader.u64()?,
             event_type: reader.u32()?,
             window_id: reader.i32()?,
@@ -771,8 +774,8 @@ pub fn decode_ui_events(buf: &[u8]) -> Result<Vec<UiEventBin>, ProtoError> {
 mod tests {
     use super::*;
 
-    fn node(path: &str) -> UiNodeV2 {
-        UiNodeV2 {
+    fn node(path: &str) -> BoxLensNode {
+        BoxLensNode {
             id: format!("pkg:id/{path}"),
             text: format!("text {path}"),
             desc: format!("desc {path}"),
@@ -789,17 +792,17 @@ mod tests {
             clickable: true,
             enabled: true,
             visible: true,
-            ..UiNodeV2::default()
+            ..BoxLensNode::default()
         }
     }
 
     #[test]
     fn tc_info_01_roundtrip_keeps_every_field() {
-        let snapshot = UiSnapshotV2 {
+        let snapshot = BoxLensSnapshot {
             active_package: Some("pkg".to_owned()),
             activity: Some("pkg/.Main".to_owned()),
             windows: vec![
-                UiWindowBin {
+                BoxLensWindow {
                     id: 101,
                     kind: UI_WINDOW_APPLICATION,
                     layer: 0,
@@ -808,7 +811,7 @@ mod tests {
                     bounds: [0, 0, 1080, 2340],
                     title: "App".to_owned(),
                 },
-                UiWindowBin {
+                BoxLensWindow {
                     id: 102,
                     kind: UI_WINDOW_INPUT_METHOD,
                     layer: 3,
@@ -820,8 +823,8 @@ mod tests {
             ],
             nodes: vec![node("0"), node("0/1")],
         };
-        let encoded = encode_ui_snapshot_v2(&snapshot).unwrap();
-        assert_eq!(decode_ui_snapshot_v2(&encoded).unwrap(), snapshot);
+        let encoded = encode_box_lens_snapshot(&snapshot).unwrap();
+        assert_eq!(decode_box_lens_snapshot(&encoded).unwrap(), snapshot);
     }
 
     #[test]
@@ -834,7 +837,7 @@ mod tests {
             0, 0, // text
             0, 1, b'd', // desc
         ];
-        let snapshot = decode_ui_bin_v2(&v1).unwrap();
+        let snapshot = decode_box_lens_tree(&v1).unwrap();
         assert_eq!(snapshot.windows, Vec::new());
         assert_eq!(snapshot.nodes.len(), 1);
         let node = &snapshot.nodes[0];
@@ -847,36 +850,36 @@ mod tests {
 
     #[test]
     fn tc_info_03_unknown_version_is_rejected() {
-        let payload = [UI_V2_MARKER, 9];
+        let payload = [BOX_LENS_MARKER, 9];
         assert_eq!(
-            decode_ui_bin_v2(&payload),
+            decode_box_lens_tree(&payload),
             Err(ProtoError::UnsupportedUiVersion(9))
         );
     }
 
     #[test]
     fn tc_info_04_truncation_never_panics() {
-        let snapshot = UiSnapshotV2 {
+        let snapshot = BoxLensSnapshot {
             active_package: Some("pkg".to_owned()),
             activity: Some("act".to_owned()),
-            windows: vec![UiWindowBin {
+            windows: vec![BoxLensWindow {
                 id: 1,
                 title: "w".to_owned(),
-                ..UiWindowBin::default()
+                ..BoxLensWindow::default()
             }],
             nodes: vec![node("0")],
         };
-        let encoded = encode_ui_snapshot_v2(&snapshot).unwrap();
+        let encoded = encode_box_lens_snapshot(&snapshot).unwrap();
         for cut in 0..encoded.len() {
-            let result = decode_ui_snapshot_v2(&encoded[..cut]);
+            let result = decode_box_lens_snapshot(&encoded[..cut]);
             assert!(result.is_err(), "cut {cut} decoded: {result:?}");
         }
-        assert_eq!(decode_ui_snapshot_v2(&encoded).unwrap(), snapshot);
+        assert_eq!(decode_box_lens_snapshot(&encoded).unwrap(), snapshot);
     }
 
     #[test]
     fn tc_info_05_invalid_utf8_is_rejected() {
-        let mut payload = vec![UI_V2_MARKER, UI_V2_VERSION, 0, 0, 0];
+        let mut payload = vec![BOX_LENS_MARKER, BOX_LENS_WIRE_VERSION, 0, 0, 0];
         payload.extend_from_slice(&1u16.to_be_bytes());
         payload.extend_from_slice(&[0u8; 30]);
         payload.extend_from_slice(&1u16.to_be_bytes());
@@ -884,18 +887,18 @@ mod tests {
         for _ in 0..7 {
             payload.extend_from_slice(&0u16.to_be_bytes());
         }
-        assert_eq!(decode_ui_bin_v2(&payload), Err(ProtoError::InvalidUtf8));
+        assert_eq!(decode_box_lens_tree(&payload), Err(ProtoError::InvalidUtf8));
     }
 
     #[test]
     fn tc_info_06_long_strings_fail_instead_of_truncating() {
         let long = "a".repeat(u16::MAX as usize + 1);
-        let err = encode_ui_bin_v2(
+        let err = encode_box_lens_tree(
             None,
             &[],
-            &[UiNodeV2 {
+            &[BoxLensNode {
                 text: long,
-                ..UiNodeV2::default()
+                ..BoxLensNode::default()
             }],
         );
         assert_eq!(err, Err(ProtoError::Oversized(u16::MAX as usize + 1)));
@@ -904,29 +907,29 @@ mod tests {
     #[test]
     fn tc_info_07_multi_window_roundtrip() {
         let windows = vec![
-            UiWindowBin {
+            BoxLensWindow {
                 id: 1,
                 kind: UI_WINDOW_APPLICATION,
                 active: true,
                 focused: true,
                 bounds: [0, 0, 10, 20],
-                ..UiWindowBin::default()
+                ..BoxLensWindow::default()
             },
-            UiWindowBin {
+            BoxLensWindow {
                 id: 2,
                 kind: UI_WINDOW_INPUT_METHOD,
                 layer: 5,
-                ..UiWindowBin::default()
+                ..BoxLensWindow::default()
             },
-            UiWindowBin {
+            BoxLensWindow {
                 id: 3,
                 kind: UI_WINDOW_SYSTEM,
                 title: "Navigation bar".to_owned(),
-                ..UiWindowBin::default()
+                ..BoxLensWindow::default()
             },
         ];
-        let encoded = encode_ui_bin_v2(None, &windows, &[]).unwrap();
-        let decoded = decode_ui_bin_v2(&encoded).unwrap();
+        let encoded = encode_box_lens_tree(None, &windows, &[]).unwrap();
+        let decoded = decode_box_lens_tree(&encoded).unwrap();
         assert_eq!(decoded.windows, windows);
         assert_eq!(decoded.windows[0].kind_name(), "application");
         assert_eq!(decoded.windows[1].kind_name(), "input_method");
@@ -935,7 +938,7 @@ mod tests {
 
     #[test]
     fn tc_info_08_each_flag_roundtrips_alone() {
-        let cases: [(u16, fn(&mut UiNodeV2)); 12] = [
+        let cases: [(u16, fn(&mut BoxLensNode)); 12] = [
             (UI_FLAG_CLICKABLE, |n| n.clickable = true),
             (UI_FLAG_LONG_CLICKABLE, |n| n.long_clickable = true),
             (UI_FLAG_ENABLED, |n| n.enabled = true),
@@ -950,11 +953,11 @@ mod tests {
             (UI_FLAG_VISIBLE, |n| n.visible = true),
         ];
         for (bit, set) in cases {
-            let mut node = UiNodeV2::default();
+            let mut node = BoxLensNode::default();
             set(&mut node);
             assert_eq!(node.flags(), bit);
-            let encoded = encode_ui_bin_v2(None, &[], &[node]).unwrap();
-            let decoded = decode_ui_bin_v2(&encoded).unwrap();
+            let encoded = encode_box_lens_tree(None, &[], &[node]).unwrap();
+            let decoded = decode_box_lens_tree(&encoded).unwrap();
             assert_eq!(decoded.nodes[0].flags(), bit);
         }
     }
@@ -962,10 +965,10 @@ mod tests {
     #[test]
     fn tc_info_09_action_bitmask_roundtrips() {
         let mask = UI_ACTION_NAMES.iter().fold(0, |mask, (bit, _)| mask | bit);
-        let mut node = UiNodeV2::default();
+        let mut node = BoxLensNode::default();
         node.actions = mask;
-        let encoded = encode_ui_bin_v2(None, &[], &[node]).unwrap();
-        let decoded = decode_ui_bin_v2(&encoded).unwrap();
+        let encoded = encode_box_lens_tree(None, &[], &[node]).unwrap();
+        let decoded = decode_box_lens_tree(&encoded).unwrap();
         assert_eq!(decoded.nodes[0].actions, mask);
         let names = ui_action_names(mask);
         assert_eq!(names.len(), UI_ACTION_NAMES.len());
@@ -977,15 +980,15 @@ mod tests {
     #[test]
     fn tc_info_10_hierarchy_and_bounds_roundtrip() {
         let mut root = node("0");
-        root.parent = UI_PARENT_NONE;
+        root.parent = BOX_LENS_PARENT_NONE;
         root.depth = 0;
         let mut child = node("0/0");
         child.parent = 0;
         child.depth = 1;
         child.bounds = [i32::MIN, -1, 0, i32::MAX];
-        let encoded = encode_ui_bin_v2(None, &[], &[root, child]).unwrap();
-        let decoded = decode_ui_bin_v2(&encoded).unwrap();
-        assert_eq!(decoded.nodes[0].parent, UI_PARENT_NONE);
+        let encoded = encode_box_lens_tree(None, &[], &[root, child]).unwrap();
+        let decoded = decode_box_lens_tree(&encoded).unwrap();
+        assert_eq!(decoded.nodes[0].parent, BOX_LENS_PARENT_NONE);
         assert_eq!(decoded.nodes[1].parent, 0);
         assert_eq!(decoded.nodes[1].depth, 1);
         assert_eq!(decoded.nodes[1].bounds, [i32::MIN, -1, 0, i32::MAX]);
@@ -995,7 +998,7 @@ mod tests {
     #[test]
     fn tc_info_11_bounds_keep_every_i32() {
         let extremes = [i32::MIN, -1, 0, 1, i32::MAX];
-        let mut nodes: Vec<UiNodeV2> = extremes
+        let mut nodes: Vec<BoxLensNode> = extremes
             .iter()
             .enumerate()
             .map(|(index, value)| {
@@ -1008,8 +1011,8 @@ mod tests {
         ordered.bounds = [i32::MAX, i32::MIN, 7, -7];
         nodes.push(ordered);
 
-        let encoded = encode_ui_bin_v2(None, &[], &nodes).unwrap();
-        let decoded = decode_ui_bin_v2(&encoded).unwrap();
+        let encoded = encode_box_lens_tree(None, &[], &nodes).unwrap();
+        let decoded = decode_box_lens_tree(&encoded).unwrap();
         for (index, value) in extremes.iter().enumerate() {
             assert_eq!(decoded.nodes[index].bounds, [*value; 4]);
         }
@@ -1022,15 +1025,15 @@ mod tests {
     #[test]
     fn tc_info_12_nodes_point_at_existing_windows() {
         let windows = vec![
-            UiWindowBin {
+            BoxLensWindow {
                 id: 101,
                 kind: UI_WINDOW_APPLICATION,
-                ..UiWindowBin::default()
+                ..BoxLensWindow::default()
             },
-            UiWindowBin {
+            BoxLensWindow {
                 id: 102,
                 kind: UI_WINDOW_INPUT_METHOD,
-                ..UiWindowBin::default()
+                ..BoxLensWindow::default()
             },
         ];
         let mut a = node("0");
@@ -1039,8 +1042,8 @@ mod tests {
         b.window_id = 102;
         let mut c = node("0/1");
         c.window_id = 101;
-        let encoded = encode_ui_bin_v2(None, &windows, &[a, b, c]).unwrap();
-        let decoded = decode_ui_bin_v2(&encoded).unwrap();
+        let encoded = encode_box_lens_tree(None, &windows, &[a, b, c]).unwrap();
+        let decoded = decode_box_lens_tree(&encoded).unwrap();
 
         let ids: Vec<i32> = decoded.windows.iter().map(|window| window.id).collect();
         assert_eq!(ids, [101, 102]);
@@ -1053,11 +1056,11 @@ mod tests {
 
     #[test]
     fn tc_info_13_password_fields_are_redacted_for_display() {
-        let node = UiNodeV2 {
+        let node = BoxLensNode {
             text: "secret".to_owned(),
             hint: "PIN".to_owned(),
             password: true,
-            ..UiNodeV2::default()
+            ..BoxLensNode::default()
         };
         assert_eq!(node.display_text(), "<password>");
         assert_eq!(node.display_hint(), "");
@@ -1067,46 +1070,46 @@ mod tests {
 
     #[test]
     fn tc_info_14_caps_are_enforced_on_write_and_read() {
-        let nodes: Vec<UiNodeV2> = (0..UI_MAX_NODES + 100)
-            .map(|_| UiNodeV2::default())
+        let nodes: Vec<BoxLensNode> = (0..BOX_LENS_MAX_NODES + 100)
+            .map(|_| BoxLensNode::default())
             .collect();
-        let windows: Vec<UiWindowBin> = (0..UI_MAX_WINDOWS + 8)
-            .map(|_| UiWindowBin::default())
+        let windows: Vec<BoxLensWindow> = (0..BOX_LENS_MAX_WINDOWS + 8)
+            .map(|_| BoxLensWindow::default())
             .collect();
-        let encoded = encode_ui_bin_v2(None, &windows, &nodes).unwrap();
-        let decoded = decode_ui_bin_v2(&encoded).unwrap();
-        assert_eq!(decoded.nodes.len(), UI_MAX_NODES);
-        assert_eq!(decoded.windows.len(), UI_MAX_WINDOWS);
+        let encoded = encode_box_lens_tree(None, &windows, &nodes).unwrap();
+        let decoded = decode_box_lens_tree(&encoded).unwrap();
+        assert_eq!(decoded.nodes.len(), BOX_LENS_MAX_NODES);
+        assert_eq!(decoded.windows.len(), BOX_LENS_MAX_WINDOWS);
         assert!(decoded.truncated_nodes() && decoded.truncated_windows());
 
-        let mut oversized = vec![UI_V2_MARKER, UI_V2_VERSION, 0, 0, 0];
-        oversized.extend_from_slice(&(UI_MAX_NODES as u16 + 1).to_be_bytes());
+        let mut oversized = vec![BOX_LENS_MARKER, BOX_LENS_WIRE_VERSION, 0, 0, 0];
+        oversized.extend_from_slice(&(BOX_LENS_MAX_NODES as u16 + 1).to_be_bytes());
         assert_eq!(
-            decode_ui_bin_v2(&oversized),
-            Err(ProtoError::Oversized(UI_MAX_NODES + 1))
+            decode_box_lens_tree(&oversized),
+            Err(ProtoError::Oversized(BOX_LENS_MAX_NODES + 1))
         );
     }
 
     #[test]
     fn tc_info_15_empty_package_and_activity_are_none() {
-        let snapshot = UiSnapshotV2::default();
-        let encoded = encode_ui_snapshot_v2(&snapshot).unwrap();
-        let decoded = decode_ui_snapshot_v2(&encoded).unwrap();
+        let snapshot = BoxLensSnapshot::default();
+        let encoded = encode_box_lens_snapshot(&snapshot).unwrap();
+        let decoded = decode_box_lens_snapshot(&encoded).unwrap();
         assert_eq!(decoded.active_package, None);
         assert_eq!(decoded.activity, None);
     }
 
-    fn sample_delta() -> UiDeltaV2 {
-        UiDeltaV2 {
+    fn sample_delta() -> BoxLensDelta {
+        BoxLensDelta {
             base_seq: 7,
             seq: 8,
             activity: Some(None),
             active_package: Some(Some("pkg".to_owned())),
-            windows: Some(vec![UiWindowBin {
+            windows: Some(vec![BoxLensWindow {
                 id: 1,
                 kind: UI_WINDOW_APPLICATION,
                 active: true,
-                ..UiWindowBin::default()
+                ..BoxLensWindow::default()
             }]),
             prefix: 1,
             suffix: 2,
@@ -1119,7 +1122,7 @@ mod tests {
     #[test]
     fn tc_info_20_ui_event_journal_roundtrips() {
         let events = vec![
-            UiEventBin {
+            BoxLensEvent {
                 seq: 1,
                 event_type: 0x20,
                 window_id: 10,
@@ -1127,32 +1130,32 @@ mod tests {
                 class: "android.widget.Button".to_owned(),
                 text: "Send".to_owned(),
             },
-            UiEventBin { seq: 2, event_type: 0x800, ..UiEventBin::default() },
+            BoxLensEvent { seq: 2, event_type: 0x800, ..BoxLensEvent::default() },
         ];
-        let encoded = encode_ui_events(&events).unwrap();
-        assert_eq!(decode_ui_events(&encoded).unwrap(), events);
+        let encoded = encode_box_lens_events(&events).unwrap();
+        assert_eq!(decode_box_lens_events(&encoded).unwrap(), events);
         for cut in 0..encoded.len() {
-            assert!(decode_ui_events(&encoded[..cut]).is_err(), "cut {cut}");
+            assert!(decode_box_lens_events(&encoded[..cut]).is_err(), "cut {cut}");
         }
-        let many: Vec<UiEventBin> = (0..UI_MAX_EVENTS + 1).map(|_| UiEventBin::default()).collect();
-        assert_eq!(encode_ui_events(&many), Err(ProtoError::Oversized(UI_MAX_EVENTS + 1)));
+        let many: Vec<BoxLensEvent> = (0..BOX_LENS_MAX_EVENTS + 1).map(|_| BoxLensEvent::default()).collect();
+        assert_eq!(encode_box_lens_events(&many), Err(ProtoError::Oversized(BOX_LENS_MAX_EVENTS + 1)));
     }
 
     #[test]
     fn tc_info_19_delta_between_reconstructs_the_current_snapshot() {
-        let base = UiSnapshotV2 {
+        let base = BoxLensSnapshot {
             active_package: Some("pkg".to_owned()),
             activity: Some("pkg/.A".to_owned()),
-            windows: vec![UiWindowBin { id: 1, ..UiWindowBin::default() }],
+            windows: vec![BoxLensWindow { id: 1, ..BoxLensWindow::default() }],
             nodes: vec![node("a"), node("b"), node("c")],
         };
-        let current = UiSnapshotV2 {
+        let current = BoxLensSnapshot {
             active_package: Some("pkg".to_owned()),
             activity: Some("pkg/.B".to_owned()),
-            windows: vec![UiWindowBin { id: 2, ..UiWindowBin::default() }],
+            windows: vec![BoxLensWindow { id: 2, ..BoxLensWindow::default() }],
             nodes: vec![node("a"), node("B"), node("c"), node("d")],
         };
-        let delta = ui_delta_between(&base, &current, 4, 5);
+        let delta = box_lens_delta_between(&base, &current, 4, 5);
         assert_eq!(delta.base_seq, 4);
         assert_eq!(delta.seq, 5);
         assert_eq!(delta.activity, Some(Some("pkg/.B".to_owned())));
@@ -1170,39 +1173,39 @@ mod tests {
     #[test]
     fn tc_info_16_delta_roundtrip_keeps_metadata_and_splice() {
         let delta = sample_delta();
-        assert_eq!(decode_ui_delta(&encode_ui_delta(&delta).unwrap()).unwrap(), delta);
-        let minimal = UiDeltaV2 {
+        assert_eq!(decode_box_lens_delta(&encode_box_lens_delta(&delta).unwrap()).unwrap(), delta);
+        let minimal = BoxLensDelta {
             activity: None,
             active_package: None,
             windows: None,
             ..sample_delta()
         };
         assert_eq!(
-            decode_ui_delta(&encode_ui_delta(&minimal).unwrap()).unwrap(),
+            decode_box_lens_delta(&encode_box_lens_delta(&minimal).unwrap()).unwrap(),
             minimal
         );
     }
 
     #[test]
     fn tc_info_17_delta_rejects_bad_version_and_truncation() {
-        let encoded = encode_ui_delta(&sample_delta()).unwrap();
+        let encoded = encode_box_lens_delta(&sample_delta()).unwrap();
         for cut in 0..encoded.len() {
-            assert!(decode_ui_delta(&encoded[..cut]).is_err(), "cut {cut}");
+            assert!(decode_box_lens_delta(&encoded[..cut]).is_err(), "cut {cut}");
         }
         let mut bad = encoded;
         bad[0] = 9;
-        assert_eq!(decode_ui_delta(&bad), Err(ProtoError::UnsupportedUiVersion(9)));
+        assert_eq!(decode_box_lens_delta(&bad), Err(ProtoError::UnsupportedUiVersion(9)));
     }
 
     #[test]
     fn tc_info_18_delta_refuses_oversized_node_lists() {
-        let delta = UiDeltaV2 {
-            nodes: (0..UI_MAX_NODES + 1).map(|_| UiNodeV2::default()).collect(),
+        let delta = BoxLensDelta {
+            nodes: (0..BOX_LENS_MAX_NODES + 1).map(|_| BoxLensNode::default()).collect(),
             ..sample_delta()
         };
         assert_eq!(
-            encode_ui_delta(&delta),
-            Err(ProtoError::Oversized(UI_MAX_NODES + 1))
+            encode_box_lens_delta(&delta),
+            Err(ProtoError::Oversized(BOX_LENS_MAX_NODES + 1))
         );
     }
 }

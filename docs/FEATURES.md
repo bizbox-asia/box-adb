@@ -20,7 +20,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 | Area | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
 | Device & connection | 7 | 3 | 0 |
-| UI automation | 9 | 1 | 0 |
+| UI automation | 10 | 1 | 0 |
 | Recording & replay | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
 | Mirroring | 10 | 11 | 0 |
@@ -44,6 +44,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 
 ## 2. UI automation
 
+- [x] ✅ BoxLens UI protocol (multi-window snapshots, node attributes, password redaction, host mirror + delta cache)
 - [x] ✅ `dump-ui` (plus `--refresh`)
 - [x] ✅ `find-text` via live on-device search
 - [x] ✅ `tap-text` (find + tap in one connection)

@@ -6,12 +6,13 @@ pub mod shm;
 #[path = "../../../benchmarks/ui.rs"]
 mod microbench;
 
+mod box_lens;
 mod codec;
-mod framing;
 mod consts;
+mod framing;
 mod msg;
-mod ui_v2;
 
+pub use box_lens::*;
 pub use codec::{
     AudioPacket, ProtoError, UiNodeBin, UiSnapshot, VideoPacket, decode_ui_bin, decode_ui_snapshot,
     scale_for_max_size, scale_image_for_max_size, scale_video_for_max_size,
@@ -20,7 +21,6 @@ pub use codec::{
 pub(crate) use codec::read_i32;
 pub use consts::*;
 pub use msg::*;
-pub use ui_v2::*;
 
 #[cfg(test)]
 mod tests;

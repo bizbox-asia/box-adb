@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use box_adb::{AdbClient, DeviceInfo, ForwardLease, resolve_target};
 use box_client::{RemoteClient, UiUpdate};
-use box_proto::{UiDeltaV2, UiSnapshotV2};
+use box_proto::{BoxLensDelta, BoxLensSnapshot};
 use box_ui::mirror::UiMirror;
 use box_ui::{UiNode, dump_ui_via_adb};
 
@@ -35,7 +35,7 @@ const EVENT_WINDOWS_CHANGED: u32 = 0x400000;
 /// Events that change the window structure. Content/text/scroll events are
 /// far too frequent to invalidate on; the 1 s TTL and the delta path cover
 /// them without turning every dump into a full walk.
-fn events_invalidate(events: &[box_proto::UiEventBin]) -> bool {
+fn events_invalidate(events: &[box_proto::BoxLensEvent]) -> bool {
     events.iter().any(|event| {
         matches!(
             event.event_type,
@@ -209,8 +209,8 @@ impl DaemonState {
         res
     }
 
-    /// Cached envelope-v2 snapshot: RAM mirror first, agent on miss, XML last.
-    pub(crate) fn fast_ui_snapshot(&self, serial: &str, refresh: bool) -> Result<UiSnapshotV2, String> {
+    /// Cached BoxLens snapshot: RAM mirror first, agent on miss, XML last.
+    pub(crate) fn fast_ui_snapshot(&self, serial: &str, refresh: bool) -> Result<BoxLensSnapshot, String> {
         if refresh {
             self.ui_invalidate(serial);
         }
@@ -238,8 +238,8 @@ impl DaemonState {
         }
         let fetched = self.with_warm_remote(serial, |remote| {
             remote
-                .get_ui_snapshot_v2(refresh)
-                .or_else(|_| remote.get_ui_tree_bin_v2())
+                .get_box_lens_snapshot(refresh)
+                .or_else(|_| remote.get_box_lens_tree())
                 .map_err(|e| format!("{e:?}"))
         });
         match fetched {
@@ -343,8 +343,8 @@ impl DaemonState {
     pub(crate) fn apply_ui_delta(
         &self,
         serial: &str,
-        delta: &UiDeltaV2,
-    ) -> Result<UiSnapshotV2, String> {
+        delta: &BoxLensDelta,
+    ) -> Result<BoxLensSnapshot, String> {
         let Ok(mut mirrors) = self.ui_mirrors.lock() else {
             return Err("UI mirror lock poisoned".to_owned());
         };
@@ -378,7 +378,7 @@ impl DaemonState {
         Some(mirrors.get(serial)?.mirror.seq())
     }
 
-    fn ui_cached(&self, serial: &str) -> Option<UiSnapshotV2> {
+    fn ui_cached(&self, serial: &str) -> Option<BoxLensSnapshot> {
         let mirrors = self.ui_mirrors.lock().ok()?;
         let entry = mirrors.get(serial)?;
         if entry.stored.elapsed() > UI_CACHE_TTL {
@@ -387,7 +387,7 @@ impl DaemonState {
         entry.mirror.snapshot().cloned()
     }
 
-    fn ui_store(&self, serial: &str, snapshot: UiSnapshotV2) {
+    fn ui_store(&self, serial: &str, snapshot: BoxLensSnapshot) {
         let Ok(mut mirrors) = self.ui_mirrors.lock() else {
             return;
         };
@@ -435,10 +435,10 @@ mod invalidation_tests {
 
     #[test]
     fn invalidates_on_tree_changing_accessibility_events() {
-        use box_proto::UiEventBin;
-        let event = |event_type: u32| UiEventBin {
+        use box_proto::BoxLensEvent;
+        let event = |event_type: u32| BoxLensEvent {
             event_type,
-            ..UiEventBin::default()
+            ..BoxLensEvent::default()
         };
         assert!(events_invalidate(&[event(0x20)]));
         assert!(events_invalidate(&[event(0x400000)]));

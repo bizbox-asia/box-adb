@@ -20,7 +20,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 | Nhóm | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
 | Thiết bị & kết nối | 7 | 3 | 0 |
-| Tự động hoá UI | 9 | 1 | 0 |
+| Tự động hoá UI | 10 | 1 | 0 |
 | Ghi & phát lại | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
 | Chiếu màn hình | 10 | 11 | 0 |
@@ -44,6 +44,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 
 ## 2. Tự động hoá UI
 
+- [x] ✅ Giao thức UI BoxLens (snapshot đa cửa sổ, thuộc tính node, che mật khẩu, mirror + delta cache phía host)
 - [x] ✅ `dump-ui` (kèm `--refresh`)
 - [x] ✅ `find-text` tìm trực tiếp trên máy
 - [x] ✅ `tap-text` (tìm + tap trong một kết nối)

@@ -3,10 +3,11 @@
 //! Java only exposes raw nodes (`windows`, `root`, `children`, `props`,
 //! `perform`); every decision lives here: window/node caps, visibility
 //! pruning, inclusion rules, parent/depth/path bookkeeping and the final
-//! [`UiSnapshotV2`] construction.
+//! [`BoxLensSnapshot`] construction.
 
 use box_proto::{
-    UI_MAX_NODES, UI_MAX_WINDOWS, UI_WINDOW_APPLICATION, UiNodeV2, UiSnapshotV2, UiWindowBin,
+    BOX_LENS_MAX_NODES, BOX_LENS_MAX_WINDOWS, BoxLensNode, BoxLensSnapshot, BoxLensWindow,
+    UI_WINDOW_APPLICATION,
 };
 
 // Node flag bits, mirrored from the Java facade (`UI_FLAG_*` in Server.java).
@@ -88,7 +89,7 @@ impl RawNodeProps {
 pub trait UiFacade {
     fn reset(&mut self) -> Result<(), String>;
     fn window_count(&mut self) -> Result<usize, String>;
-    fn window_props(&mut self, index: usize) -> Result<UiWindowBin, String>;
+    fn window_props(&mut self, index: usize) -> Result<BoxLensWindow, String>;
     fn window_root(&mut self, index: usize) -> Result<u64, String>;
     fn children(&mut self, handle: u64) -> Result<Vec<u64>, String>;
     fn node_props(&mut self, handle: u64) -> Result<RawNodeProps, String>;
@@ -103,13 +104,13 @@ struct WalkItem {
     props: Option<RawNodeProps>,
 }
 
-/// Walk every window and build the v2 snapshot. Mirrors the legacy Java
+/// Walk every window and build the BoxLens snapshot. Mirrors the legacy Java
 /// walker (window cap 32, node cap 400, invisible subtrees pruned).
-pub fn walk_ui_tree(facade: &mut impl UiFacade) -> Result<UiSnapshotV2, String> {
+pub fn walk_ui_tree(facade: &mut impl UiFacade) -> Result<BoxLensSnapshot, String> {
     facade.reset()?;
-    let window_count = facade.window_count()?.min(UI_MAX_WINDOWS);
+    let window_count = facade.window_count()?.min(BOX_LENS_MAX_WINDOWS);
     let mut windows = Vec::new();
-    let mut nodes: Vec<UiNodeV2> = Vec::new();
+    let mut nodes: Vec<BoxLensNode> = Vec::new();
     let mut active_package: Option<String> = None;
 
     for index in 0..window_count {
@@ -143,7 +144,7 @@ pub fn walk_ui_tree(facade: &mut impl UiFacade) -> Result<UiSnapshotV2, String> 
             props: Some(root_props),
         }];
         while let Some(item) = stack.pop() {
-            if nodes.len() >= UI_MAX_NODES {
+            if nodes.len() >= BOX_LENS_MAX_NODES {
                 break;
             }
             let props = match item.props {
@@ -165,7 +166,7 @@ pub fn walk_ui_tree(facade: &mut impl UiFacade) -> Result<UiSnapshotV2, String> 
                 } else {
                     item.parent as u16
                 };
-                nodes.push(UiNodeV2 {
+                nodes.push(BoxLensNode {
                     id: props.id.clone(),
                     text: props.text.clone(),
                     desc: props.desc.clone(),
@@ -213,7 +214,7 @@ pub fn walk_ui_tree(facade: &mut impl UiFacade) -> Result<UiSnapshotV2, String> 
         }
     }
 
-    Ok(UiSnapshotV2 {
+    Ok(BoxLensSnapshot {
         active_package,
         activity: None,
         windows,
@@ -281,7 +282,7 @@ pub fn find_ui_node(
     selector: &Selector,
 ) -> Result<Option<FoundNode>, String> {
     facade.reset()?;
-    let window_count = facade.window_count()?.min(UI_MAX_WINDOWS);
+    let window_count = facade.window_count()?.min(BOX_LENS_MAX_WINDOWS);
     for index in 0..window_count {
         let root = match facade.window_root(index) {
             Ok(root) if root != 0 => root,
@@ -317,15 +318,15 @@ pub fn find_ui_node(
 }
 
 /// Legacy `GetUiTree` JSON: the same flat array the Java walker produced,
-/// but built from the v2 snapshot (multi-window included).
-pub fn legacy_json(snapshot: &UiSnapshotV2) -> String {
+/// but built from the BoxLens snapshot (multi-window included).
+pub fn legacy_json(snapshot: &BoxLensSnapshot) -> String {
     let mut out = String::from("[");
     let mut first = true;
     for node in snapshot
         .nodes
         .iter()
         .filter(|node| node.clickable || !node.text.is_empty() || !node.desc.is_empty())
-        .take(UI_MAX_NODES)
+        .take(BOX_LENS_MAX_NODES)
     {
         if !first {
             out.push(',');
@@ -396,7 +397,7 @@ mod tests {
 
     #[derive(Default)]
     struct MockFacade {
-        windows: Vec<(UiWindowBin, u64)>,
+        windows: Vec<(BoxLensWindow, u64)>,
         nodes: std::collections::HashMap<u64, (RawNodeProps, Vec<u64>)>,
         resets: usize,
     }
@@ -409,7 +410,7 @@ mod tests {
         fn window_count(&mut self) -> Result<usize, String> {
             Ok(self.windows.len())
         }
-        fn window_props(&mut self, index: usize) -> Result<UiWindowBin, String> {
+        fn window_props(&mut self, index: usize) -> Result<BoxLensWindow, String> {
             Ok(self.windows[index].0.clone())
         }
         fn window_root(&mut self, index: usize) -> Result<u64, String> {
@@ -433,8 +434,8 @@ mod tests {
         }
     }
 
-    fn window(kind: u8, active: bool, focused: bool) -> UiWindowBin {
-        UiWindowBin {
+    fn window(kind: u8, active: bool, focused: bool) -> BoxLensWindow {
+        BoxLensWindow {
             id: 7,
             kind,
             layer: 1,
@@ -529,7 +530,7 @@ mod tests {
             windows: vec![(window(UI_WINDOW_APPLICATION, true, true), 1)],
             ..MockFacade::default()
         };
-        let children: Vec<u64> = (2..=(UI_MAX_NODES as u64 + 50)).collect();
+        let children: Vec<u64> = (2..=(BOX_LENS_MAX_NODES as u64 + 50)).collect();
         facade
             .nodes
             .insert(1, (props("com.test", "Root", 0), children.clone()));
@@ -540,13 +541,13 @@ mod tests {
         }
 
         let snapshot = walk_ui_tree(&mut facade).unwrap();
-        assert_eq!(snapshot.nodes.len(), UI_MAX_NODES);
+        assert_eq!(snapshot.nodes.len(), BOX_LENS_MAX_NODES);
     }
 
     #[test]
     fn caps_windows_like_the_wire_format() {
         let mut facade = MockFacade::default();
-        for index in 0..(UI_MAX_WINDOWS + 5) {
+        for index in 0..(BOX_LENS_MAX_WINDOWS + 5) {
             facade
                 .windows
                 .push((window(UI_WINDOW_SYSTEM, false, false), 1 + index as u64));
@@ -555,8 +556,8 @@ mod tests {
                 .insert(1 + index as u64, (props("com.test", "N", 0), vec![]));
         }
         let snapshot = walk_ui_tree(&mut facade).unwrap();
-        assert_eq!(snapshot.windows.len(), UI_MAX_WINDOWS);
-        assert_eq!(snapshot.nodes.len(), UI_MAX_WINDOWS);
+        assert_eq!(snapshot.windows.len(), BOX_LENS_MAX_WINDOWS);
+        assert_eq!(snapshot.nodes.len(), BOX_LENS_MAX_WINDOWS);
     }
 
     fn finder_facade() -> MockFacade {
@@ -621,19 +622,19 @@ mod tests {
 
     #[test]
     fn legacy_json_is_the_flat_cli_array() {
-        let snapshot = UiSnapshotV2 {
+        let snapshot = BoxLensSnapshot {
             nodes: vec![
-                UiNodeV2 {
+                BoxLensNode {
                     id: "pkg:id/row".to_owned(),
                     text: "Hello \"world\"".to_owned(),
                     clickable: true,
                     bounds: [1, 2, 3, 4],
-                    ..UiNodeV2::default()
+                    ..BoxLensNode::default()
                 },
                 // No clickable/text/desc: the legacy encoder skipped it.
-                UiNodeV2::default(),
+                BoxLensNode::default(),
             ],
-            ..UiSnapshotV2::default()
+            ..BoxLensSnapshot::default()
         };
         let json = legacy_json(&snapshot);
         assert_eq!(

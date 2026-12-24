@@ -4,7 +4,7 @@ The only Java that remains: `Server.java` is the `app_process` entry point plus 
 handles Rust cannot own directly (`UiAutomation`, `InputManager`, `ClipboardManager`,
 `MediaCodec`/`AudioRecord`) and the `nativeUiEvent` callback.
 
-Everything else (UI walk, envelope v2, selector, event journal, delta cache, video
+Everything else (UI walk, BoxLens protocol, selector, event journal, delta cache, video
 encoder) lives in Rust in `crates/box-device-agent/src/`.
 
 It is compiled by `scripts/build-box-adb-release.sh` (javac against the Android

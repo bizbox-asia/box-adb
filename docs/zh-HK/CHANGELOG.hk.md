@@ -8,7 +8,7 @@
 
 ### 新功能
 - **Rust 裝置端 agent 與客戶端：** UI 自動化現在由 Rust 的 `box-agent`（`crates/box-device-agent`）與 `box-client`/`box-proto` 驅動；Java 層僅保留 `app_process` 啟動器、`UiAutomation` 與無障礙節點介面。`box-adb device upgrade-agent` 部署內建 agent，`upgrade-agent --rollback` 還原上一版本；內建套件同時包含 ARM64 與 x86_64 函式庫，並依 `ro.product.cpu.abi` 選擇。
-- **UI envelope v2 與主機端 UI mirror：** 多視窗快照，包含視窗中繼資料（type、layer、bounds、active/focused、title）與更完整的節點欄位（class、enabled、editable、password、path、actions）。CLI/MCP 輸出與 mirror 中的密碼欄位一律遮蔽為 `<password>`；仍可解碼 v1 快照。主機 mirror 提供快取快照、套用 `UiDelta` 增量，並在無障礙事件發生時失效；`dump-ui --refresh` 強制完整重新讀取。
+- **BoxLens UI 快照與主機端 UI mirror：** 裝置端 UI 協定原稱「UI envelope v2」，現正式命名為 **BoxLens**（BizBox BoxLens），避免與 `uiautomator` v2 混淆。提供多視窗快照，包含視窗中繼資料（type、layer、bounds、active/focused、title）與更完整的節點欄位（class、enabled、editable、password、path、actions）。CLI/MCP 輸出與 mirror 中的密碼欄位一律遮蔽為 `<password>`；仍可解碼 v1 快照。主機 mirror 提供快取快照、套用 `UiDelta` 增量，並在無障礙事件發生時失效；`dump-ui --refresh` 強制完整重新讀取。
 - **語意化 UI 操作與更多選擇器：** `box-adb device act-text <query> <action> [text]` 執行 `uiPerform` 操作，如 `click`、`long-click`、`set-text`、`scroll-forward`；`find-text` 支援組合選擇器（`id_contains`、`id_suffix`、`text`、`text_contains`、`desc_contains`、`class_contains`、`enabled`、`clickable`、`scrollable`、`checked`、`editable`、`password`）。
 - **agent 內原生媒體：** 預設使用 `AMediaCodec` + EGL 進行 H.264 視訊編碼，音訊擷取使用 `AAudio`，熱截圖使用 `AImageReader` + `VirtualDisplay`；輸入、剪貼簿、顯示器電源、shell 與影格編碼皆在 Rust 實作。
 - **原生 ADB 功能與 MCP：** 原生支援 `tcpip`/`usb` 切換、`wait-for-*`、`get-state`/`get-serialno`/`get-devpath`、`exec-out` 以及 `shell` 的 PTY 旗標（`-t`/`-T`/`-n`）；MCP 新增單次呼叫的 `box_ui_act` 與重複快照增量（共 31 個工具）。

@@ -2,7 +2,7 @@
 """UI verification matrix for the box-adb agent (migration Phase 6).
 
 Runs six device-driven scenarios on every attached device and checks the
-envelope-v2 dump each one produces:
+BoxLens dump each one produces:
 
     classic-app    Settings (classic View hierarchy)
     webview        com.android.htmlviewer hosting a local HTML page
