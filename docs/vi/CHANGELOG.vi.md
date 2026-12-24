@@ -14,7 +14,7 @@
 - **Đầy đủ lệnh ADB native và MCP:** chuyển `tcpip`/`usb`, `wait-for-*`, `get-state`/`get-serialno`/`get-devpath`, `exec-out` và cờ PTY (`-t`/`-T`/`-n`) cho `shell`; MCP thêm `box_ui_act` một lần gọi và delta cho snapshot lặp lại (31 công cụ).
 
 ### Cải thiện
-- Hướng dẫn sử dụng chi tiết mới: `docs/USAGE.md` (tiếng Anh) và `docs/vi/USAGE.vi.md` (tiếng Việt) cho `box-adb`, `box-mirror` và MCP.
+- Hướng dẫn sử dụng chi tiết mới: `docs/USAGE.md` (tiếng Anh) và `docs/vi/USAGE.vi.md` (tiếng Việt) cho `box-adb`, `box-mirror` và MCP; kèm phần giới thiệu và danh sách tính năng BoxLens UI trong `docs/BOXLENS.md` / `docs/vi/BOXLENS.vi.md`.
 - `box-mirror` mặc định tắt thu âm; thêm `--audio` để bật (`--no-audio` / `--no-audio-playback` giữ tắt).
 - Bộ script kiểm chứng mới: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` và `scripts/box-emulator.sh` (AVD AOSP API 31 x86_64 nhẹ).
 - Đọc UI và thao tác lặp lại nhanh hơn nhờ kết nối agent thường trú, delta update và daemon zero-fork.

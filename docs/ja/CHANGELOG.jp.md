@@ -14,7 +14,7 @@
 - **ネイティブ ADB コマンドと MCP：** `tcpip`/`usb` 切り替え、`wait-for-*`、`get-state`/`get-serialno`/`get-devpath`、`exec-out`、`shell` の PTY フラグ（`-t`/`-T`/`-n`）をネイティブ対応。MCP には 1 回の呼び出しで操作する `box_ui_act` と繰り返しスナップショットの差分（全 31 ツール）を追加。
 
 ### 改善
-- 詳細な利用ガイドを追加：`docs/USAGE.md`（英語）と `docs/vi/USAGE.vi.md`（ベトナム語）。`box-adb`、`box-mirror`、MCP を網羅。
+- 詳細な利用ガイドを追加：`docs/USAGE.md`（英語）と `docs/vi/USAGE.vi.md`（ベトナム語）。`box-adb`、`box-mirror`、MCP を網羅。BoxLens UI の紹介と機能一覧は `docs/BOXLENS.md` / `docs/vi/BOXLENS.vi.md`。
 - `box-mirror` の音声キャプチャはデフォルトでオフになりました。有効にするには `--audio` を指定します（`--no-audio` / `--no-audio-playback` はオフのまま）。
 - 検証用スクリプトを追加：`scripts/check-device-parity.py`、`scripts/ui-matrix.py`、`scripts/check-keyguard.py`、`scripts/bench-agent.sh`、`scripts/read-video-stream.py`、`scripts/box-emulator.sh`（軽量な AOSP API 31 x86_64 AVD）。
 - 常駐エージェント接続、差分更新、zero-fork daemon により、繰り返しの UI 読み取りと操作を高速化。
