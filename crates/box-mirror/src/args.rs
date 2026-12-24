@@ -79,7 +79,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         always_on_top: false,
         select_usb: false,
         select_tcpip: false,
-        no_audio: false,
+        no_audio: true,
         max_size: 1280,
         max_fps: None,
         window_title: None,
@@ -96,6 +96,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             "--always-on-top" => out.always_on_top = true,
             "--select-usb" | "-d" => out.select_usb = true,
             "--select-tcpip" | "-e" => out.select_tcpip = true,
+            "--audio" => out.no_audio = false,
             "--no-audio" | "--no-audio-playback" => out.no_audio = true,
             "--no-playback" => {
                 eprintln!("box-mirror: warning: --no-playback (headless mode) is not yet supported");

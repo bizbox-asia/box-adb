@@ -27,7 +27,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 **5-Second Rule of Thumb:**
 - Keep `adb` muscle memory: `box-adb <any-adb-cmd>` passes straight through to Platform Tools `adb`, and `box-adb -s <alias>` automatically resolves aliases from `devices.conf`.
 - Use `box-adb device [-s <target>] <cmd>` for fast automation: ~`1.2 ms` tap/key, `3.8–12.6 ms` UI nodes (`dump-ui`, `find-text`), UTF-8/Vietnamese `type`, `1.5 ms` cached (`15–68 ms` live) 720p `screenshot`, `clipboard`, and parallel multi-device runs (`44.5 ms` for 10 ops across 2 phones).
-- Use `box-adb mirror` on **macOS, Linux, and Windows** as your `scrcpy` replacement (`-s`, `-d`, `-e`, `-S`, `-w`, `-t`, `-Sw`, `-m`, `--max-fps`, `--always-on-top`, `--window-title`, `--no-audio`, `--no-audio-playback`, `-r`, `--keymap`).
+- Use `box-adb mirror` on **macOS, Linux, and Windows** as your `scrcpy` replacement (`-s`, `-d`, `-e`, `-S`, `-w`, `-t`, `-Sw`, `-m`, `--max-fps`, `--always-on-top`, `--window-title`, `--audio`, `--no-audio`, `--no-audio-playback`, `-r`, `--keymap`). Audio capture is off by default; pass `--audio` to enable it.
 
 - **macOS / Linux (`zsh` / `bash`):**
   ```sh
@@ -98,7 +98,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | Select single USB / TCP device | `adb -d` / `adb -e` | `scrcpy -d` / `scrcpy -e` | `box-adb mirror -d` / `box-adb mirror -e` |
 | Mirror with screen off + stay awake + touches | ❌ | `scrcpy -Sw -t` | `box-adb mirror -Sw -t [target]` (`--screen-off --stay-awake --show-touches`) |
 | Mirror size, FPS, title, always-on-top | ❌ | `scrcpy -m 1280 --max-fps 60 --always-on-top` | `box-adb mirror -m 1280 --max-fps 60 --always-on-top --window-title "Pixel 5"` |
-| Mirror audio control | ❌ | `scrcpy --no-audio` / `--no-audio-playback` | `box-adb mirror --no-audio` / `--no-audio-playback` |
+| Mirror audio control | ❌ | `scrcpy --no-audio` / `--no-audio-playback` | `box-adb mirror --audio` (audio is off by default; `--no-audio` / `--no-audio-playback` stay disabled) |
 | Record H.264 stream / gaming keymap | ❌ | `scrcpy -r out.mp4` | `box-adb mirror -r out.h264 --keymap game.cfg` |
 
 ### D. Apps, Shell & Logs

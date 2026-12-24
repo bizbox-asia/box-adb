@@ -41,6 +41,17 @@ fn issue_scrcpy_attached_short_flags_and_audio_playback_semantics() {
         "-spixel5 should parse serial='pixel5'"
     );
 
+    assert!(
+        parse_args_from(&[]).unwrap().no_audio,
+        "audio capture must be off by default"
+    );
+
+    let audio = vec!["--audio".to_owned()];
+    assert!(
+        !parse_args_from(&audio).unwrap().no_audio,
+        "--audio should opt in to audio capture"
+    );
+
     let no_audio_pb = vec!["--no-audio-playback".to_owned()];
     assert!(
         parse_args_from(&no_audio_pb).unwrap().no_audio,
@@ -49,8 +60,14 @@ fn issue_scrcpy_attached_short_flags_and_audio_playback_semantics() {
 
     let no_playback = vec!["--no-playback".to_owned()];
     assert!(
-        !parse_args_from(&no_playback).unwrap().no_audio,
-        "--no-playback must not be conflated with --no-audio"
+        parse_args_from(&no_playback).unwrap().no_audio,
+        "--no-playback must not be conflated with --audio"
+    );
+
+    let audio_then_no_audio = vec!["--audio".to_owned(), "--no-audio".to_owned()];
+    assert!(
+        parse_args_from(&audio_then_no_audio).unwrap().no_audio,
+        "--no-audio should override an earlier --audio"
     );
 }
 
