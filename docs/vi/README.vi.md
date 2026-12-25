@@ -22,20 +22,16 @@
 
 ## Vì sao box-adb?
 
-Một binary Rust tĩnh duy nhất nói chuyện **ADB** trực tiếp với ADB server trên máy và agent Rust trên thiết bị qua **BoxLens** — sinh ra cho AI agent, đội ngũ và tự động hoá Android cần độ trễ thấp:
+Một binary Rust tĩnh duy nhất nói chuyện **ADB** trực tiếp với ADB server trên máy và agent Rust trên thiết bị qua **BoxLens** — sinh ra cho AI agent, đội ngũ và tự động hoá Android cần độ trễ thấp.
 
-- **Kết nối nóng, không spawn tiến trình** — daemon thường trú, phiên agent bền và khung hình shared-memory thay cho việc khởi động `adb` ở mỗi lệnh.
-- **Nhìn và thao tác trên màn hình thật** — BoxLens trả về mọi cửa sổ đang hiển thị kèm đầy đủ thuộc tính node; tìm, tap, gõ, cuộn và xác minh theo ngữ nghĩa thay vì đoán toạ độ.
-- **Sinh ra cho AI agent** — 31 công cụ MCP qua stdio JSON-RPC, định tuyến đa thiết bị qua `serial`, selector tổ hợp, snapshot delta và `box_ui_act` một lệnh có sẵn chờ/xác minh.
-- **Rust từ host tới thiết bị** — thư viện, CLI, MCP server, mirror và agent trên máy (JNI, UI walk, input, media, shell) đều bằng Rust; không còn vòng lặp automation Java cũ.
-- **Gõ tiếng Việt có dấu & emoji chuẩn xác** — bơm thẳng UTF-8, không bị bàn phím Telex làm biến dạng.
-- **Thay thế thói quen dùng `adb`** — `init zsh|bash|powershell`, alias (`pixel5`, `zfold3`), target `-s`/`-d`/`-e`, pair Wi-Fi, dò USB trực tiếp, `push`/`pull`/`ls`, `install`, `upgrade-agent`.
-- **Một bộ công cụ, mọi mặt tiền** — CLI `box-adb`, MCP server, thư viện Rust và `box-mirror` (video, âm thanh, input, clipboard 2 chiều, quay màn hình, keymap) dùng chung hành vi.
-- **Chạy trên mọi nền tảng host, thiết bị thật** — macOS, Linux và Windows; thiết bị Android 9+ gồm Pixel 5 (Android 14) và Galaxy Z Fold 3 (Android 15).
+- **Hết cảnh khởi động tiến trình mỗi lệnh** — một daemon thường trú, phiên agent bền và khung hình shared-memory: snapshot UI 3.82 ms, ảnh 720p 1.51 ms (nhanh hơn `adb`/`scrcpy` tới 823 lần).
+- **Hết đoán toạ độ** — BoxLens trả về mọi cửa sổ đang hiển thị kèm đầy đủ thuộc tính node; tìm, tap, gõ, cuộn và xác minh theo ngữ nghĩa trong một lần gọi.
+- **Sinh ra cho AI agent** — 31 công cụ MCP qua stdio JSON-RPC, định tuyến đa thiết bị qua `serial`, snapshot delta và `box_ui_act` một lệnh có sẵn chờ/xác minh.
+- **Tiếng Việt & emoji không bị biến dạng** — bơm thẳng UTF-8, không qua bàn phím Telex.
+- **Thay thế `adb` không cần đổi thói quen** — `init zsh|bash|powershell`, alias, `-s`/`-d`/`-e`, `push`/`pull`, `install`, `upgrade-agent` — kèm `box-mirror` (video, âm thanh, input, clipboard, quay màn hình, keymap) trên macOS, Linux và Windows.
+- **Rust từ host tới thiết bị** — thư viện, CLI, MCP server, mirror và agent trên máy (JNI, UI walk, input, media, shell) trong cùng một codebase; không còn vòng lặp automation Java cũ.
 
-`box-adb` là ADB client thuần Rust kèm bộ công cụ điều khiển thiết bị Android. Nó nói chuyện với ADB Server đang chạy sẵn trên máy (`127.0.0.1:5037`) — không thay daemon — và có bốn hình thái: thư viện Rust, CLI trên máy host, MCP server cho AI agent, và chiếu màn hình.
-
-ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự án nhắm tới các đội điều khiển điện thoại Android thật từ macOS, Linux hoặc Windows: Pixel 5 (`redfin`, Android 14) và Galaxy Z Fold 3 (`q2q`, Android 15).
+`box-adb` nói chuyện theo giao thức ADB chuẩn qua ADB server đang chạy sẵn trên máy (`127.0.0.1:5037`) — không thay daemon — và phát hành dưới dạng thư viện Rust, CLI, MCP server 31 công cụ và trình chiếu màn hình. Tối ưu cho điện thoại thật: Pixel 5 (Android 14) và Galaxy Z Fold 3 (Android 15).
 
 ## Điểm chính
 

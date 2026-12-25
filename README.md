@@ -22,20 +22,16 @@
 
 ## Why box-adb?
 
-A single static Rust binary talking **ADB** directly to the Android ADB server and an on-device Rust agent over **BoxLens** — built for AI agents, teams and latency-critical Android automation:
+A single static Rust binary talking **ADB** directly to the Android ADB server and an on-device Rust agent over **BoxLens** — built for AI agents, teams and latency-critical Android automation.
 
-- **Warm connections, not process spawns** — a resident daemon, persistent agent sessions and shared-memory frames replace launching `adb` for every command.
-- **See and act on the real screen** — BoxLens returns every visible window with full node attributes; find, tap, type, scroll and verify semantically instead of guessing coordinates.
-- **AI-agent native** — 31 MCP tools over stdio JSON-RPC, multi-device `serial` routing, composite selectors, delta snapshots and one-call `box_ui_act` with built-in wait/verify.
-- **Rust from host to device** — the library, CLI, MCP server, mirror and the on-device agent (JNI, UI walk, input, media, shell) are all Rust; no legacy Java automation loop.
-- **Vietnamese and emoji input that survives** — direct UTF-8 injection with zero Telex keyboard mangling.
-- **Drop-in for ADB habits** — `init zsh|bash|powershell`, aliases (`pixel5`, `zfold3`), `-s`/`-d`/`-e` targeting, wireless pairing, direct USB discovery, `push`/`pull`/`ls`, `install`, `upgrade-agent`.
-- **One toolkit, every front end** — `box-adb` CLI, the MCP server, the Rust library and `box-mirror` (video, audio, input, two-way clipboard, recording, keymaps) share the same behavior.
-- **Cross-platform hosts, real devices** — macOS, Linux and Windows; Android 9+ devices including Pixel 5 (Android 14) and Galaxy Z Fold 3 (Android 15).
+- **Kill the per-command process spawn** — one warm daemon, persistent agent sessions and shared-memory frames: 3.82 ms UI snapshot, 1.51 ms 720p screenshot (up to 823× faster than `adb`/`scrcpy`).
+- **Kill coordinate guessing** — BoxLens returns every visible window with full node attributes; find, tap, type, scroll and verify by meaning in one round-trip.
+- **Built for AI agents** — 31 MCP tools over stdio JSON-RPC, multi-device `serial` routing, delta snapshots and one-call `box_ui_act` with built-in wait/verify.
+- **Vietnamese & emoji that survive** — direct UTF-8 injection, zero Telex keyboard mangling.
+- **Drop-in for your `adb` habits** — `init zsh|bash|powershell`, aliases, `-s`/`-d`/`-e`, `push`/`pull`, `install`, `upgrade-agent` — plus `box-mirror` (video, audio, input, clipboard, recording, keymaps) on macOS, Linux and Windows.
+- **Rust from host to device** — library, CLI, MCP server, mirror and the on-device agent (JNI, UI walk, input, media, shell) in one codebase; no legacy Java automation loop.
 
-`box-adb` is a pure-Rust ADB client and device automation toolkit. It speaks the standard ADB protocol through the ADB server already running on your machine (`127.0.0.1:5037`) — it does not replace the daemon — and ships in four shapes: a Rust library, a host CLI, an MCP server for AI agents, and a screen mirror.
-
-It is built for teams that drive real Android phones from macOS, Linux or Windows: Pixel 5 (`redfin`, Android 14) and Galaxy Z Fold 3 (`q2q`, Android 15).
+`box-adb` speaks the standard ADB protocol through the ADB server already running on your machine (`127.0.0.1:5037`) — it does not replace the daemon — and ships as a Rust library, host CLI, 31-tool MCP server and screen mirror. Built for real phones: Pixel 5 (Android 14) and Galaxy Z Fold 3 (Android 15).
 
 ## Highlights
 
