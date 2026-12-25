@@ -20,7 +20,7 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "ls" => format!("Usage: {prog} ls [remote_path] [serial_or_alias]\nList a directory on the device."),
         "pull" => format!("Usage: {prog} pull <remote_path> [local_path] [serial_or_alias]\nPull a file from the device."),
         "push" => format!("Usage: {prog} push <local_path> <remote_path> [serial_or_alias]\nPush a file to the device."),
-        "screenshot" | "screencap" => format!("Usage: {prog} screenshot [save_path] [max_size] [serial_or_alias]\nCapture a screenshot via the fast agent."),
+        "screenshot" | "screencap" => format!("Usage: {prog} screenshot [save_path] [max_size] [serial_or_alias]\nCapture a screenshot via the fast agent (retries, then `screencap -p` fallback).\nThe file is written atomically and removed if the capture fails."),
         "screen" => format!("Usage: {prog} screen <on|off|wake> [serial_or_alias]\nControl device display power or wake state."),
         "clipboard" => format!("Usage: {prog} clipboard <get|set <text> [--paste]> [serial_or_alias]\nRead or write device clipboard via the fast agent."),
         "tap" => format!("Usage: {prog} tap <x> <y> [serial_or_alias]\nTap screen coordinates."),

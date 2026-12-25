@@ -32,7 +32,7 @@ pub(crate) fn run(
             if max_size == 0
                 && let Some((w, h, data)) = crate::shm::read_fresh_jpeg(&serial, 500)
             {
-                crate::frame::write_atomic(&save_path, &data)?;
+                crate::frame::write_capture_file(&save_path, &data)?;
                 out.push_str(&format!(
                     "Saved {w}x{h} screenshot -> {save_raw} ({} bytes, shm)\n",
                     data.len()

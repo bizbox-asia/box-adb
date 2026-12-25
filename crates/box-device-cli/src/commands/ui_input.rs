@@ -103,7 +103,7 @@ pub(crate) fn run(
             if max_size == 0
                 && let Some((w, h, data)) = shm::read_fresh_jpeg(&serial, 500)
             {
-                crate::frame::write_atomic(save_path, &data)?;
+                crate::frame::write_capture_file(save_path, &data)?;
                 println!(
                     "Saved {w}x{h} screenshot -> {} ({} bytes, shm)",
                     save_path.display(),
@@ -111,11 +111,13 @@ pub(crate) fn run(
                 );
                 return Ok(());
             }
-            let (mut remote, _lease) = connect_remote(client, &serial)?;
             let (w, h, bytes) = crate::frame::save_capture(
                 save_path,
                 max_size,
                 || {
+                    // Reconnect on every attempt: a failed request poisons the
+                    // connection, so retrying the same client would fail immediately.
+                    let (mut remote, _lease) = connect_remote(client, &serial)?;
                     remote
                         .get_frame(max_size, FrameFormat::Jpeg, 85)
                         .map_err(|e| format!("{e:?}"))

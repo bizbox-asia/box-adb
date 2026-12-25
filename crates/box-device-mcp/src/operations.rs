@@ -278,7 +278,7 @@ pub fn screenshot_output(
         }
         out.into_inner()
     };
-    std::fs::write(path, &data).map_err(|e| e.to_string())?;
+    box_adb::write_atomic(path, &data)?;
     Ok(json!({
         "saved": path, "width": w, "height": h, "bytes": data.len(),
         "format": if desired == ImageFormat::Png { "png" } else { "jpeg" }, "transport": transport

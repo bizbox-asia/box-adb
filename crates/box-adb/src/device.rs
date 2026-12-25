@@ -101,22 +101,49 @@ pub fn resolve_target(
     aliases: &BTreeMap<String, String>,
     explicit: Option<&str>,
 ) -> Result<String, TargetError> {
+    resolve_target_inner(devices, aliases, explicit, None)
+}
+
+fn resolve_target_inner(
+    devices: &[DeviceInfo],
+    aliases: &BTreeMap<String, String>,
+    explicit: Option<&str>,
+    transport: Option<crate::host::HostTransport>,
+) -> Result<String, TargetError> {
     if let Some(target) = explicit {
         let resolved_serial = aliases.get(target).map(String::as_str).unwrap_or(target);
+        // Prefer a matching device that is actually online: the same phone can be
+        // listed twice (for example an offline USB entry plus an online mDNS entry),
+        // and an offline exact match must not hide the online transport form.
         let dev = devices
             .iter()
-            .find(|d| d.serial == resolved_serial)
+            .find(|d| d.state == DeviceState::Device && d.serial == resolved_serial)
+            .or_else(|| {
+                devices
+                    .iter()
+                    .find(|d| d.state == DeviceState::Device && serial_matches(&d.serial, resolved_serial))
+            })
+            .or_else(|| devices.iter().find(|d| d.serial == resolved_serial))
             .or_else(|| devices.iter().find(|d| serial_matches(&d.serial, resolved_serial)));
         let Some(dev) = dev else {
-            // An alias names "my phone": when its serial changed transport form and
-            // exactly one device is online, resolve to that device instead of failing.
-            if aliases.contains_key(target) {
-                let online: Vec<&DeviceInfo> = devices
+            // An alias whose stored serial is transport-unstable (Wi-Fi host:port
+            // or mDNS) can survive a re-pair IP/suffix change. Only then, and only
+            // when exactly one online device exists (within the requested transport),
+            // resolve to it — and say so on stderr instead of silently switching.
+            if let Some(stored) = aliases.get(target)
+                && transport_unstable_serial(stored)
+            {
+                let candidates: Vec<&DeviceInfo> = devices
                     .iter()
                     .filter(|d| d.state == DeviceState::Device)
+                    .filter(|d| transport.is_none_or(|t| t.matches(d)))
                     .collect();
-                if online.len() == 1 {
-                    return Ok(online[0].serial.clone());
+                if candidates.len() == 1 {
+                    let serial = candidates[0].serial.clone();
+                    eprintln!(
+                        "warning: alias '{target}' ({stored}) matched no device; using the only online device {serial}"
+                    );
+                    return Ok(serial);
                 }
             }
             return Err(TargetError::NotFound(target.to_owned()));
@@ -150,7 +177,7 @@ pub fn resolve_target_with_transport(
     transport: crate::host::HostTransport,
 ) -> Result<String, TargetError> {
     if explicit.is_some() {
-        return resolve_target(devices, aliases, explicit);
+        return resolve_target_inner(devices, aliases, explicit, Some(transport));
     }
     let filtered: Vec<DeviceInfo> = devices
         .iter()
@@ -243,19 +270,30 @@ fn serial_matches(actual: &str, wanted: &str) -> bool {
         || matches!((wifi_host(actual), wifi_host(wanted)), (Some(a), Some(w)) if a == w)
 }
 
+/// Whether a stored alias serial can legitimately change form when the phone
+/// re-pairs (Wi-Fi `host:port` or mDNS). Hardware serials are stable and must
+/// never be silently remapped to a different device.
+fn transport_unstable_serial(serial: &str) -> bool {
+    wifi_host(serial).is_some() || serial.starts_with("adb-") || serial.contains("._adb-tls")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
     fn device(serial: &str, state: DeviceState) -> DeviceInfo {
+        device_with_transport(serial, state, "usb")
+    }
+
+    fn device_with_transport(serial: &str, state: DeviceState, transport: &str) -> DeviceInfo {
         DeviceInfo {
             serial: serial.to_owned(),
             state,
             product: None,
             model: None,
             device: None,
-            transport: "usb".to_owned(),
+            transport: transport.to_owned(),
             transport_id: None,
         }
     }
@@ -343,6 +381,43 @@ mod tests {
         assert_eq!(
             resolve_target(&devices, &BTreeMap::new(), Some("nope")),
             Err(TargetError::NotFound("nope".to_owned()))
+        );
+    }
+
+    #[test]
+    fn prefers_online_transport_form_over_offline_exact_serial() {
+        let mdns = "adb-R58M12345AB-xY9zQ1._adb-tls-connect._tcp";
+        let devices = vec![
+            device("R58M12345AB", DeviceState::Offline),
+            device(mdns, DeviceState::Device),
+        ];
+        assert_eq!(resolve_target(&devices, &BTreeMap::new(), Some("R58M12345AB")).unwrap(), mdns);
+        let map = aliases(&[("f22", "R58M12345AB")]);
+        assert_eq!(resolve_target(&devices, &map, Some("f22")).unwrap(), mdns);
+    }
+
+    #[test]
+    fn stable_hardware_alias_does_not_guess_another_device() {
+        let devices = vec![device("OTHERDEVICE", DeviceState::Device)];
+        let map = aliases(&[("f22", "R58M12345AB")]);
+        assert_eq!(
+            resolve_target(&devices, &map, Some("f22")),
+            Err(TargetError::NotFound("f22".to_owned()))
+        );
+    }
+
+    #[test]
+    fn alias_fallback_honors_transport_filter() {
+        use crate::host::HostTransport;
+        let devices = vec![device_with_transport("R58M12345AB", DeviceState::Device, "usb")];
+        let map = aliases(&[("f22", "192.0.2.10:37959")]);
+        assert_eq!(
+            resolve_target_with_transport(&devices, &map, Some("f22"), HostTransport::Usb).unwrap(),
+            "R58M12345AB"
+        );
+        assert_eq!(
+            resolve_target_with_transport(&devices, &map, Some("f22"), HostTransport::Local),
+            Err(TargetError::NotFound("f22".to_owned()))
         );
     }
 }

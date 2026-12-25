@@ -358,6 +358,7 @@ box-adb -s pixel5 device screenshot preview.jpg 720 # warm 720p, 332x720
 ```
 - `[save_path]` defaults to `screenshot.jpg`; `[max_size]` defaults to `0` (native size).
 - `max_size <= 720` uses the warm frame reader (`AImageReader` + `VirtualDisplay`) for speed; `max_size=0` uses `UiAutomation.takeScreenshot()` (full) or the shared-memory frame if `box-mirror` is running.
+- Writes atomically (temp sibling + rename); retries the fast socket up to 3 times (bounded to 5 s), then falls back to `screencap -p` with identical scaling and JPEG q85. On failure the destination file is removed so a stale frame is never mistaken for the new capture.
 - Output: `Saved 1080x2340 screenshot -> out.jpg (225674 bytes)`.
 
 ---

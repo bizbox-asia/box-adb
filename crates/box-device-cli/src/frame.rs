@@ -1,68 +1,39 @@
 //! Screenshot capture helpers for `box-adb device screenshot`.
 //!
-//! Shared by the direct CLI path and the resident daemon path. They add two
+//! Shared by the direct CLI path and the resident daemon path. They add three
 //! guarantees the original call sites lacked:
 //! - the destination file is replaced atomically and only after a successful
-//!   capture, so a failed grab never leaves a stale frame behind for a reader to
-//!   mistake for new;
-//! - a transient empty fast-socket frame is retried, then falls back to
-//!   `screencap -p` instead of failing the command outright.
+//!   capture, so a reader never sees a partial frame;
+//! - on any capture/write failure the destination is removed, so a previous
+//!   frame can never be mistaken for this capture;
+//! - a transient empty fast-socket frame is retried with a bounded time budget,
+//!   then falls back to `screencap -p` instead of failing the command outright.
 
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::Cursor;
 use std::path::Path;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use box_adb::AdbClient;
+use box_proto::scale_image_for_max_size;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{ColorType, ImageEncoder};
 
+pub use box_adb::write_atomic;
+
 const FRAME_ATTEMPTS: u32 = 3;
 const FRAME_BACKOFF: Duration = Duration::from_millis(120);
+/// Stop retrying the fast socket once this much time has elapsed. A hung
+/// `get_frame` (30 s socket timeout) must not be multiplied by `FRAME_ATTEMPTS`.
+const FRAME_RETRY_BUDGET: Duration = Duration::from_secs(5);
 
-/// Write `data` to `path` through a temporary sibling file and an atomic rename.
-pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| format!("invalid screenshot path: {}", path.display()))?;
-    let tmp = dir.join(format!(".{}.tmp-{}", file_name.to_string_lossy(), std::process::id()));
-    let result = (|| -> Result<(), String> {
-        let mut file =
-            fs::File::create(&tmp).map_err(|e| format!("create {}: {e}", tmp.display()))?;
-        file.write_all(data)
-            .map_err(|e| format!("write {}: {e}", tmp.display()))?;
-        file.sync_all()
-            .map_err(|e| format!("sync {}: {e}", tmp.display()))?;
-        fs::rename(&tmp, path)
-            .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), path.display()))
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
-/// Capture a frame and write it to `path`.
-///
-/// On failure the destination is removed instead of left holding a previous
-/// frame, so a reader can never mistake stale bytes for this capture.
-pub fn save_capture(
-    path: &Path,
-    max_size: u16,
-    grab: impl FnMut() -> Result<(u16, u16, Vec<u8>), String>,
-    fallback: impl FnMut() -> Result<Vec<u8>, String>,
-) -> Result<(u16, u16, usize), String> {
-    match capture_jpeg(max_size, grab, fallback) {
-        Ok((w, h, data)) => {
-            write_atomic(path, &data)?;
-            Ok((w, h, data.len()))
-        }
+/// Write `data` to `path` atomically; on error remove any existing destination
+/// so a stale frame can never be read as the result of this capture.
+pub fn write_capture_file(path: &Path, data: &[u8]) -> Result<(), String> {
+    match write_atomic(path, data) {
+        Ok(()) => Ok(()),
         Err(error) => {
             let _ = fs::remove_file(path);
             Err(error)
@@ -70,11 +41,34 @@ pub fn save_capture(
     }
 }
 
+/// Capture a frame and write it to `path`.
+///
+/// On any failure (capture or write) the destination is removed instead of left
+/// holding a previous frame, so a reader can never mistake stale bytes for this
+/// capture.
+pub fn save_capture(
+    path: &Path,
+    max_size: u16,
+    grab: impl FnMut() -> Result<(u16, u16, Vec<u8>), String>,
+    fallback: impl FnMut() -> Result<Vec<u8>, String>,
+) -> Result<(u16, u16, usize), String> {
+    let (w, h, data) = match capture_jpeg(max_size, grab, fallback) {
+        Ok(captured) => captured,
+        Err(error) => {
+            let _ = fs::remove_file(path);
+            return Err(error);
+        }
+    };
+    write_capture_file(path, &data)?;
+    Ok((w, h, data.len()))
+}
+
 /// `screencap -p` fallback pull for `save_capture`.
+///
+/// Reuses the MCP helper so the fallback targets the current physical display
+/// and checks the shell exit status instead of silently accepting an error.
 pub fn screencap_png(client: &AdbClient, serial: &str) -> Result<Vec<u8>, String> {
-    client
-        .exec_out(serial, "screencap -p")
-        .map_err(|error| error.to_string())
+    box_mcp::capture_screencap(client, serial)
 }
 
 /// Grab a frame from the fast socket with retries, then fall back to `screencap -p`.
@@ -82,19 +76,40 @@ pub fn screencap_png(client: &AdbClient, serial: &str) -> Result<Vec<u8>, String
 /// `fallback` returns the raw PNG bytes produced by `screencap -p`.
 pub fn capture_jpeg(
     max_size: u16,
+    grab: impl FnMut() -> Result<(u16, u16, Vec<u8>), String>,
+    fallback: impl FnMut() -> Result<Vec<u8>, String>,
+) -> Result<(u16, u16, Vec<u8>), String> {
+    capture_jpeg_with_limits(
+        max_size,
+        FRAME_ATTEMPTS,
+        FRAME_BACKOFF,
+        FRAME_RETRY_BUDGET,
+        grab,
+        fallback,
+    )
+}
+
+fn capture_jpeg_with_limits(
+    max_size: u16,
+    attempts: u32,
+    backoff: Duration,
+    retry_budget: Duration,
     mut grab: impl FnMut() -> Result<(u16, u16, Vec<u8>), String>,
     mut fallback: impl FnMut() -> Result<Vec<u8>, String>,
 ) -> Result<(u16, u16, Vec<u8>), String> {
+    let started = Instant::now();
     let mut last_err = String::new();
-    for attempt in 0..FRAME_ATTEMPTS {
+    for attempt in 0..attempts {
         match grab() {
             Ok((w, h, data)) if !data.is_empty() => return Ok((w, h, data)),
             Ok(_) => last_err = "fast socket returned an empty frame".to_owned(),
             Err(error) => last_err = error,
         }
-        if attempt + 1 < FRAME_ATTEMPTS {
-            thread::sleep(FRAME_BACKOFF);
+        if attempt + 1 < attempts && started.elapsed() < retry_budget {
+            thread::sleep(backoff);
+            continue;
         }
+        break;
     }
     let png = fallback()
         .map_err(|error| format!("screencap fallback failed: {error} (fast socket: {last_err})"))?;
@@ -110,9 +125,16 @@ pub fn capture_jpeg(
 fn encode_screencap(png: &[u8], max_size: u16) -> Result<(u16, u16, Vec<u8>), String> {
     let frame = image::load_from_memory_with_format(png, image::ImageFormat::Png)
         .map_err(|e| format!("decode screencap png: {e}"))?;
-    let (src_w, src_h) = (frame.width(), frame.height());
-    let (out_w, out_h) = scale_to_max(src_w, src_h, max_size);
-    let frame = if (out_w, out_h) == (src_w, src_h) {
+    let src_w = u16::try_from(frame.width())
+        .map_err(|_| "screencap width out of range".to_owned())?;
+    let src_h = u16::try_from(frame.height())
+        .map_err(|_| "screencap height out of range".to_owned())?;
+    // Same integer scaling as the fast path (`box_proto::scale_image_for_max_size`)
+    // so fallback frames have exactly the dimensions the fast path would return.
+    let (out_w, out_h) = scale_image_for_max_size(src_w, src_h, max_size)
+        .map_err(|e| format!("scale screencap: {e}"))?;
+    let (out_w, out_h) = (u32::from(out_w), u32::from(out_h));
+    let frame = if (out_w, out_h) == (frame.width(), frame.height()) {
         frame
     } else {
         frame.resize_exact(out_w, out_h, FilterType::Triangle)
@@ -126,27 +148,12 @@ fn encode_screencap(png: &[u8], max_size: u16) -> Result<(u16, u16, Vec<u8>), St
     Ok((out_w as u16, out_h as u16, jpeg))
 }
 
-fn scale_to_max(width: u32, height: u32, max_size: u16) -> (u32, u32) {
-    if max_size == 0 {
-        return (width, height);
-    }
-    let limit = u32::from(max_size);
-    let longest = width.max(height);
-    if longest == 0 || longest <= limit {
-        return (width, height);
-    }
-    let scale = f64::from(limit) / f64::from(longest);
-    (
-        ((f64::from(width) * scale).round() as u32).max(1),
-        ((f64::from(height) * scale).round() as u32).max(1),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
 
     fn png_bytes(width: u32, height: u32) -> Vec<u8> {
         let img = image::RgbImage::from_pixel(width, height, image::Rgb([10, 20, 30]));
@@ -157,28 +164,37 @@ mod tests {
         out.into_inner()
     }
 
-    fn tmp_path(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("box-frame-{}-{name}", std::process::id()))
+    fn tmp_dir(name: &str) -> PathBuf {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "box-frame-{}-{}-{name}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     #[test]
     fn write_atomic_replaces_file_and_leaves_no_temp() {
-        let path = tmp_path("atomic.jpg");
+        let dir = tmp_dir("atomic");
+        let path = dir.join("atomic.jpg");
         fs::write(&path, b"old").unwrap();
         write_atomic(&path, b"new-bytes").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new-bytes");
-        let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
+        let leftovers: Vec<_> = fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp") || e.file_name().to_string_lossy().contains(".tmp-"))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name != "atomic.jpg")
             .collect();
         assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
-        let _ = fs::remove_file(&path);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn retries_then_succeeds_without_fallback() {
-        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts = Arc::new(AtomicU64::new(0));
         let counter = attempts.clone();
         let (w, h, data) = capture_jpeg(
             0,
@@ -199,25 +215,62 @@ mod tests {
 
     #[test]
     fn falls_back_to_screencap_after_retries() {
-        let mut calls = 0;
+        let calls = Arc::new(Mutex::new(0));
+        let counter = calls.clone();
         let png = png_bytes(720, 1600);
         let (w, h, data) = capture_jpeg(
             720,
             || {
-                calls += 1;
+                *counter.lock().unwrap() += 1;
                 Err("getFrame returned empty".to_owned())
             },
             || Ok(png.clone()),
         )
         .unwrap();
-        assert_eq!(calls, 3);
+        assert_eq!(*calls.lock().unwrap(), 3);
         assert_eq!((w, h), (324, 720));
         assert_eq!(data[..2], [0xFF, 0xD8]);
     }
 
     #[test]
+    fn fallback_scaling_matches_fast_path_integer_rounding() {
+        // Fast path: (5 * 3) / 10 = 1 (integer division), so 5x10 -> 1x3.
+        // Floating-point rounding would have produced 2x3.
+        let (w, h, data) = capture_jpeg(
+            3,
+            || Err("getFrame returned empty".to_owned()),
+            || Ok(png_bytes(5, 10)),
+        )
+        .unwrap();
+        assert_eq!((w, h), (1, 3));
+        assert_eq!(data[..2], [0xFF, 0xD8]);
+    }
+
+    #[test]
+    fn stops_retrying_after_retry_budget() {
+        let calls = Arc::new(AtomicU64::new(0));
+        let counter = calls.clone();
+        let (w, h, _) = capture_jpeg_with_limits(
+            0,
+            3,
+            Duration::from_millis(10),
+            Duration::from_millis(20),
+            move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(30));
+                Err("slow timeout".to_owned())
+            },
+            || Ok(png_bytes(4, 4)),
+        )
+        .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!((w, h), (4, 4));
+    }
+
+    #[test]
     fn save_capture_removes_stale_destination_on_failure() {
-        let path = tmp_path("stale.jpg");
+        let dir = tmp_dir("stale");
+        let path = dir.join("stale.jpg");
         fs::write(&path, b"previous frame").unwrap();
         let error = save_capture(
             &path,
@@ -228,11 +281,13 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("screencap failed"), "{error}");
         assert!(!path.exists(), "failed capture must not leave a stale file behind");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn save_capture_writes_new_frame_on_success() {
-        let path = tmp_path("fresh.jpg");
+        let dir = tmp_dir("fresh");
+        let path = dir.join("fresh.jpg");
         fs::write(&path, b"previous frame").unwrap();
         let (w, h, bytes) = save_capture(
             &path,
@@ -243,7 +298,7 @@ mod tests {
         .unwrap();
         assert_eq!((w, h, bytes), (100, 200, 3));
         assert_eq!(fs::read(&path).unwrap(), vec![0xFF, 0xD8, 0xFF]);
-        let _ = fs::remove_file(&path);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

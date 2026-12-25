@@ -22,6 +22,7 @@ mod tests;
 pub use agent::parse_agent_ui_json;
 pub use input::send_text_via_remote;
 pub use jsonrpc::{handle_json_rpc, print_help_if_requested, run_stdio};
+pub use operations::capture_screencap;
 pub use session::RemoteSessionPool;
 pub use validate::{
     build_intent_cmd, validate_package_name, validate_push_remote_path, validate_readonly_shell,

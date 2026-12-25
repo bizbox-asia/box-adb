@@ -3,6 +3,7 @@
 pub mod usb;
 
 mod apps;
+mod atomic;
 mod client;
 mod device;
 mod error;
@@ -20,6 +21,7 @@ mod wireless;
 mod tests;
 
 pub use apps::InstallOptions;
+pub use atomic::write_atomic;
 pub use client::{AdbClient, DEFAULT_ADB_ADDR, server_socket_is_explicit};
 pub use device::{
     DeviceInfo, DeviceState, TargetError, default_alias_path, load_aliases_checked,

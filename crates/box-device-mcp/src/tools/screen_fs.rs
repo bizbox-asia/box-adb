@@ -31,14 +31,30 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
             } else {
                 FrameFormat::Jpeg
             };
-            if let Ok((_, _, bytes)) = with_cached_remote(serial_opt, |r| {
+            let fast_error = match with_cached_remote(serial_opt, |r| {
                 r.get_frame(max_size, format, 85).map_err(|e| format!("{e:?}"))
             }) {
-                return operations::screenshot_output(bytes, path, max_size, "fast_socket");
-            }
-            let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
-            let serial = pick_serial(&client, serial_opt)?;
-            let png = operations::capture_screencap(&client, &serial)?;
+                Ok((_, _, bytes)) => {
+                    return operations::screenshot_output(bytes, path, max_size, "fast_socket");
+                }
+                Err(error) => error,
+            };
+            let captured = (|| {
+                let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
+                let serial = pick_serial(&client, serial_opt)?;
+                operations::capture_screencap(&client, &serial)
+            })();
+            let png = match captured {
+                Ok(png) => png,
+                Err(error) => {
+                    // Never leave a previous screenshot at the destination after
+                    // a failed capture.
+                    let _ = fs::remove_file(path);
+                    return Err(format!(
+                        "screenshot failed: fast socket: {fast_error}; screencap fallback: {error}"
+                    ));
+                }
+            };
             operations::screenshot_output(png, path, max_size, "screencap")
         }
         "box_fs_list" => {

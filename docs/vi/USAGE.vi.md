@@ -358,6 +358,7 @@ box-adb -s pixel5 device screenshot preview.jpg 720 # warm 720p, 332x720
 ```
 - `[save_path]` mặc định `screenshot.jpg`; `[max_size]` mặc định `0` = kích thước native.
 - `max_size <= 720` dùng warm frame reader (`AImageReader` + `VirtualDisplay`) cho tốc độ nhanh; `max_size=0` dùng `UiAutomation.takeScreenshot()` (full) hoặc khung shared-memory nếu `box-mirror` đang chạy.
+- Ghi atomic (file tạm cùng thư mục + rename); thử lại fast socket tối đa 3 lần (giới hạn 5 giây), rồi fallback `screencap -p` với cùng phép scale và JPEG q85. Khi lỗi, file đích bị xoá để không nhầm khung hình cũ là ảnh mới.
 - Output: `Saved 1080x2340 screenshot -> out.jpg (225674 bytes)`.
 
 ---
