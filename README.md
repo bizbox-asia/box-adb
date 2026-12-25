@@ -1,20 +1,41 @@
+<div align="center">
+
 # box-adb
 
-**ADB, rewritten in Rust. Up to 823× faster.**
+**High-speed Rust Android automation core and 31-tool MCP server built directly on the ADB protocol and the on-device BoxLens agent.**
 
-> Yes, the benchmark is unfair. So is waiting 2.4 seconds for a UI dump.
+*ADB, rewritten in Rust — built to run on Android's own signals, with zero per-command process spawns and zero blind sleeps.*
+
+[![Rust](https://img.shields.io/badge/Rust-1.88%2B-000000?style=flat&logo=rust&logoColor=white)](Cargo.toml) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-31_tools-8A2BE2?style=flat)](#mcp-server) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#quick-start) [![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat&logo=android&logoColor=white)](docs/BOXLENS.md) [![ADB](https://img.shields.io/badge/ADB-Protocol-00ADD8?style=flat)](docs/CLI_MATRIX.md) [![BoxLens](https://img.shields.io/badge/BoxLens-UI_protocol-FF6B35?style=flat)](docs/BOXLENS.md)
+
+[Why box-adb?](#why-box-adb) · [Benchmarks](#benchmark) · [Features](#released-features) · [Quick Start](#quick-start) · [MCP Server](#mcp-server) · [BoxLens UI](docs/BOXLENS.md) · [31 MCP Tools](docs/MCP_TOOLS.md)
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
 **English** · [Tiếng Việt](docs/vi/README.vi.md) · [简体中文](docs/zh-CN/README.zh-CN.md) · [繁體中文 (香港)](docs/zh-HK/README.zh-HK.md) · [日本語](docs/ja/README.ja.md) · [한국어](docs/ko/README.ko.md) · [Русский](docs/ru/README.ru.md) · [Español](docs/es/README.es.md) · [Português](docs/pt-BR/README.pt-BR.md) · [Bahasa Indonesia](docs/id/README.id.md) · [Français](docs/fr/README.fr.md) · [Deutsch](docs/de/README.de.md) · [हिन्दी](docs/hi/README.hi.md) · [العربية](docs/ar/README.ar.md) · [ไทย](docs/th/README.th.md) · [Changelog](docs/CHANGELOG.md)
 
+</div>
+
 ![box-adb — We Rewrote ADB in Rust. Up to 823× Faster.](pr-images/box-adb-pr-1-benchmark_en.png)
 
-## What is box-adb?
+---
+
+## Why box-adb?
+
+A single static Rust binary talking **ADB** directly to the Android ADB server and an on-device Rust agent over **BoxLens** — built for AI agents, teams and latency-critical Android automation:
+
+- **Warm connections, not process spawns** — a resident daemon, persistent agent sessions and shared-memory frames replace launching `adb` for every command.
+- **See and act on the real screen** — BoxLens returns every visible window with full node attributes; find, tap, type, scroll and verify semantically instead of guessing coordinates.
+- **AI-agent native** — 31 MCP tools over stdio JSON-RPC, multi-device `serial` routing, composite selectors, delta snapshots and one-call `box_ui_act` with built-in wait/verify.
+- **Rust from host to device** — the library, CLI, MCP server, mirror and the on-device agent (JNI, UI walk, input, media, shell) are all Rust; no legacy Java automation loop.
+- **Vietnamese and emoji input that survives** — direct UTF-8 injection with zero Telex keyboard mangling.
+- **Drop-in for ADB habits** — `init zsh|bash|powershell`, aliases (`pixel5`, `zfold3`), `-s`/`-d`/`-e` targeting, wireless pairing, direct USB discovery, `push`/`pull`/`ls`, `install`, `upgrade-agent`.
+- **One toolkit, every front end** — `box-adb` CLI, the MCP server, the Rust library and `box-mirror` (video, audio, input, two-way clipboard, recording, keymaps) share the same behavior.
+- **Cross-platform hosts, real devices** — macOS, Linux and Windows; Android 9+ devices including Pixel 5 (Android 14) and Galaxy Z Fold 3 (Android 15).
 
 `box-adb` is a pure-Rust ADB client and device automation toolkit. It speaks the standard ADB protocol through the ADB server already running on your machine (`127.0.0.1:5037`) — it does not replace the daemon — and ships in four shapes: a Rust library, a host CLI, an MCP server for AI agents, and a screen mirror.
 
-It is built for teams that drive real Android phones from a Mac: Pixel 5 (`redfin`, Android 14) and Galaxy Z Fold 3 (`q2q`, Android 15).
+It is built for teams that drive real Android phones from macOS, Linux or Windows: Pixel 5 (`redfin`, Android 14) and Galaxy Z Fold 3 (`q2q`, Android 15).
 
 ## Highlights
 
@@ -45,6 +66,8 @@ It is built for teams that drive real Android phones from a Mac: Pixel 5 (`redfi
 - **AI-agent native (31 MCP tools)** — stdio JSON-RPC server with multi-device `serial` routing and `BOX_REMOTE_READ_ONLY_SHELL` safety lock.
 
 ## Benchmark
+
+> Yes, the benchmark is unfair. So is waiting 2.4 seconds for a UI dump.
 
 Measured live over USB on **Galaxy Z Fold 3 (Android 15)** and **Pixel 5 (Android 14)** on 2026-12-21. Lower is better. Full single-device and dual-device tables: [`BENCHMARK.md`](docs/BENCHMARK.md) · [`BENCHMARK.vi.md`](docs/vi/BENCHMARK.vi.md).
 
@@ -185,7 +208,7 @@ When upgrading a device that has an older Box agent running, close the legacy mi
 
 ## MCP server
 
-The MCP server exposes **31 tools** (full reference with parameters: [`MCP_TOOLS.md`](MCP_TOOLS.md)):
+The MCP server exposes **31 tools** (full reference with parameters: [`MCP_TOOLS.md`](docs/MCP_TOOLS.md)):
 
 - **Devices** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
 - **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`

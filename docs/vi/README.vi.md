@@ -1,20 +1,41 @@
+<div align="center">
+
 # box-adb
 
-**ADB viết lại bằng Rust. Nhanh hơn tới 823 lần.**
+**Lõi tự động hoá Android viết bằng Rust, tốc độ cao, kèm MCP server 31 công cụ nói trực tiếp giao thức ADB và agent BoxLens trên thiết bị.**
 
-> Đúng, benchmark không công bằng. Chờ 2.4 giây để đọc cây UI cũng vậy.
+*ADB viết lại bằng Rust — chạy trên chính tín hiệu của Android, không khởi động tiến trình cho mỗi lệnh và không sleep mù.*
+
+[![Rust](https://img.shields.io/badge/Rust-1.88%2B-000000?style=flat&logo=rust&logoColor=white)](../../Cargo.toml) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](../../LICENSE) [![MCP](https://img.shields.io/badge/MCP-31_tools-8A2BE2?style=flat)](#mcp-server) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#bắt-đầu-nhanh) [![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat&logo=android&logoColor=white)](BOXLENS.vi.md) [![ADB](https://img.shields.io/badge/ADB-Protocol-00ADD8?style=flat)](CLI_MATRIX.vi.md) [![BoxLens](https://img.shields.io/badge/BoxLens-UI_protocol-FF6B35?style=flat)](BOXLENS.vi.md)
+
+[Vì sao box-adb?](#vì-sao-box-adb) · [Benchmark](#benchmark) · [Tính năng](#tính-năng-đã-phát-hành) · [Bắt đầu nhanh](#bắt-đầu-nhanh) · [MCP server](#mcp-server) · [BoxLens UI](BOXLENS.vi.md) · [31 công cụ MCP](../MCP_TOOLS.md)
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `31 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
 
 [English](../../README.md) · **Tiếng Việt** · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Русский](../ru/README.ru.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [हिन्दी](../hi/README.hi.md) · [العربية](../ar/README.ar.md) · [ไทย](../th/README.th.md) · [Changelog](CHANGELOG.vi.md)
 
+</div>
+
 ![box-adb — Viết lại ADB bằng Rust. Nhanh hơn tới 823 lần.](../../pr-images/box-adb-pr-1-benchmark_vi.png)
 
-## box-adb là gì?
+---
+
+## Vì sao box-adb?
+
+Một binary Rust tĩnh duy nhất nói chuyện **ADB** trực tiếp với ADB server trên máy và agent Rust trên thiết bị qua **BoxLens** — sinh ra cho AI agent, đội ngũ và tự động hoá Android cần độ trễ thấp:
+
+- **Kết nối nóng, không spawn tiến trình** — daemon thường trú, phiên agent bền và khung hình shared-memory thay cho việc khởi động `adb` ở mỗi lệnh.
+- **Nhìn và thao tác trên màn hình thật** — BoxLens trả về mọi cửa sổ đang hiển thị kèm đầy đủ thuộc tính node; tìm, tap, gõ, cuộn và xác minh theo ngữ nghĩa thay vì đoán toạ độ.
+- **Sinh ra cho AI agent** — 31 công cụ MCP qua stdio JSON-RPC, định tuyến đa thiết bị qua `serial`, selector tổ hợp, snapshot delta và `box_ui_act` một lệnh có sẵn chờ/xác minh.
+- **Rust từ host tới thiết bị** — thư viện, CLI, MCP server, mirror và agent trên máy (JNI, UI walk, input, media, shell) đều bằng Rust; không còn vòng lặp automation Java cũ.
+- **Gõ tiếng Việt có dấu & emoji chuẩn xác** — bơm thẳng UTF-8, không bị bàn phím Telex làm biến dạng.
+- **Thay thế thói quen dùng `adb`** — `init zsh|bash|powershell`, alias (`pixel5`, `zfold3`), target `-s`/`-d`/`-e`, pair Wi-Fi, dò USB trực tiếp, `push`/`pull`/`ls`, `install`, `upgrade-agent`.
+- **Một bộ công cụ, mọi mặt tiền** — CLI `box-adb`, MCP server, thư viện Rust và `box-mirror` (video, âm thanh, input, clipboard 2 chiều, quay màn hình, keymap) dùng chung hành vi.
+- **Chạy trên mọi nền tảng host, thiết bị thật** — macOS, Linux và Windows; thiết bị Android 9+ gồm Pixel 5 (Android 14) và Galaxy Z Fold 3 (Android 15).
 
 `box-adb` là ADB client thuần Rust kèm bộ công cụ điều khiển thiết bị Android. Nó nói chuyện với ADB Server đang chạy sẵn trên máy (`127.0.0.1:5037`) — không thay daemon — và có bốn hình thái: thư viện Rust, CLI trên máy host, MCP server cho AI agent, và chiếu màn hình.
 
-ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự án nhắm tới các đội điều khiển điện thoại Android thật từ Mac: Pixel 5 (`redfin`, Android 14) và Galaxy Z Fold 3 (`q2q`, Android 15).
+ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự án nhắm tới các đội điều khiển điện thoại Android thật từ macOS, Linux hoặc Windows: Pixel 5 (`redfin`, Android 14) và Galaxy Z Fold 3 (`q2q`, Android 15).
 
 ## Điểm chính
 
@@ -45,6 +66,8 @@ ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự �
 - **Sinh ra cho AI agent (31 công cụ MCP)** — server stdio JSON-RPC hỗ trợ đa thiết bị qua `serial` và khoá an toàn chỉ đọc (`BOX_REMOTE_READ_ONLY_SHELL`).
 
 ## Benchmark
+
+> Đúng, benchmark không công bằng. Chờ 2.4 giây để đọc cây UI cũng vậy.
 
 Đo thực tế qua USB trên **Galaxy Z Fold 3 (Android 15)** và **Pixel 5 (Android 14)** ngày 2026-12-21. Thấp hơn là tốt hơn. Bảng đầy đủ đơn máy và chạy song song 2 máy: [`BENCHMARK.vi.md`](BENCHMARK.vi.md) · [`BENCHMARK.md`](../BENCHMARK.md).
 
