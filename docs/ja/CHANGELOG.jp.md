@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v0.2.2 — 2026-12-25
 
 ### 新機能
 - **Rust 製デバイスエージェントとクライアント：** UI 自動化は Rust の `box-agent`（`crates/box-device-agent`）と `box-client`/`box-proto` で実行され、Java 層は `app_process` ブートストラップ、`UiAutomation`、アクセシビリティノードのファサードのみを担当します。`box-adb device upgrade-agent` で同梱エージェントを配備し、`upgrade-agent --rollback` で前のバージョンを復元できます。同梱バンドルは ARM64 と x86_64 のライブラリを含み、`ro.product.cpu.abi` に応じて選択します。
@@ -18,11 +18,14 @@
 - `box-mirror` の音声キャプチャはデフォルトでオフになりました。有効にするには `--audio` を指定します（`--no-audio` / `--no-audio-playback` はオフのまま）。
 - 検証用スクリプトを追加：`scripts/check-device-parity.py`、`scripts/ui-matrix.py`、`scripts/check-keyguard.py`、`scripts/bench-agent.sh`、`scripts/read-video-stream.py`、`scripts/box-emulator.sh`（軽量な AOSP API 31 x86_64 AVD）。
 - 常駐エージェント接続、差分更新、zero-fork daemon により、繰り返しの UI 読み取りと操作を高速化。
+- README（英語/ベトナム語）の冒頭にバッジ/クイックナビ付きヘッダーと簡潔な「Why box-adb?」セクションを追加。
 
 ### 修正
 - Android 12–15 の堅牢化：他のプロセスが `UiAutomation` を保持している場合や、`InputManagerGlobal`（Android 14 未満）などのオプション API がない場合でも、未処理の JNI 例外でエージェントが異常終了しなくなりました。`takeScreenshot()` の `Config#HARDWARE` ビットマップは `ARGB_8888` にコピーしてから処理します。
 - 新しく配備されたエージェントは旧エージェントから唯一の `UiAutomation` スロットを引き継ぎます。`ensure_ui_automation()` は明確なエラーを返して自動再接続し、クライアントとエージェント起動のタイムアウトは低速な端末・エミュレーターに対応しました。
 - Pixel 5（Android 14）で keyguard/PIN フローを検証：bouncer ダンプの `<password>` 伏せ字、キーパッドノードと注入キーコードによる解除、ロック/解除をまたいだキャッシュ/差分更新を確認。
+- `box-adb device screenshot` はアトミック書き込みになり、一時的な空フレームを最大 5 秒リトライし、`screencap -p` にフォールバックします（高速パスと同じ整数スケーリング、現在の物理ディスプレイを対象）。キャプチャ失敗時は宛先を削除し、古いスクリーンショットが新しいものと誤認されないようにします。MCP の `box_screenshot` もアトミック書き込みし、キャプチャ失敗時に宛先を削除します。
+- ターゲット解決は USB・mDNS・Wi-Fi `host:port` のシリアルを転送形態をまたいで照合し、オンラインのエントリを優先。トランスポートが不安定な alias のみフォールバックし（`-d`/`-e` を尊重）、stderr に警告します。
 
 ---
 

@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v0.2.2 — 2026-12-25
 
 ### 新功能
 - **Rust 设备端 agent 与客户端：** UI 自动化现由 Rust 的 `box-agent`（`crates/box-device-agent`）与 `box-client`/`box-proto` 驱动；Java 层仅保留 `app_process` 启动器、`UiAutomation` 与无障碍节点门面。`box-adb device upgrade-agent` 部署内置 agent，`upgrade-agent --rollback` 恢复上一版本；内置包同时包含 ARM64 和 x86_64 库，并按 `ro.product.cpu.abi` 选择。
@@ -18,11 +18,14 @@
 - `box-mirror` 默认关闭音频采集；传入 `--audio` 开启（`--no-audio` / `--no-audio-playback` 保持关闭）。
 - 新增验证脚本：`scripts/check-device-parity.py`、`scripts/ui-matrix.py`、`scripts/check-keyguard.py`、`scripts/bench-agent.sh`、`scripts/read-video-stream.py` 与 `scripts/box-emulator.sh`（轻量 AOSP API 31 x86_64 AVD）。
 - 通过常驻 agent 连接、增量更新和 zero-fork daemon 加快重复 UI 读取与操作。
+- README（英文/越南文）新增徽章/快速导航头部和精简的“Why box-adb?”小节。
 
 ### 修复
 - Android 12–15 加固：当其他进程占用 `UiAutomation` 或缺少可选 API（如 Android 14 之前的 `InputManagerGlobal`）时，未清除的 JNI 异常不再导致 agent 中止；`takeScreenshot()` 返回的 `Config#HARDWARE` 位图会先复制为 `ARGB_8888`。
 - 新 agent 会接手旧 agent 占用的唯一 `UiAutomation` 槽位；`ensure_ui_automation()` 返回明确错误并自动重连；客户端和 agent 启动超时适配慢速设备与模拟器。
 - 在 Pixel 5（Android 14）上验证 keyguard/PIN 流程：bouncer 输出 `<password>` 脱敏、通过键盘节点与注入数字键值解锁、锁屏/解锁期间缓存与增量更新正常。
+- `box-adb device screenshot` 改为原子写入，对瞬时空帧重试（最多 5 秒）并回退到 `screencap -p`（与快路径相同的整数缩放、按当前物理显示）；采集失败时删除目标文件，避免把旧截图误认为新截图。MCP `box_screenshot` 同样原子写入并在采集失败时删除目标文件。
+- 目标解析支持 USB、mDNS 和 Wi-Fi `host:port` 序列号跨传输形式匹配，优先在线条目；仅对传输易变的 alias 回退（遵守 `-d`/`-e`）并在 stderr 警告。
 
 ---
 

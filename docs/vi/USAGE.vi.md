@@ -107,7 +107,7 @@ box-adb -s pixel5 device dump-ui --refresh | head -5
 Ví dụ output thật:
 ```text
 $ box-adb --box-version
-box-adb 0.2.1
+box-adb 0.2.2
 
 $ box-adb agent-info
 agent-id=e763c3451f7d8e2760e7015b
@@ -691,7 +691,7 @@ Trên Windows dùng `/path/to/box-adb.exe`.
 
 - JSON-RPC 2.0 qua stdio; hỗ trợ cả JSON mỗi dòng (newline-delimited) lẫn framing `Content-Length: <n>`.
 - Method hỗ trợ: `initialize`, `ping`, `tools/list`, `tools/call` (các message không có `id` là notification, không trả lời).
-- `initialize` trả `protocolVersion: "2024-11-05"`, `capabilities: {"tools": {}}`, `serverInfo: {"name":"box-device-mcp","version":"0.2.1"}`.
+- `initialize` trả `protocolVersion: "2024-11-05"`, `capabilities: {"tools": {}}`, `serverInfo: {"name":"box-device-mcp","version":"0.2.2"}`.
 - `tools/call` trả `result.content[0].text` là JSON string; lỗi tool trả `isError: true` và text mô tả lỗi.
 
 Handshake thử nhanh:
@@ -700,7 +700,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | box-adb mcp
 ```
 Output:
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"box-device-mcp","version":"0.2.1"}}}
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"box-device-mcp","version":"0.2.2"}}}
 ```
 
 Gọi tool thật (ví dụ):

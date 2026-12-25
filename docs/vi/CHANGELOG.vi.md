@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v0.2.2 — 2026-12-25
 
 ### Tính năng mới
 - **Agent thiết bị và client bằng Rust:** tự động hoá UI nay chạy qua `box-agent` bằng Rust (`crates/box-device-agent`) cùng `box-client`/`box-proto`; lớp Java chỉ còn bootstrap `app_process` mỏng cho `UiAutomation` và node accessibility. `box-adb device upgrade-agent` triển khai agent đóng gói sẵn và `upgrade-agent --rollback` khôi phục bản trước; gói chứa cả thư viện ARM64 và x86_64, tự chọn theo `ro.product.cpu.abi`.
@@ -18,11 +18,14 @@
 - `box-mirror` mặc định tắt thu âm; thêm `--audio` để bật (`--no-audio` / `--no-audio-playback` giữ tắt).
 - Bộ script kiểm chứng mới: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` và `scripts/box-emulator.sh` (AVD AOSP API 31 x86_64 nhẹ).
 - Đọc UI và thao tác lặp lại nhanh hơn nhờ kết nối agent thường trú, delta update và daemon zero-fork.
+- README (EN/VI) mở đầu với header dạng badge + điều hướng nhanh và mục “Vì sao box-adb?” ngắn gọn.
 
 ### Sửa lỗi
 - Tăng độ ổn định Android 12–15: pending exception JNI không còn làm agent abort khi process khác giữ `UiAutomation` hoặc thiếu API tuỳ chọn như `InputManagerGlobal` (trước Android 14); bitmap `Config#HARDWARE` từ `takeScreenshot()` được copy sang `ARGB_8888`.
 - Agent mới tự bàn giao slot `UiAutomation` duy nhất từ agent cũ; `ensure_ui_automation()` báo lỗi rõ ràng và tự kết nối lại; timeout khởi động agent/client đủ cho thiết bị và emulator chậm.
 - Luồng keyguard/PIN đã kiểm chứng trên Pixel 5 (Android 14): dump bouncer với redaction `<password>`, mở khoá bằng node keypad và bằng keycode số, cache/delta cập nhật đúng khi khoá/mở khoá.
+- `box-adb device screenshot` ghi atomic, thử lại khung hình rỗng tạm thời (tối đa 5 giây) và fallback `screencap -p` với cùng phép scale số nguyên và chụp đúng display; khi lỗi sẽ xoá file đích để không nhầm khung hình cũ là ảnh mới. MCP `box_screenshot` cũng ghi atomic và xoá file đích khi capture lỗi.
+- Target resolution khớp serial USB, mDNS và Wi-Fi `host:port` khi đổi transport, ưu tiên entry đang online, chỉ fallback cho alias có serial transport-unstable (tôn trọng `-d`/`-e`) và cảnh báo ra stderr.
 
 ---
 

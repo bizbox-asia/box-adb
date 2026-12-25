@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v0.2.2 — 2026-12-25
 
 ### What's New
 - **Rust device agent and client:** UI automation now runs through the Rust `box-agent` (`crates/box-device-agent`) and `box-client`/`box-proto`; the Java layer is a thin `app_process` bootstrap for `UiAutomation` and the accessibility node facade. `box-adb device upgrade-agent` deploys the bundled agent and `upgrade-agent --rollback` restores the previous one; the bundle carries ARM64 and x86_64 libraries and picks one from `ro.product.cpu.abi`.
@@ -18,11 +18,14 @@
 - `box-mirror` audio capture is off by default; pass `--audio` to enable it (`--no-audio` / `--no-audio-playback` keep it off).
 - New verification scripts: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` and `scripts/box-emulator.sh` (lightweight AOSP API 31 x86_64 AVD).
 - Faster repeated UI reads and actions through persistent agent connections, delta updates and the zero-fork daemon.
+- README (EN/VI) now opens with a badge/quick-navigation header and a concise “Why box-adb?” section.
 
 ### Fixes
 - Android 12–15 hardening: pending JNI exceptions no longer abort the agent when another process holds `UiAutomation` or optional APIs such as `InputManagerGlobal` (pre-Android 14) are missing; `takeScreenshot()` hardware bitmaps are copied to `ARGB_8888`.
 - A newly deployed agent hands off the single `UiAutomation` slot from older agents; `ensure_ui_automation()` reports a clear error and reconnects automatically; client and agent startup timeouts accommodate slow devices and emulators.
 - Keyguard/PIN flow verified on Pixel 5 (Android 14): bouncer dump with `<password>` redaction, unlock via keypad nodes and injected digit keycodes, and cache/delta updates across lock/unlock.
+- `box-adb device screenshot` writes atomically, retries transient empty frames (bounded to 5 s) and falls back to `screencap -p` with the same integer scaling and display-aware capture; a failed capture removes the destination so a stale frame is never mistaken for a new one. MCP `box_screenshot` also writes atomically and removes the destination when capture fails.
+- Target resolution matches USB, mDNS and Wi-Fi `host:port` serials across transport changes, prefers an online entry, restricts stale-alias fallback to transport-unstable serials (honoring `-d`/`-e`) and warns on stderr.
 
 ---
 

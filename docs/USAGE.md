@@ -107,7 +107,7 @@ box-adb -s pixel5 device dump-ui --refresh | head -5
 Real output examples:
 ```text
 $ box-adb --box-version
-box-adb 0.2.1
+box-adb 0.2.2
 
 $ box-adb agent-info
 agent-id=e763c3451f7d8e2760e7015b
@@ -691,7 +691,7 @@ On Windows use `/path/to/box-adb.exe`.
 
 - JSON-RPC 2.0 over stdio; accepts both newline-delimited JSON and `Content-Length: <n>` framing.
 - Supported methods: `initialize`, `ping`, `tools/list`, `tools/call` (messages without `id` are notifications and get no reply).
-- `initialize` returns `protocolVersion: "2024-11-05"`, `capabilities: {"tools": {}}`, `serverInfo: {"name":"box-device-mcp","version":"0.2.1"}`.
+- `initialize` returns `protocolVersion: "2024-11-05"`, `capabilities: {"tools": {}}`, `serverInfo: {"name":"box-device-mcp","version":"0.2.2"}`.
 - `tools/call` returns `result.content[0].text` as a JSON string; tool errors return `isError: true` with an error message text.
 
 Quick handshake:
@@ -700,7 +700,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | box-adb mcp
 ```
 Output:
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"box-device-mcp","version":"0.2.1"}}}
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"box-device-mcp","version":"0.2.2"}}}
 ```
 
 Calling a real tool:
