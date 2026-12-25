@@ -22,16 +22,14 @@
 
 ## Why box-adb?
 
-A single static Rust binary talking **ADB** directly to the Android ADB server and an on-device Rust agent over **BoxLens** — built for AI agents, teams and latency-critical Android automation.
+A single static Rust binary talking **ADB** directly to the Android ADB server and an on-device Rust agent over **BoxLens** — built for AI agents and low-latency automation.
 
-- **Kill the per-command process spawn** — one warm daemon, persistent agent sessions and shared-memory frames: 3.82 ms UI snapshot, 1.51 ms 720p screenshot (up to 823× faster than `adb`/`scrcpy`).
-- **Kill coordinate guessing** — BoxLens returns every visible window with full node attributes; find, tap, type, scroll and verify by meaning in one round-trip.
-- **Built for AI agents** — 31 MCP tools over stdio JSON-RPC, multi-device `serial` routing, delta snapshots and one-call `box_ui_act` with built-in wait/verify.
-- **Vietnamese & emoji that survive** — direct UTF-8 injection, zero Telex keyboard mangling.
-- **Drop-in for your `adb` habits** — `init zsh|bash|powershell`, aliases, `-s`/`-d`/`-e`, `push`/`pull`, `install`, `upgrade-agent` — plus `box-mirror` (video, audio, input, clipboard, recording, keymaps) on macOS, Linux and Windows.
-- **Rust from host to device** — library, CLI, MCP server, mirror and the on-device agent (JNI, UI walk, input, media, shell) in one codebase; no legacy Java automation loop.
-
-`box-adb` speaks the standard ADB protocol through the ADB server already running on your machine (`127.0.0.1:5037`) — it does not replace the daemon — and ships as a Rust library, host CLI, 31-tool MCP server and screen mirror. Built for real phones: Pixel 5 (Android 14) and Galaxy Z Fold 3 (Android 15).
+- **No per-command process spawn** — warm daemon, persistent sessions, shared-memory frames: 3.82 ms UI snapshot, 1.51 ms 720p screenshot, up to 823× faster than `adb`/`scrcpy`.
+- **No coordinate guessing** — BoxLens exposes every visible window and node; find, tap, type and verify by meaning in one round-trip.
+- **Built for AI agents** — 31 MCP tools, multi-device routing, delta snapshots and one-call `box_ui_act` with wait/verify.
+- **Vietnamese & emoji input** — direct UTF-8 injection, no Telex mangling.
+- **Drop-in for `adb` habits** — keeps `adb`/`scrcpy` syntax, aliases and `-s`/`-d`/`-e`, plus `box-mirror` on macOS, Linux and Windows.
+- **Rust from host to device** — one codebase from CLI and MCP server to the on-device agent; no legacy Java loop.
 
 ## Highlights
 

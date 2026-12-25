@@ -22,16 +22,14 @@
 
 ## Vì sao box-adb?
 
-Một binary Rust tĩnh duy nhất nói chuyện **ADB** trực tiếp với ADB server trên máy và agent Rust trên thiết bị qua **BoxLens** — sinh ra cho AI agent, đội ngũ và tự động hoá Android cần độ trễ thấp.
+Một binary Rust tĩnh duy nhất nói **ADB** trực tiếp với ADB server và agent Rust trên thiết bị qua **BoxLens** — cho AI agent và tự động hoá độ trễ thấp.
 
-- **Hết cảnh khởi động tiến trình mỗi lệnh** — một daemon thường trú, phiên agent bền và khung hình shared-memory: snapshot UI 3.82 ms, ảnh 720p 1.51 ms (nhanh hơn `adb`/`scrcpy` tới 823 lần).
-- **Hết đoán toạ độ** — BoxLens trả về mọi cửa sổ đang hiển thị kèm đầy đủ thuộc tính node; tìm, tap, gõ, cuộn và xác minh theo ngữ nghĩa trong một lần gọi.
-- **Sinh ra cho AI agent** — 31 công cụ MCP qua stdio JSON-RPC, định tuyến đa thiết bị qua `serial`, snapshot delta và `box_ui_act` một lệnh có sẵn chờ/xác minh.
-- **Tiếng Việt & emoji không bị biến dạng** — bơm thẳng UTF-8, không qua bàn phím Telex.
-- **Thay thế `adb` không cần đổi thói quen** — `init zsh|bash|powershell`, alias, `-s`/`-d`/`-e`, `push`/`pull`, `install`, `upgrade-agent` — kèm `box-mirror` (video, âm thanh, input, clipboard, quay màn hình, keymap) trên macOS, Linux và Windows.
-- **Rust từ host tới thiết bị** — thư viện, CLI, MCP server, mirror và agent trên máy (JNI, UI walk, input, media, shell) trong cùng một codebase; không còn vòng lặp automation Java cũ.
-
-`box-adb` nói chuyện theo giao thức ADB chuẩn qua ADB server đang chạy sẵn trên máy (`127.0.0.1:5037`) — không thay daemon — và phát hành dưới dạng thư viện Rust, CLI, MCP server 31 công cụ và trình chiếu màn hình. Tối ưu cho điện thoại thật: Pixel 5 (Android 14) và Galaxy Z Fold 3 (Android 15).
+- **Không khởi động tiến trình mỗi lệnh** — daemon thường trú, khung hình shared-memory: snapshot UI 3.82 ms, ảnh 720p 1.51 ms, nhanh hơn `adb`/`scrcpy` tới 823 lần.
+- **Không đoán toạ độ** — BoxLens trả về mọi cửa sổ và node; tìm, tap, gõ và xác minh theo ngữ nghĩa trong một lần gọi.
+- **Cho AI agent** — 31 công cụ MCP, định tuyến đa thiết bị, snapshot delta và `box_ui_act` kèm chờ/xác minh.
+- **Tiếng Việt & emoji** — bơm thẳng UTF-8, không bị Telex làm biến dạng.
+- **Thay thế `adb` không cần đổi thói quen** — giữ cú pháp `adb`/`scrcpy`, alias, `-s`/`-d`/`-e`, kèm `box-mirror` trên macOS/Linux/Windows.
+- **Rust từ host tới thiết bị** — một codebase từ CLI, MCP server tới agent trên máy; không còn vòng lặp Java cũ.
 
 ## Điểm chính
 
