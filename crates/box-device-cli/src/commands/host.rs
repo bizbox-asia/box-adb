@@ -68,7 +68,47 @@ pub(crate) fn run(
                 .exec_out_stream(&serial, &command, &mut stdout)
                 .map_err(|error| error.to_string())?;
         }
+        "mdns" => {
+            let mut out = String::new();
+            run_mdns(client, args, &mut out)?;
+            print!("{out}");
+        }
         _ => unreachable!("routed by dispatcher: {cmd}"),
+    }
+    Ok(())
+}
+
+/// Run `mdns services` or `mdns check`, appending adb-compatible output to `out`.
+pub(crate) fn run_mdns(
+    client: &AdbClient,
+    args: &[String],
+    out: &mut String,
+) -> Result<(), String> {
+    let sub = args
+        .get(1)
+        .map(String::as_str)
+        .ok_or_else(|| "mdns requires an argument".to_owned())?;
+    if !matches!(sub, "services" | "check") {
+        return Err(format!("unknown mdns command [{sub}]"));
+    }
+    if args.len() != 2 {
+        return Err(format!("mdns {sub} doesn't take any arguments"));
+    }
+    match sub {
+        "services" => {
+            // adb prints the header before querying, then prints the server's
+            // length-prefixed list followed by a newline.
+            out.push_str("List of discovered mdns services\n");
+            let services = client.mdns_services().map_err(|error| error.to_string())?;
+            out.push_str(&services);
+            out.push('\n');
+        }
+        "check" => {
+            let check = client.mdns_check().map_err(|error| error.to_string())?;
+            out.push_str(&check);
+            out.push('\n');
+        }
+        _ => unreachable!("validated mdns subcommand"),
     }
     Ok(())
 }

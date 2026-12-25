@@ -4,7 +4,7 @@
 
 > **BoxLens UI** is box-adb's lens into the Android screen: it turns everything currently displayed into a structured, multi-window UI tree with full attributes — so you and AI agents can read state, find buttons in plain language, act semantically and verify the result.
 >
-> Brand: **BizBox BoxLens**. BoxLens is box-adb's own UI protocol, completely separate from Android's `uiautomator` / `uiautomator2`.
+> BoxLens is box-adb's own UI protocol, completely separate from Android's `uiautomator` / `uiautomator2`.
 
 Related docs:
 - [`USAGE.md`](USAGE.md) — complete guide for `box-adb`, `box-mirror`, MCP

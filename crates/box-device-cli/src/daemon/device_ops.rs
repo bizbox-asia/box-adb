@@ -127,6 +127,7 @@ pub(crate) fn run_device_in_daemon(
         "get-state" | "get-serialno" | "get-devpath" => {
             host::run_host_query(state, cmd, global_target, &aliases, &mut out, parsed.host_transport)?
         }
+        "mdns" => crate::commands::run_mdns(&state.adb, args, &mut out)?,
         wait if crate::commands::parse_wait_command(wait).is_some() => {
             host::run_wait(state, wait, global_target, &aliases, &mut out, parsed.host_transport)?
         }

@@ -37,6 +37,23 @@ impl AdbClient {
         read_len_string(&mut stream)
     }
 
+    /// List discovered ADB mDNS services (`host:mdns:services`).
+    ///
+    /// The ADB server returns one `instance\tservice_type\tip:port` line per
+    /// discovered service, matching `adb mdns services`.
+    pub fn mdns_services(&self) -> Result<String, AdbError> {
+        let mut stream = self.open_stream()?;
+        Self::send_cmd(&mut stream, "host:mdns:services")?;
+        read_len_string(&mut stream)
+    }
+
+    /// Check the ADB server's mDNS discovery stack (`host:mdns:check`).
+    pub fn mdns_check(&self) -> Result<String, AdbError> {
+        let mut stream = self.open_stream()?;
+        Self::send_cmd(&mut stream, "host:mdns:check")?;
+        read_len_string(&mut stream)
+    }
+
     /// Restart adbd in TCP mode on `port` (`tcpip:<port>`), for wireless connections.
     pub fn tcpip(&self, serial: &str, port: u16) -> Result<String, AdbError> {
         if port == 0 {

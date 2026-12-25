@@ -93,6 +93,25 @@ fn host_queries_use_serial_and_transport_prefixes() {
     }
 }
 
+#[test]
+fn mdns_services_queries_the_host_service() {
+    let response = "adb-R58M12345AB-xY9zQ1\t_adb-tls-connect._tcp\t192.168.1.10:37000\n\
+                    adb-R58M12345AB-xY9zQ1\t_adb-tls-pairing._tcp\t192.168.1.10:37001\n";
+    let (addr, server) = serve_query("host:mdns:services", response);
+    let client = AdbClient::new(addr).unwrap();
+    assert_eq!(client.mdns_services().unwrap(), response);
+    server.join().unwrap();
+}
+
+#[test]
+fn mdns_check_queries_the_host_service() {
+    let response = "mdns daemon version [Openscreen discovery 0.0.0]";
+    let (addr, server) = serve_query("host:mdns:check", response);
+    let client = AdbClient::new(addr).unwrap();
+    assert_eq!(client.mdns_check().unwrap(), response);
+    server.join().unwrap();
+}
+
 fn watcher_server(frames: &'static [&'static str]) -> (String, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();

@@ -233,3 +233,82 @@ fn shell_pty_flags_reach_the_device() {
     );
     server.join().unwrap();
 }
+
+#[test]
+fn mdns_services_matches_adb_output() {
+    let services = "adb-R58M12345AB-xY9zQ1\t_adb-tls-connect._tcp\t192.168.1.10:37000\n\
+                    adb-R58M12345AB-xY9zQ1\t_adb-tls-pairing._tcp\t192.168.1.10:37001\n";
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = format!("tcp:{}", listener.local_addr().unwrap());
+    let server = serve_script(
+        listener,
+        vec![vec![("host:mdns:services", okay_string(services))]],
+    );
+    let home = TempDir::new("mdns-services");
+
+    let output = run_box(&home, &socket, &["mdns", "services"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("List of discovered mdns services\n{services}\n")
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn mdns_services_prints_only_the_header_when_nothing_is_advertised() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = format!("tcp:{}", listener.local_addr().unwrap());
+    let server = serve_script(
+        listener,
+        vec![vec![("host:mdns:services", okay_string(""))]],
+    );
+    let home = TempDir::new("mdns-services-empty");
+
+    let output = run_box(&home, &socket, &["mdns", "services"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "List of discovered mdns services\n\n"
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn mdns_check_matches_adb_output() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = format!("tcp:{}", listener.local_addr().unwrap());
+    let server = serve_script(
+        listener,
+        vec![vec![(
+            "host:mdns:check",
+            okay_string("mdns daemon version [Openscreen discovery 0.0.0]"),
+        )]],
+    );
+    let home = TempDir::new("mdns-check");
+
+    let output = run_box(&home, &socket, &["mdns", "check"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "mdns daemon version [Openscreen discovery 0.0.0]\n"
+    );
+    server.join().unwrap();
+}

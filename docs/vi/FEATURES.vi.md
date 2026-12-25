@@ -19,7 +19,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 
 | Nhóm | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
-| Thiết bị & kết nối | 7 | 3 | 0 |
+| Thiết bị & kết nối | 8 | 2 | 0 |
 | Tự động hoá UI | 10 | 1 | 0 |
 | Ghi & phát lại | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
@@ -38,7 +38,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Dò USB trực tiếp không cần ADB server
 - [x] ✅ Daemon thường trú + tích hợp shell zero-fork (`init zsh|bash|powershell`)
 - [x] ✅ `tcpip` / `usb` toggle (chuyển thiết bị USB sang TCP và ngược lại)
-- [ ] ⬜ `mdns services` discovery
+- [x] ✅ `mdns services` discovery
 - [x] ✅ `wait-for-*` theo state/transport
 - [x] ✅ `get-state` / `get-serialno` / `get-devpath`
 
@@ -127,7 +127,7 @@ Xếp theo giá trị với dự án này, không theo độ phổ biến upstre
 | # | Tính năng | Nguồn | Vì sao quan trọng | Trạng thái | Ưu tiên | Effort | Rủi ro |
 | ---: | :--- | :---: | :--- | :---: | :---: | :---: | :---: |
 | 1 | `wait-for-*` (device/recovery/usb/local/any) + `get-state`/`get-serialno`/`get-devpath` | adb | Nền tảng cho scripting/CI; kết hợp tự nhiên với `--direct-usb` và cache thiết bị của daemon | ✅ | **P1** | S | Thấp |
-| 2 | `tcpip <port>` / `usb` toggle + `mdns services` | adb | Wireless đã xong một nửa (pair/connect); cần thêm discovery và chuyển ngược lại | ⬜ | **P1** | S | Thấp |
+| 2 | `tcpip <port>` / `usb` toggle + `mdns services` | adb | Wireless đã xong một nửa (pair/connect); cần thêm discovery và chuyển ngược lại | ✅ | **P1** | S | Thấp |
 | 3 | `exec-out` + cờ pty cho shell (`-t`, `-T`, `-n`) | adb | Output an toàn cho dữ liệu nhị phân, tránh PTY chèn newline; hữu ích cho screenshot/tar/forensics | ✅ | **P1** | S–M | Thấp |
 | 4 | `reboot [bootloader\|recovery\|sideload]` + wait-for-reboot | adb | Tự động hoá vòng đời thiết bị; cần cho nâng cấp agent/CI | ⬜ | **P2** | S | Trung bình |
 | 5 | `--otg` + input UHID (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Điều khiển không cần adb/debugging; dùng được trên máy bị khoá | ⬜ | **P2** | M | Thấp |

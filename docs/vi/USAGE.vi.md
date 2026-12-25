@@ -43,7 +43,7 @@ AI agent / terminal
 
 ### Giao thức UI BoxLens
 
-**BoxLens** (thương hiệu **BizBox BoxLens**) là giao thức snapshot cây UI riêng của box-adb, do `box-agent` (Rust) phục vụ. Tên này tách hẳn khỏi `uiautomator` / `uiautomator2` của Android. Một snapshot BoxLens gồm metadata đa cửa sổ (type, layer, bounds, active/focused, title) và toàn bộ cây node (class, enabled, editable, password, path, actions). Host giữ một mirror BoxLens cho mỗi thiết bị, áp delta dạng splice (`UiDelta`) và invalidate theo sự kiện accessibility. Payload P5UI v1 cũ vẫn đọc được; marker/version của wire format là chi tiết nội bộ (`BOX_LENS_MARKER`, `BOX_LENS_WIRE_VERSION`).
+**BoxLens** là giao thức snapshot cây UI riêng của box-adb, do `box-agent` (Rust) phục vụ. Tên này tách hẳn khỏi `uiautomator` / `uiautomator2` của Android. Một snapshot BoxLens gồm metadata đa cửa sổ (type, layer, bounds, active/focused, title) và toàn bộ cây node (class, enabled, editable, password, path, actions). Host giữ một mirror BoxLens cho mỗi thiết bị, áp delta dạng splice (`UiDelta`) và invalidate theo sự kiện accessibility. Payload P5UI v1 cũ vẫn đọc được; marker/version của wire format là chi tiết nội bộ (`BOX_LENS_MARKER`, `BOX_LENS_WIRE_VERSION`).
 
 ### On-device agent (`box-agent`)
 - Gồm `classes.dex` (bootstrap Java mỏng: `main`, `UiAutomation`, node facade `AccessibilityNodeInfo`) và thư viện native Rust.
@@ -194,6 +194,10 @@ box-adb device usb pixel5
 # Dạng top-level tương thích adb
 box-adb tcpip 5555
 box-adb usb
+
+# Dò thiết bị quảng bá qua mDNS (output tương thích adb)
+box-adb mdns services
+box-adb mdns check
 ```
 
 ---
@@ -218,7 +222,7 @@ box-adb [-s <target>] device <lệnh> [tham số...] [target]
 | Ứng dụng & shell | `apps`, `launch`, `force-stop` (alias `stop`), `install`, `uninstall`, `shell`, `logcat` |
 | File & cổng | `ls`, `pull`, `push`, `forward`/`forwards`/`kill-forward`, `reverse`/`reverses`/`kill-reverse` |
 | Thiết bị & kết nối | `devices`, `status`, `alias`, `pair`, `connect`, `disconnect`, `tcpip`, `usb` |
-| Host queries | `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `exec-out` |
+| Host queries | `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `exec-out`, `mdns services` |
 | Agent & cache | `upgrade-agent [--rollback]`, `ui-mirror [status\|invalidate]` (daemon fast path) |
 
 ---
@@ -566,7 +570,10 @@ box-adb -s pixel5 wait-for-usb-device
 box-adb -s pixel5 wait-for-disconnect
 box-adb -s pixel5 shell -T -n 'getprop ro.product.model'
 box-adb -s pixel5 shell -t 'echo interactive'
+box-adb mdns services
+box-adb mdns check
 ```
+- `mdns services` in `List of discovered mdns services` rồi tới các dòng `instance\tservice_type\tip:port` từ ADB server, khớp định dạng `adb mdns services`; `mdns check` kiểm tra mDNS daemon.
 - `wait-for-[<transport>-]<state>`: `transport` = `any`, `usb`, `local`; `state` = `device`, `recovery`, `sideload`, `bootloader`, `rescue`, `disconnect` (có thể nối thêm command phía sau để chạy khi wait xong).
 - `shell -t` (một lần chỉ xin PTY nếu stdin là terminal; hai lần `-t -t` ép PTY), `-T` tắt PTY, `-n` đóng stdin.
 - Plain `box-adb shell "<cmd>"` (không có cờ PTY) đi qua Platform Tools `adb` như bình thường. Dùng `box-adb -s <target> shell -T -n "<cmd>"` khi script cần `shell,v2` native không PTY.

@@ -23,6 +23,7 @@ pub(crate) fn box_help() {
            box-adb -s <alias> <adb-cmd>      Auto-resolves saved device aliases before calling adb\n  \
            box-adb -s <target> device|mirror Target a device before device/mirror subcommands\n  \
            box-adb tcpip [port] | usb       Switch adbd to TCP (wireless) or USB mode natively\n  \
+           box-adb mdns services|check       List discovered ADB mDNS services or check the mDNS daemon\n  \
            box-adb wait-for-<state>         Wait natively for device/recovery/sideload/bootloader/rescue/disconnect\n  \
            box-adb get-state|get-serialno|get-devpath\n  \
                                     Query the selected device natively (supports -s, -d, -e)\n  \

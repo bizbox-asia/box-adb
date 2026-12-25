@@ -173,8 +173,10 @@ fn run_with_prog_inner(
     }
     .map_err(|e| e.to_string())?;
 
-    let is_host_command = matches!(cmd, "get-state" | "get-serialno" | "get-devpath" | "exec-out")
-        || commands::parse_wait_command(cmd).is_some();
+    let is_host_command = matches!(
+        cmd,
+        "get-state" | "get-serialno" | "get-devpath" | "exec-out" | "mdns"
+    ) || commands::parse_wait_command(cmd).is_some();
     if is_host_command {
         crate::server::ensure_adb_server(&client, box_adb::server_socket_is_explicit())?;
     }
@@ -201,7 +203,7 @@ fn run_with_prog_inner(
     }
 
     match cmd {
-        "get-state" | "get-serialno" | "get-devpath" | "exec-out" => commands::run_host(
+        "get-state" | "get-serialno" | "get-devpath" | "exec-out" | "mdns" => commands::run_host(
             &client,
             cmd,
             args,

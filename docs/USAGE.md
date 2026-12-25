@@ -43,7 +43,7 @@ AI agent / terminal
 
 ### BoxLens UI protocol
 
-**BoxLens** (brand: **BizBox BoxLens**) is box-adb's own UI snapshot protocol served by the Rust `box-agent`. It is named separately from Android's `uiautomator` / `uiautomator2` tools, which are unrelated. A BoxLens snapshot carries multi-window metadata (type, layer, bounds, active/focused, title) and the full node tree (class, enabled, editable, password, path, actions). The host can keep one BoxLens mirror per device, apply splice deltas (`UiDelta`) and invalidate on accessibility events. Legacy P5UI v1 payloads are still decoded; the wire marker and version are internal to the protocol (`BOX_LENS_MARKER`, `BOX_LENS_WIRE_VERSION`).
+**BoxLens** is box-adb's own UI snapshot protocol served by the Rust `box-agent`. It is named separately from Android's `uiautomator` / `uiautomator2` tools, which are unrelated. A BoxLens snapshot carries multi-window metadata (type, layer, bounds, active/focused, title) and the full node tree (class, enabled, editable, password, path, actions). The host can keep one BoxLens mirror per device, apply splice deltas (`UiDelta`) and invalidate on accessibility events. Legacy P5UI v1 payloads are still decoded; the wire marker and version are internal to the protocol (`BOX_LENS_MARKER`, `BOX_LENS_WIRE_VERSION`).
 
 ### On-device agent (`box-agent`)
 - Ships `classes.dex` (a thin Java bootstrap: `main`, `UiAutomation`, `AccessibilityNodeInfo` node facade) plus a Rust native library.
@@ -194,6 +194,10 @@ box-adb device usb pixel5
 # Top-level adb-compatible forms
 box-adb tcpip 5555
 box-adb usb
+
+# Discover devices advertised over mDNS (adb-compatible output)
+box-adb mdns services
+box-adb mdns check
 ```
 
 ---
@@ -218,7 +222,7 @@ box-adb [-s <target>] device <command> [arguments...] [target]
 | Apps & shell | `apps`, `launch`, `force-stop` (alias `stop`), `install`, `uninstall`, `shell`, `logcat` |
 | Files & ports | `ls`, `pull`, `push`, `forward`/`forwards`/`kill-forward`, `reverse`/`reverses`/`kill-reverse` |
 | Devices & connection | `devices`, `status`, `alias`, `pair`, `connect`, `disconnect`, `tcpip`, `usb` |
-| Host queries | `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `exec-out` |
+| Host queries | `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `exec-out`, `mdns services` |
 | Agent & cache | `upgrade-agent [--rollback]`, `ui-mirror [status\|invalidate]` (daemon fast path) |
 
 ---
@@ -566,7 +570,10 @@ box-adb -s pixel5 wait-for-usb-device
 box-adb -s pixel5 wait-for-disconnect
 box-adb -s pixel5 shell -T -n 'getprop ro.product.model'
 box-adb -s pixel5 shell -t 'echo interactive'
+box-adb mdns services
+box-adb mdns check
 ```
+- `mdns services` prints `List of discovered mdns services` followed by `instance\tservice_type\tip:port` lines from the ADB server, matching `adb mdns services`; `mdns check` queries the mDNS daemon.
 - `wait-for-[<transport>-]<state>`: `transport` = `any`, `usb`, `local`; `state` = `device`, `recovery`, `sideload`, `bootloader`, `rescue`, `disconnect` (a trailing command can be chained to run after the wait).
 - `shell -t` (one `-t` requests a PTY only if stdin is a terminal; `-t -t` forces one), `-T` disables the PTY, `-n` closes stdin.
 - Plain `box-adb shell "<cmd>"` (no PTY flags) goes through Platform Tools `adb` as usual. Use `box-adb -s <target> shell -T -n "<cmd>"` when a script needs native `shell,v2` without a PTY.

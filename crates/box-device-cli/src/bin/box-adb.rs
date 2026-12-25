@@ -317,8 +317,10 @@ fn main() {
 
 /// Commands implemented natively instead of delegated to Platform Tools.
 fn is_native_route(token: &str) -> bool {
-    matches!(token, "get-state" | "get-serialno" | "get-devpath" | "exec-out")
-        || token.starts_with("wait-for-")
+    matches!(
+        token,
+        "get-state" | "get-serialno" | "get-devpath" | "exec-out" | "mdns"
+    ) || token.starts_with("wait-for-")
 }
 
 /// The native client speaks TCP to the ADB server; Unix sockets stay with

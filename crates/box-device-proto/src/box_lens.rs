@@ -1,7 +1,7 @@
 //! BoxLens UI protocol (BizBox): multi-window tree snapshots, hierarchy and full
 //! node attributes.
 //!
-//! BoxLens is box-adb's own UI snapshot protocol (brand: **BizBox BoxLens**), served
+//! BoxLens is box-adb's own UI snapshot protocol, served
 //! by the Rust `box-agent`. The legacy P5UI v1 payload starts with a 16-bit node
 //! count (at most [`BOX_LENS_MAX_NODES`]), so its first byte is never
 //! [`BOX_LENS_MARKER`]. A BoxLens payload is:
