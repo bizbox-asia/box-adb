@@ -71,22 +71,35 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 The installer downloads the latest release, verifies SHA-256, installs `box-adb` + `box-mirror`, configures the shell (`PATH`, `eval "$(box-adb init ...)"`, `adb`/`scrcpy` aliases) and starts the daemon.
 
-### 2.2. Manual / offline install
+### 2.2. npm / npx install (Node.js 18+)
+```sh
+npx -y @bizbox/box-adb --box-version
+npx -y @bizbox/box-adb devices -l
+
+# or install globally
+npm install -g @bizbox/box-adb
+```
+- The main package `@bizbox/box-adb` selects the matching platform package (`darwin-x64`, `darwin-arm64`, `linux-x64`, `win32-x64`), each containing both `box-adb` and `box-mirror`.
+- Set `BOX_ADB_BIN` to override the resolved binary path.
+- To stage the packages locally after building the release archives: `node scripts/pack_npm.mjs` → `dist/npm/box-adb` and `dist/npm/box-adb-<platform>`.
+
+### 2.3. Manual / offline install
 - Download the archive for your OS from [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases), extract it alongside `LICENSE`, `NOTICE`, `README`.
 - On Windows use `box-adb.exe` / `box-mirror.exe`.
 - You can symlink `adb`, `scrcpy`, `box-device-cli`, `box-device-mcp`, `box-mirror` to `box-adb`; the binary selects its mode from the file name.
 - If Platform Tools `adb` is not in `PATH`, set `BOX_ADB_ADB_PATH=/path/to/adb`.
 - If `box-mirror` is not next to `box-adb` or in `PATH`, set `BOX_ADB_MIRROR_PATH`.
 
-### 2.3. Build from source (developers)
+### 2.4. Build from source (developers)
 ```sh
 scripts/build-box-adb-release.sh
 ```
 - Requires the Android SDK (`ANDROID_HOME` / `ANDROID_SDK_ROOT`), Android NDK (default `ndk/28.2.13676358`) and a Rust toolchain.
 - The script builds the agent for `aarch64-linux-android` and `x86_64-linux-android`, compiles the Java bootstrap into `classes.dex`, computes `agent-id`, embeds everything into the binary, and creates `dist/box-adb-<version>-<platform>.tar.gz` with `BUILD_INFO.txt` and a `.sha256` file.
 - Supported host targets: `macos-universal`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `x86_64-pc-windows-gnu`.
+- After the release archives exist, stage the npm packages with `node scripts/pack_npm.mjs` → `dist/npm/box-adb` and `dist/npm/box-adb-<platform>`. Publish the platform directories first, then the main `box-adb` directory.
 
-### 2.4. Device requirements
+### 2.5. Device requirements
 - Android 9+ (the agent is built with `min-api 28`).
 - **USB debugging** enabled, and accept the RSA prompt the first time the phone is plugged in.
 - Platform Tools `adb` for ADB-compatible commands: `box-adb device ...` uses the embedded agent (it does not fork the `adb` binary), but still needs a running ADB server to open forwards to the agent.

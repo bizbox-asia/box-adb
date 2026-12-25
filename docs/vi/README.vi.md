@@ -147,6 +147,21 @@ curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh
 
 </details>
 
+### Hoặc cài từ npm (Node.js 18+)
+
+Không cần Rust toolchain — package platform đã kèm cả `box-adb` và `box-mirror`:
+
+```sh
+npx -y @bizbox/box-adb --box-version
+npx -y @bizbox/box-adb devices -l
+
+# hoặc cài toàn cục
+npm install -g @bizbox/box-adb
+box-adb --box-version
+```
+
+Nền tảng hỗ trợ: macOS (`darwin-x64`, `darwin-arm64`), Linux (`linux-x64`) và Windows (`win32-x64`).
+
 ### Hoặc giao cho AI Agent tự cài
 
 Copy nguyên đoạn prompt dưới đây dán vào Claude Code, OpenCode, Cursor, Codex hoặc Antigravity:
@@ -215,6 +230,19 @@ MCP server mở **31 công cụ**:
 ```sh
 # Chạy MCP server qua stdio
 box-adb mcp
+```
+
+Hoặc đăng ký với MCP client bất kỳ qua `npx`:
+
+```json
+{
+  "mcpServers": {
+    "box-adb": {
+      "command": "npx",
+      "args": ["-y", "@bizbox/box-adb", "mcp"]
+    }
+  }
+}
 ```
 
 ## Dùng với a2a

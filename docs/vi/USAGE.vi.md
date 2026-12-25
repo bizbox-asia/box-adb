@@ -71,22 +71,35 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 Installer tải bản release mới nhất, kiểm tra SHA-256, cài `box-adb` + `box-mirror`, cấu hình shell (`PATH`, `eval "$(box-adb init ...)"`, alias `adb` / `scrcpy`) và khởi chạy daemon.
 
-### 2.2. Cài thủ công / offline
+### 2.2. Cài từ npm / npx (Node.js 18+)
+```sh
+npx -y @bizbox/box-adb --box-version
+npx -y @bizbox/box-adb devices -l
+
+# hoặc cài toàn cục
+npm install -g @bizbox/box-adb
+```
+- Package chính `@bizbox/box-adb` tự chọn package platform phù hợp (`darwin-x64`, `darwin-arm64`, `linux-x64`, `win32-x64`), mỗi package chứa cả `box-adb` và `box-mirror`.
+- Đặt `BOX_ADB_BIN` để ghi đè đường dẫn binary được chọn.
+- Sau khi đã build release archive, stage package local bằng `node scripts/pack_npm.mjs` → `dist/npm/box-adb` và `dist/npm/box-adb-<platform>`.
+
+### 2.3. Cài thủ công / offline
 - Tải archive cho hệ điều hành tại [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases), giải nén cùng `LICENSE`, `NOTICE`, `README`.
 - Trên Windows dùng `box-adb.exe` / `box-mirror.exe`.
 - Có thể tạo symlink `adb`, `scrcpy`, `box-device-cli`, `box-device-mcp`, `box-mirror` trỏ tới `box-adb`; binary tự nhận chế độ theo tên file.
 - Nếu Platform Tools `adb` không nằm trong `PATH`: đặt `BOX_ADB_ADB_PATH=/đường/dẫn/adb`.
 - Nếu `box-mirror` không nằm cạnh `box-adb` hoặc không trong `PATH`: đặt `BOX_ADB_MIRROR_PATH`.
 
-### 2.3. Build từ source (developer)
+### 2.4. Build từ source (developer)
 ```sh
 scripts/build-box-adb-release.sh
 ```
 - Cần Android SDK (`ANDROID_HOME` / `ANDROID_SDK_ROOT`), Android NDK (mặc định `ndk/28.2.13676358`) và Rust toolchain.
 - Script build agent cho `aarch64-linux-android` và `x86_64-linux-android`, biên dịch Java bootstrap → `classes.dex`, tính `agent-id`, nhúng vào binary, tạo package `dist/box-adb-<version>-<platform>.tar.gz` kèm `BUILD_INFO.txt` và file `.sha256`.
 - Các target host hỗ trợ: `macos-universal`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `x86_64-pc-windows-gnu`.
+- Sau khi có release archive, stage package npm bằng `node scripts/pack_npm.mjs` → `dist/npm/box-adb` và `dist/npm/box-adb-<platform>`. Publish các thư mục platform trước, rồi tới thư mục chính `box-adb`.
 
-### 2.4. Yêu cầu thiết bị
+### 2.5. Yêu cầu thiết bị
 - Android 9+ (agent được build với `min-api 28`).
 - Bật **USB debugging** và chấp nhận hộp thoại RSA khi cắm lần đầu.
 - Platform Tools `adb` cho các lệnh tương thích ADB: `box-adb device ...` dùng agent nhúng sẵn (không fork binary `adb`), nhưng vẫn cần ADB server đang chạy để mở forward tới agent.

@@ -1,0 +1,47 @@
+{
+  "name": "@bizbox/box-adb",
+  "version": "0.2.2",
+  "description": "High-speed Rust Android automation core and 31-tool MCP server built directly on the ADB protocol and the on-device BoxLens agent.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bizbox-asia/box-adb.git"
+  },
+  "homepage": "https://github.com/bizbox-asia/box-adb#readme",
+  "bugs": {
+    "url": "https://github.com/bizbox-asia/box-adb/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "android",
+    "adb",
+    "android-automation",
+    "ui-automation",
+    "boxlens",
+    "ai-agents",
+    "screen-mirror"
+  ],
+  "bin": {
+    "box-adb": "bin/box-adb.js"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@bizbox/box-adb-darwin-arm64": "0.2.2",
+    "@bizbox/box-adb-darwin-x64": "0.2.2",
+    "@bizbox/box-adb-linux-x64": "0.2.2",
+    "@bizbox/box-adb-win32-x64": "0.2.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

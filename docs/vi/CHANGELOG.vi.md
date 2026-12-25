@@ -19,6 +19,7 @@
 - Bộ script kiểm chứng mới: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` và `scripts/box-emulator.sh` (AVD AOSP API 31 x86_64 nhẹ).
 - Đọc UI và thao tác lặp lại nhanh hơn nhờ kết nối agent thường trú, delta update và daemon zero-fork.
 - README (EN/VI) mở đầu với header dạng badge + điều hướng nhanh và mục “Vì sao box-adb?” ngắn gọn.
+- Phân phối npm: package chính `@bizbox/box-adb` + các package platform (`@bizbox/box-adb-{darwin-x64,darwin-arm64,linux-x64,win32-x64}`) được stage bằng `scripts/pack_npm.mjs`; mỗi package platform chứa cả `box-adb` và `box-mirror`.
 
 ### Sửa lỗi
 - Tăng độ ổn định Android 12–15: pending exception JNI không còn làm agent abort khi process khác giữ `UiAutomation` hoặc thiếu API tuỳ chọn như `InputManagerGlobal` (trước Android 14); bitmap `Config#HARDWARE` từ `takeScreenshot()` được copy sang `ARGB_8888`.

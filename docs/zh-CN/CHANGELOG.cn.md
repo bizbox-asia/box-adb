@@ -19,6 +19,7 @@
 - 新增验证脚本：`scripts/check-device-parity.py`、`scripts/ui-matrix.py`、`scripts/check-keyguard.py`、`scripts/bench-agent.sh`、`scripts/read-video-stream.py` 与 `scripts/box-emulator.sh`（轻量 AOSP API 31 x86_64 AVD）。
 - 通过常驻 agent 连接、增量更新和 zero-fork daemon 加快重复 UI 读取与操作。
 - README（英文/越南文）新增徽章/快速导航头部和精简的“Why box-adb?”小节。
+- npm 分发：`@bizbox/box-adb` 启动包 + 平台包（`@bizbox/box-adb-{darwin-x64,darwin-arm64,linux-x64,win32-x64}`），由 `scripts/pack_npm.mjs` 生成；每个平台包包含 `box-adb` 与 `box-mirror`。
 
 ### 修复
 - Android 12–15 加固：当其他进程占用 `UiAutomation` 或缺少可选 API（如 Android 14 之前的 `InputManagerGlobal`）时，未清除的 JNI 异常不再导致 agent 中止；`takeScreenshot()` 返回的 `Config#HARDWARE` 位图会先复制为 `ARGB_8888`。

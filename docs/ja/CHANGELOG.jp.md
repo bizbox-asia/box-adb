@@ -19,6 +19,7 @@
 - 検証用スクリプトを追加：`scripts/check-device-parity.py`、`scripts/ui-matrix.py`、`scripts/check-keyguard.py`、`scripts/bench-agent.sh`、`scripts/read-video-stream.py`、`scripts/box-emulator.sh`（軽量な AOSP API 31 x86_64 AVD）。
 - 常駐エージェント接続、差分更新、zero-fork daemon により、繰り返しの UI 読み取りと操作を高速化。
 - README（英語/ベトナム語）の冒頭にバッジ/クイックナビ付きヘッダーと簡潔な「Why box-adb?」セクションを追加。
+- npm 配布：`@bizbox/box-adb` ランチャー + プラットフォームパッケージ（`@bizbox/box-adb-{darwin-x64,darwin-arm64,linux-x64,win32-x64}`）を `scripts/pack_npm.mjs` で生成。各プラットフォームパッケージに `box-adb` と `box-mirror` を同梱。
 
 ### 修正
 - Android 12–15 の堅牢化：他のプロセスが `UiAutomation` を保持している場合や、`InputManagerGlobal`（Android 14 未満）などのオプション API がない場合でも、未処理の JNI 例外でエージェントが異常終了しなくなりました。`takeScreenshot()` の `Config#HARDWARE` ビットマップは `ARGB_8888` にコピーしてから処理します。

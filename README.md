@@ -147,6 +147,21 @@ curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh
 
 </details>
 
+### Or install from npm (Node.js 18+)
+
+No Rust toolchain required — platform packages ship both `box-adb` and `box-mirror`:
+
+```sh
+npx -y @bizbox/box-adb --box-version
+npx -y @bizbox/box-adb devices -l
+
+# or install globally
+npm install -g @bizbox/box-adb
+box-adb --box-version
+```
+
+Supported platforms: macOS (`darwin-x64`, `darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`).
+
 ### Or let your AI Agent install it
 
 Copy and paste this prompt into Claude Code, OpenCode, Cursor, Codex, or Antigravity:
@@ -215,6 +230,19 @@ The MCP server exposes **31 tools** (full reference with parameters: [`MCP_TOOLS
 ```sh
 # Start MCP server over stdio
 box-adb mcp
+```
+
+Or register it with any MCP client via `npx`:
+
+```json
+{
+  "mcpServers": {
+    "box-adb": {
+      "command": "npx",
+      "args": ["-y", "@bizbox/box-adb", "mcp"]
+    }
+  }
+}
 ```
 
 ## Using with a2a

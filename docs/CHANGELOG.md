@@ -19,6 +19,7 @@
 - New verification scripts: `scripts/check-device-parity.py`, `scripts/ui-matrix.py`, `scripts/check-keyguard.py`, `scripts/bench-agent.sh`, `scripts/read-video-stream.py` and `scripts/box-emulator.sh` (lightweight AOSP API 31 x86_64 AVD).
 - Faster repeated UI reads and actions through persistent agent connections, delta updates and the zero-fork daemon.
 - README (EN/VI) now opens with a badge/quick-navigation header and a concise “Why box-adb?” section.
+- npm distribution: `@bizbox/box-adb` launcher + platform packages (`@bizbox/box-adb-{darwin-x64,darwin-arm64,linux-x64,win32-x64}`) staged by `scripts/pack_npm.mjs`; each platform package ships `box-adb` and `box-mirror`.
 
 ### Fixes
 - Android 12–15 hardening: pending JNI exceptions no longer abort the agent when another process holds `UiAutomation` or optional APIs such as `InputManagerGlobal` (pre-Android 14) are missing; `takeScreenshot()` hardware bitmaps are copied to `ARGB_8888`.
