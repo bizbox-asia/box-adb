@@ -216,23 +216,83 @@ fn opt_step1_daemon_loop_handles_ping_auth_version_devices_and_stop() {
     assert!(status.success());
 }
 
+#[cfg(target_os = "macos")]
+const FORBIDDEN_GUI_GPU_AUDIO_LIBS: &[&str] = &[
+    "AppKit.framework",
+    "Cocoa.framework",
+    "Metal.framework",
+    "QuartzCore.framework",
+    "VideoToolbox.framework",
+    "CoreAudio.framework",
+    "AudioUnit.framework",
+];
+
+#[cfg(target_os = "linux")]
+const FORBIDDEN_GUI_GPU_AUDIO_LIBS: &[&str] = &[
+    "libgtk-",
+    "libgdk-",
+    "libX11",
+    "libxcb",
+    "libwayland-client",
+    "libGL.so",
+    "libEGL.so",
+    "libGLES",
+    "libvulkan",
+    "libSDL2",
+    "libasound",
+    "libpulse",
+    "libjack",
+    "libpipewire",
+    "libopenal",
+];
+
+#[cfg(target_os = "macos")]
+fn linked_libraries() -> (&'static str, String) {
+    let out = Command::new("otool")
+        .args(["-L", BOX])
+        .output()
+        .expect("run otool -L");
+    assert!(
+        out.status.success(),
+        "otool -L failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (
+        "otool -L",
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn linked_libraries() -> (&'static str, String) {
+    if let Ok(out) = Command::new("ldd").arg(BOX).output()
+        && out.status.success()
+    {
+        return ("ldd", String::from_utf8_lossy(&out.stdout).into_owned());
+    }
+    let out = Command::new("readelf")
+        .args(["-d", BOX])
+        .output()
+        .expect("run ldd or readelf -d");
+    assert!(
+        out.status.success(),
+        "readelf -d failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (
+        "readelf -d",
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
 #[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn opt_step2_box_adb_does_not_link_gui_gpu_audio_frameworks() {
-    let out = Command::new("otool").args(["-L", BOX]).output().unwrap();
-    assert!(out.status.success());
-    let libs = String::from_utf8_lossy(&out.stdout);
-    for forbidden in [
-        "AppKit.framework",
-        "Cocoa.framework",
-        "Metal.framework",
-        "QuartzCore.framework",
-        "VideoToolbox.framework",
-        "CoreAudio.framework",
-        "AudioUnit.framework",
-    ] {
+    let (tool, libs) = linked_libraries();
+    for &forbidden in FORBIDDEN_GUI_GPU_AUDIO_LIBS {
         assert!(
             !libs.contains(forbidden),
-            "decoupled box-adb CLI must NOT link {forbidden}, otool -L:\n{libs}"
+            "decoupled box-adb CLI must NOT link {forbidden}, {tool}:\n{libs}"
         );
     }
 }
