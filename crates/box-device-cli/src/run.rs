@@ -215,8 +215,8 @@ fn run_with_prog_inner(
         "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
             commands::run_device(&client, args, global_target, &aliases, prog)?
         }
-        "dump-ui" | "find-text" | "act-text" | "force-stop" | "stop" | "push" | "screenshot" | "screencap"
-        | "tap" | "swipe" | "key" | "logcat" => {
+        "dump-ui" | "find-text" | "scroll-to-find" | "act-text" | "force-stop" | "stop" | "push"
+        | "screenshot" | "screencap" | "tap" | "swipe" | "key" | "logcat" => {
             commands::run_ui_input(&client, args, global_target, &aliases, prog)?
         }
         "forwards" | "forward" | "kill-forward" | "type" | "long-press" | "screen"
@@ -379,6 +379,12 @@ pub fn replay_actions(
                 summary.ok += 1;
                 summary.polls += outcome.polls;
                 summary.wait_ms += outcome.wait_ms;
+                summary.retries += outcome.attempts.saturating_sub(1);
+                match outcome.branch {
+                    Some(true) => summary.branches_then += 1,
+                    Some(false) => summary.branches_else += 1,
+                    None => {}
+                }
                 if outcome.waited {
                     summary.waits_ok += 1;
                 }
@@ -390,6 +396,12 @@ pub fn replay_actions(
                 summary.failed += 1;
                 summary.polls += failure.outcome.polls;
                 summary.wait_ms += failure.outcome.wait_ms;
+                summary.retries += failure.outcome.attempts.saturating_sub(1);
+                match failure.outcome.branch {
+                    Some(true) => summary.branches_then += 1,
+                    Some(false) => summary.branches_else += 1,
+                    None => {}
+                }
                 if failure.message.starts_with("wait timed out") {
                     summary.wait_timeouts += 1;
                 }

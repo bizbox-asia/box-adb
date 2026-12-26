@@ -216,7 +216,7 @@ box-adb [-s <target>] device <command> [arguments...] [target]
 
 | Group | Commands |
 | :--- | :--- |
-| UI automation | `dump-ui`, `find-text`, `tap-text`, `act-text` |
+| UI automation | `dump-ui`, `find-text`, `scroll-to-find`, `tap-text`, `act-text` |
 | Input | `tap`, `long-press`, `swipe`, `key`, `type`, `clipboard`, `screen` |
 | Screen capture | `screenshot` (alias `screencap`) |
 | Apps & shell | `apps`, `launch`, `force-stop` (alias `stop`), `install`, `uninstall`, `shell`, `logcat` |
@@ -288,6 +288,19 @@ Query interface:
 | `password=true\|false` | password field flag |
 
 > Note: there is no exact `id=` clause; use `id_suffix=` or `id_contains=`. Unknown clauses never match (for example `act-text 'id=com.android.systemui:id/key8' click` returns `ok=false node=-`; use `id_suffix=:id/key8`).
+
+#### `scroll-to-find` — find an off-screen node by scrolling
+```sh
+box-adb -s pixel5 device scroll-to-find 'text_contains=About phone'
+box-adb -s pixel5 device scroll-to-find 'id_suffix=save' --max-swipes 3 --direction up
+box-adb -s pixel5 device scroll-to-find 'text_contains=Comment' --direction=right --duration 250
+```
+- Syntax: `box-adb device scroll-to-find <selector> [--max-swipes N] [--direction up|down|left|right] [--duration MS] [--settle-ms MS] [serial_or_alias]`.
+- Re-reads the live UI tree via `findUiNode` before every search, and after each swipe; uses the largest scrollable node's bounds (or the content bounds as fallback) for the swipe gesture.
+- `--direction` is the direction the content moves: `down` (default) swipes the finger up to reveal content below; `up` swipes down; `right`/`left` scroll horizontally.
+- Defaults: `--max-swipes 5`, `--direction down`, `--duration 300`, `--settle-ms 200`.
+- Found output: `tap=(x, y) id="..." desc="..." text="..." clickable=true swipes=N on <serial>`.
+- No match: exits non-zero with `no UI node matches "..." after N swipe(s)` (or `(reached end after N swipe(s))` when the tree stops changing).
 
 #### `tap-text` — find and tap a node in one command
 ```sh
@@ -501,7 +514,7 @@ box-adb record clear
 - Default recording file: `~/.config/box-adb/actions.jsonl`; the on/off state lives in `~/.config/box-adb/record.conf`.
 - `BOX_ADB_RECORD=1|0|<path>` overrides the saved state for one command.
 - New recording files are created with `0600`; `record start` also tightens an existing file.
-- Each JSONL line is one `box-adb device ...` step: `argv`, `ok`, `ms`, `target` (`id`, `text`, `desc`, `bounds`), and optionally `wait` / `expect`, `timeout_ms`, `poll_ms`, `settle_ms`, `adb_server`, `adb_serial`.
+- Each JSONL line is one `box-adb device ...` step: `argv`, `ok`, `ms`, `target` (`id`, `text`, `desc`, `bounds`), and optionally `when` / `else`, `retries`, `wait` / `expect`, `timeout_ms`, `poll_ms`, `settle_ms`, `adb_server`, `adb_serial`.
 
 ### 7.2. Replay
 ```sh
@@ -530,9 +543,21 @@ box-adb replay demo.jsonl --json
   "settle_ms": 150
 }
 ```
-  - `wait` is polled before the action; on timeout the action is **skipped**.
-  - `expect` is polled after the action; a failure is reported and the action is **not** retried.
+  - `wait` is polled before each attempt; on timeout the action is **skipped**.
+  - `expect` is polled after the action; a failure is reported (and retried when `retries` is set).
   - Each condition may use `ui` (must be present) and/or `ui_absent` (must be absent) with a selector containing `id_suffix`, `text_contains`, `desc_contains`, `clickable` (or nested `all`). Defaults: `timeout_ms=5000`, `poll_ms=150`, `settle_ms=150`.
+- `when` / `else` branching and `retries`: a step may pick an alternative `argv` from a fresh UI read, and retry a failed execution/expectation. Every retry **re-reads the UI tree** and re-evaluates `when` and `wait` before re-acting (never reuses stale coordinates or state):
+```json
+{
+  "argv": ["tap-text", "id_suffix=login"],
+  "when": { "ui": { "text_contains": "Sign in" } },
+  "else": ["tap-text", "id_suffix=continue"],
+  "retries": 2,
+  "expect": { "ui_absent": { "text_contains": "Sign in" } }
+}
+```
+  - If `when` does not match and `else` is omitted, the step is skipped.
+  - `retries` is `0..=10` (default `0`). The replay summary reports `branches_then`, `branches_else` and `retries`.
 
 Quick example:
 ```sh
@@ -785,7 +810,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0"
 | `box_ui_snapshot` | `serial`, `refresh=false`, `delta=false`, `since` | `{"serial":"pixel5"}`<br>`{"serial":"pixel5","refresh":true}`<br>`{"serial":"pixel5","delta":true,"since":1}` |
 | `box_ui_find` | `query`*, `serial` | `{"query":"text_contains=Settings","serial":"pixel5"}` |
 | `box_ui_tap` | `id_suffix`, `id_contains`, `text_contains`, `desc_contains`, `class_contains`, `enabled` or `x`+`y`; `serial` | `{"text_contains":"Search","serial":"pixel5"}`<br>`{"x":540,"y":1200,"serial":"pixel5"}` |
-| `box_ui_act` | selector or `x`+`y`; `action` = `tap\|long_press\|wait` (default `tap`), `duration_ms=600`, `expect` = `change\|gone\|appeared\|package_change` (default `change`), `expect_text`, `timeout_ms=1500`, `poll_ms=100`, `include_snapshot=false`, `serial` | `{"text_contains":"Allow","action":"tap","expect":"appeared","expect_text":"Allow","serial":"pixel5"}` |
+| `box_ui_act` | selector or `x`+`y`; `action` = `tap\|long_press\|wait` (default `tap`), `duration_ms=600`, `expect` = `change\|gone\|appeared\|package_change` (default `change`), `expect_text`, `timeout_ms=1500`, `poll_ms=100`, `retries=0`, `include_snapshot=false`, `serial` | `{"text_contains":"Allow","action":"tap","expect":"appeared","expect_text":"Allow","serial":"pixel5"}`<br>`{"text_contains":"Like","expect":"gone","retries":1,"serial":"pixel5"}` |
 | `box_key` | `keycode`*, `modifiers` (`ctrl`/`shift`/`alt`/`meta`), `metastate`, `serial` | `{"keycode":4,"serial":"pixel5"}`<br>`{"keycode":29,"modifiers":["ctrl"],"serial":"pixel5"}` |
 | `box_text` | `text`*, `paste=true`, `clear_first=false`, `serial` | `{"text":"Xin chào 👋","serial":"pixel5"}` |
 | `box_swipe` | `direction` (`up\|down\|left\|right`) or `from`+`to` ({x,y}); `duration_ms=300`; `serial` | `{"direction":"up","serial":"pixel5"}`<br>`{"from":{"x":540,"y":1800},"to":{"x":540,"y":600},"duration_ms":300,"serial":"pixel5"}` |
@@ -798,8 +823,9 @@ Notes on `box_ui_snapshot`:
 
 Notes on `box_ui_act`:
 - Finds the node in the current snapshot (or uses coordinates), performs tap/long-press/wait, polls until the `expect` predicate holds, and returns a compact delta instead of full trees.
-- Reply fields: `action`, `expect`, `verified`, `polls`, `elapsed_ms`, `active_package`, `delta`, `target` (when a selector was used), `nodes` (when `include_snapshot: true`), `poll_error` (when polling failed).
+- Reply fields: `action`, `expect`, `verified`, `polls`, `attempts`, `elapsed_ms`, `active_package`, `delta`, `target` (when a selector was used), `nodes` (when `include_snapshot: true`), `poll_error` (when polling failed).
 - `timeout_ms` must be in `1..=10000`, `poll_ms` in `20..=1000` and not greater than `timeout_ms`.
+- `retries` (`0..=5`, default `0`) retries an attempt that did not find the selector or did not verify the expectation. Before every retry `box_ui_act` reads a **fresh** UI snapshot (`refresh=true`), re-resolves the selector and acts on the new coordinates.
 - When `action` != `wait`, a selector or `(x, y)` is required.
 
 Notes on `box_ui_tap`:

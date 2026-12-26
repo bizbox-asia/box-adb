@@ -1,8 +1,9 @@
-//! `wait`/`expect` guards for replay steps.
+//! `wait`/`expect` guards, branching and retries for replay steps.
 //!
 //! A guard is a UI selector polled with a bounded timeout. `wait` runs before
-//! the action and prevents it when it times out; `expect`/`expect_gone` run
-//! after the action and never retry it.
+//! every attempt and prevents the action when it times out; `expect` runs
+//! after the action. Optional `when`/`else` branches and `retries` re-read the
+//! UI tree before each retried attempt.
 
 use std::time::Instant;
 
@@ -147,6 +148,10 @@ pub struct StepOutcome {
     pub wait_ms: f64,
     pub waited: bool,
     pub expected: bool,
+    /// Number of attempts made (1 + retries used).
+    pub attempts: usize,
+    /// Branch selected by `when`: `Some(true)` = argv, `Some(false)` = else/skip.
+    pub branch: Option<bool>,
 }
 
 /// A failed guarded step, carrying the partial outcome.
@@ -191,8 +196,9 @@ fn poll_condition(
     Ok((max_polls, false))
 }
 
-/// Run one step with its guards. The action is never executed when `wait`
-/// times out; a failed `expect` is reported without retrying the action.
+/// Run one step with its guards, optional branch and retries. The action is
+/// never executed when `wait` times out; each retry re-reads the UI tree,
+/// re-evaluates `when`/`wait`, then re-executes the selected action.
 pub fn run_step_guarded(
     step: &crate::record::ActionStep,
     ui: &mut dyn FnMut() -> Result<Vec<UiNode>, String>,
@@ -200,39 +206,92 @@ pub fn run_step_guarded(
     sleep: &mut dyn FnMut(u64),
 ) -> Result<StepOutcome, StepFailure> {
     let mut outcome = StepOutcome::default();
-    if let Some(wait) = &step.wait {
-        let started = Instant::now();
-        let (polls, ok) = poll_condition(wait, step.timeout_ms, step.poll_ms, ui, sleep)
-            .map_err(|error| StepFailure::new(error, outcome))?;
-        outcome.polls += polls;
-        outcome.wait_ms += started.elapsed().as_secs_f64() * 1000.0;
-        outcome.waited = true;
-        if !ok {
-            return Err(StepFailure::new(
-                format!("wait timed out after {} ms: {}", step.timeout_ms, wait.label()),
-                outcome,
-            ));
+    let max_attempts = step.retries.saturating_add(1) as usize;
+    let mut last_failure: Option<String> = None;
+
+    for attempt in 1..=max_attempts {
+        outcome.attempts = attempt;
+
+        // A retry must re-read the UI tree before re-acting, even when the step
+        // has no branch or wait guard to trigger the read itself.
+        if attempt > 1 && step.when.is_none() && step.wait.is_none() {
+            ui().map_err(|error| StepFailure::new(error, outcome))?;
+            outcome.polls += 1;
+        }
+
+        // Branch conditions are re-evaluated from a fresh UI read on every attempt.
+        let branch_matches = if let Some(when) = &step.when {
+            let nodes = ui().map_err(|error| StepFailure::new(error, outcome))?;
+            outcome.polls += 1;
+            let matched = when.matches(&nodes);
+            outcome.branch = Some(matched);
+            matched
+        } else {
+            true
+        };
+        let argv: &[String] = if branch_matches {
+            &step.argv
+        } else if let Some(otherwise) = &step.else_argv {
+            otherwise
+        } else {
+            return Ok(outcome);
+        };
+
+        // The pre-condition is re-checked before every attempt.
+        if let Some(wait) = &step.wait {
+            let started = Instant::now();
+            let (polls, ok) = poll_condition(wait, step.timeout_ms, step.poll_ms, ui, sleep)
+                .map_err(|error| StepFailure::new(error, outcome))?;
+            outcome.polls += polls;
+            outcome.wait_ms += started.elapsed().as_secs_f64() * 1000.0;
+            outcome.waited = true;
+            if !ok {
+                return Err(StepFailure::new(
+                    format!("wait timed out after {} ms: {}", step.timeout_ms, wait.label()),
+                    outcome,
+                ));
+            }
+        }
+
+        let mut attempt_error = None;
+        if let Err(error) = exec(argv) {
+            attempt_error = Some(error);
+        } else {
+            if step.expect.is_some() && step.settle_ms > 0 {
+                sleep(step.settle_ms);
+            }
+            if let Some(expect) = &step.expect {
+                let started = Instant::now();
+                let (polls, ok) = poll_condition(expect, step.timeout_ms, step.poll_ms, ui, sleep)
+                    .map_err(|error| StepFailure::new(error, outcome))?;
+                outcome.polls += polls;
+                outcome.wait_ms += started.elapsed().as_secs_f64() * 1000.0;
+                outcome.expected = true;
+                if !ok {
+                    attempt_error = Some(format!(
+                        "expect failed after {} ms: {}",
+                        step.timeout_ms,
+                        expect.label()
+                    ));
+                }
+            }
+        }
+
+        match attempt_error {
+            None => return Ok(outcome),
+            Some(error) => {
+                last_failure = Some(error);
+                if attempt < max_attempts {
+                    sleep(step.poll_ms.max(1));
+                }
+            }
         }
     }
-    exec(&step.argv).map_err(|error| StepFailure::new(error, outcome))?;
-    if step.expect.is_some() && step.settle_ms > 0 {
-        sleep(step.settle_ms);
-    }
-    if let Some(expect) = &step.expect {
-        let started = Instant::now();
-        let (polls, ok) = poll_condition(expect, step.timeout_ms, step.poll_ms, ui, sleep)
-            .map_err(|error| StepFailure::new(error, outcome))?;
-        outcome.polls += polls;
-        outcome.wait_ms += started.elapsed().as_secs_f64() * 1000.0;
-        outcome.expected = true;
-        if !ok {
-            return Err(StepFailure::new(
-                format!("expect failed after {} ms: {}", step.timeout_ms, expect.label()),
-                outcome,
-            ));
-        }
-    }
-    Ok(outcome)
+
+    Err(StepFailure::new(
+        last_failure.unwrap_or_else(|| "step failed".to_owned()),
+        outcome,
+    ))
 }
 
 #[cfg(test)]
@@ -378,5 +437,138 @@ mod tests {
     fn invalid_guard_json_is_rejected() {
         assert!(UiCondition::from_json(&serde_json::json!({})).is_none());
         assert!(Selector::from_json(&serde_json::json!({})).is_none());
+    }
+
+    #[test]
+    fn when_condition_selects_then_or_else_branch() {
+        let mut step = step(None, None);
+        step.argv = vec!["tap".to_owned(), "1".to_owned(), "2".to_owned()];
+        step.when = Some(condition(Some(text_selector("Login")), None));
+        step.else_argv = Some(vec!["tap".to_owned(), "3".to_owned(), "4".to_owned()]);
+
+        for (snapshot, expected, branch) in [
+            (
+                vec![node("", "Login", "", true, [0, 0, 10, 10])],
+                "tap 1 2",
+                true,
+            ),
+            (Vec::new(), "tap 3 4", false),
+        ] {
+            let mut ui = || Ok(snapshot.clone());
+            let mut ran = Vec::new();
+            let mut exec = |argv: &[String]| {
+                ran.push(argv.join(" "));
+                Ok(())
+            };
+            let mut sleep = |_: u64| {};
+            let outcome = run_step_guarded(&step, &mut ui, &mut exec, &mut sleep).unwrap();
+            assert_eq!(ran, vec![expected]);
+            assert_eq!(outcome.branch, Some(branch));
+            assert_eq!(outcome.attempts, 1);
+        }
+    }
+
+    #[test]
+    fn branch_without_else_skips_the_step() {
+        let mut step = step(None, None);
+        step.argv = vec!["tap".to_owned(), "1".to_owned(), "2".to_owned()];
+        step.when = Some(condition(Some(text_selector("Login")), None));
+        let mut ui = || Ok(Vec::new());
+        let mut executed = 0;
+        let mut exec = |_: &[String]| {
+            executed += 1;
+            Ok(())
+        };
+        let mut sleep = |_: u64| {};
+        let outcome = run_step_guarded(&step, &mut ui, &mut exec, &mut sleep).unwrap();
+        assert_eq!(executed, 0);
+        assert_eq!(outcome.branch, Some(false));
+    }
+
+    #[test]
+    fn retry_rechecks_pre_condition_and_rereads_ui_before_reacting() {
+        let mut step = step(Some(condition(Some(text_selector("Ready")), None)), None);
+        step.argv = vec!["tap".to_owned(), "1".to_owned(), "2".to_owned()];
+        step.retries = 1;
+
+        let ui_calls = std::cell::Cell::new(0);
+        let mut ui = || {
+            ui_calls.set(ui_calls.get() + 1);
+            Ok(vec![node("", "Ready", "", true, [0, 0, 10, 10])])
+        };
+        let mut runs = 0;
+        let mut exec = |_: &[String]| {
+            runs += 1;
+            if runs == 1 {
+                Err("transient failure".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+        let mut sleep = |_: u64| {};
+        let outcome = run_step_guarded(&step, &mut ui, &mut exec, &mut sleep).unwrap();
+        assert_eq!(runs, 2);
+        assert_eq!(
+            ui_calls.get(),
+            2,
+            "the precondition must re-read the UI before the retry"
+        );
+        assert_eq!(outcome.attempts, 2);
+    }
+
+    #[test]
+    fn retry_without_guards_still_rereads_the_tree_before_reacting() {
+        let mut step = step(None, None);
+        step.argv = vec!["tap".to_owned()];
+        step.retries = 1;
+        let events = std::cell::RefCell::new(Vec::new());
+        let mut ui = || {
+            events.borrow_mut().push("ui");
+            Ok(Vec::new())
+        };
+        let mut exec = |_: &[String]| {
+            let mut events = events.borrow_mut();
+            events.push("exec");
+            let executions = events.iter().filter(|event| **event == "exec").count();
+            if executions == 1 {
+                Err("transient".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+        let mut sleep = |_: u64| {};
+        let outcome = run_step_guarded(&step, &mut ui, &mut exec, &mut sleep).unwrap();
+        assert_eq!(outcome.attempts, 2);
+        assert_eq!(*events.borrow(), vec!["exec", "ui", "exec"]);
+    }
+
+    #[test]
+    fn retry_runs_again_after_expect_failure() {
+        let mut step = step(None, Some(condition(Some(text_selector("Done")), None)));
+        step.argv = vec!["tap".to_owned(), "1".to_owned(), "2".to_owned()];
+        step.retries = 1;
+        step.timeout_ms = 100;
+        step.poll_ms = 100;
+
+        let ui_calls = std::cell::Cell::new(0);
+        let mut ui = || {
+            let call = ui_calls.get() + 1;
+            ui_calls.set(call);
+            // First attempt's expect never sees Done; retry's expect does.
+            Ok(if call == 1 {
+                Vec::new()
+            } else {
+                vec![node("", "Done", "", true, [0, 0, 10, 10])]
+            })
+        };
+        let mut runs = 0;
+        let mut exec = |_: &[String]| {
+            runs += 1;
+            Ok(())
+        };
+        let mut sleep = |_: u64| {};
+        let outcome = run_step_guarded(&step, &mut ui, &mut exec, &mut sleep).unwrap();
+        assert_eq!(runs, 2);
+        assert_eq!(outcome.attempts, 2);
     }
 }

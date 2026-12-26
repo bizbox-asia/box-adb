@@ -293,6 +293,7 @@ pub(crate) struct ActParams<'a> {
     duration_ms: u64,
     timeout_ms: u64,
     poll_ms: u64,
+    retries: usize,
     include_snapshot: bool,
 }
 
@@ -351,6 +352,14 @@ impl<'a> ActParams<'a> {
         if poll_ms > timeout_ms {
             return Err("poll_ms must not exceed timeout_ms".to_owned());
         }
+        let retries = match args.get("retries") {
+            None | Some(Value::Null) => 0,
+            Some(raw) => raw
+                .as_u64()
+                .filter(|value| *value <= 5)
+                .ok_or("retries must be an integer between 0 and 5")?
+                as usize,
+        };
         Ok(Self {
             action,
             expect,
@@ -360,6 +369,7 @@ impl<'a> ActParams<'a> {
             duration_ms: gesture_duration(args, 600)?,
             timeout_ms,
             poll_ms,
+            retries,
             include_snapshot: args
                 .get("include_snapshot")
                 .and_then(Value::as_bool)
@@ -423,184 +433,226 @@ fn expectation_met(
 }
 
 /// Find, act, wait and verify on one agent session; returns the compact result value.
+///
+/// With `retries > 0`, a failed attempt re-reads the UI tree before re-resolving
+/// the selector and re-acting, so the retry never reuses stale coordinates.
 pub(crate) fn act_on_remote(
     remote: &mut RemoteClient,
     params: &ActParams,
     seed: u64,
 ) -> Result<Value, ActFailure> {
-    let before = remote
-        .get_ui_snapshot(false)
-        .map_err(ActFailure::unavailable)?;
-    let before_nodes = before.nodes;
-    let before_package = before.active_package;
+    let max_attempts = params.retries.saturating_add(1);
+    let overall_started = Instant::now();
+    let mut total_polls = 0u32;
 
-    let mut target_identity: Option<(String, String, String)> = None;
-    let mut target_summary: Option<Value> = None;
-    if params.action != "wait" {
-        let node = if params.point.is_some() {
-            None
-        } else {
-            Some(resolve_target(&before_nodes, params).ok_or_else(|| {
-                ActFailure::rejected(format!(
-                    "element not found among {} nodes",
-                    before_nodes.len()
-                ))
-            })?)
-        };
-        let (x, y, summary) = match (params.point, node.as_ref()) {
-            (Some(point), _) => (point.0, point.1, json!({ "point": [point.0, point.1] })),
-            (None, Some(node)) => {
-                let (x, y) = node
-                    .bounds
-                    .ok_or_else(|| ActFailure::rejected("element has no bounds"))?
-                    .jittered_point(seed);
-                (x, y, node_summary(&from_ui_node(node)))
+    for attempt in 1..=max_attempts {
+        // A retry must observe the new screen before re-acting.
+        let before = remote
+            .get_ui_snapshot(attempt > 1)
+            .map_err(ActFailure::unavailable)?;
+        let before_nodes = before.nodes;
+        let before_package = before.active_package;
+
+        let mut target_identity: Option<(String, String, String)> = None;
+        let mut target_summary: Option<Value> = None;
+        if params.action != "wait" {
+            let node = if params.point.is_some() {
+                None
+            } else {
+                match resolve_target(&before_nodes, params) {
+                    Some(node) => Some(node),
+                    None => {
+                        let message =
+                            format!("element not found among {} nodes", before_nodes.len());
+                        if attempt < max_attempts {
+                            std::thread::sleep(Duration::from_millis(params.poll_ms));
+                            continue;
+                        }
+                        return Err(ActFailure::rejected(message));
+                    }
+                }
+            };
+            let (x, y, summary) = match (params.point, node.as_ref()) {
+                (Some(point), _) => (point.0, point.1, json!({ "point": [point.0, point.1] })),
+                (None, Some(node)) => {
+                    let (x, y) = node
+                        .bounds
+                        .ok_or_else(|| ActFailure::rejected("element has no bounds"))?
+                        .jittered_point(seed + attempt as u64 - 1);
+                    (x, y, node_summary(&from_ui_node(node)))
+                }
+                (None, None) => unreachable!("validated target"),
+            };
+            match params.action {
+                "tap" => remote.tap_fast(x, y).map_err(ActFailure::unavailable)?,
+                "long_press" => remote
+                    .timed_swipe((x, y), (x, y), Duration::from_millis(params.duration_ms))
+                    .map_err(ActFailure::unavailable)?,
+                _ => unreachable!("validated action"),
             }
-            (None, None) => unreachable!("validated target"),
-        };
-        match params.action {
-            "tap" => remote.tap_fast(x, y).map_err(ActFailure::unavailable)?,
-            "long_press" => remote
-                .timed_swipe((x, y), (x, y), Duration::from_millis(params.duration_ms))
-                .map_err(ActFailure::unavailable)?,
-            _ => unreachable!("validated action"),
+            if let Some(node) = &node {
+                target_identity = Some(target_key(node));
+            }
+            target_summary = Some(summary);
         }
-        if let Some(node) = &node {
-            target_identity = Some(target_key(node));
-        }
-        target_summary = Some(summary);
-    }
 
-    let started = Instant::now();
-    let mut polls = 0u32;
-    let mut verified = false;
-    let mut last_nodes = before_nodes.clone();
-    let mut last_package = before_package.clone();
-    let mut poll_error = None;
-    loop {
-        if started.elapsed() >= Duration::from_millis(params.timeout_ms) {
-            break;
-        }
-        polls += 1;
-        let refresh = polls == 1 || polls.is_multiple_of(3);
-        match remote.get_ui_snapshot(refresh) {
-            Ok(snapshot) => {
-                last_nodes = snapshot.nodes;
-                last_package = snapshot.active_package;
-                if expectation_met(
-                    params,
-                    &before_nodes,
-                    target_identity.as_ref(),
-                    &last_nodes,
-                    last_package.as_deref(),
-                    before_package.as_deref(),
-                ) {
-                    verified = true;
+        let started = Instant::now();
+        let mut polls = 0u32;
+        let mut verified = false;
+        let mut last_nodes = before_nodes.clone();
+        let mut last_package = before_package.clone();
+        let mut poll_error = None;
+        loop {
+            if started.elapsed() >= Duration::from_millis(params.timeout_ms) {
+                break;
+            }
+            polls += 1;
+            let refresh = polls == 1 || polls.is_multiple_of(3);
+            match remote.get_ui_snapshot(refresh) {
+                Ok(snapshot) => {
+                    last_nodes = snapshot.nodes;
+                    last_package = snapshot.active_package;
+                    if expectation_met(
+                        params,
+                        &before_nodes,
+                        target_identity.as_ref(),
+                        &last_nodes,
+                        last_package.as_deref(),
+                        before_package.as_deref(),
+                    ) {
+                        verified = true;
+                        break;
+                    }
+                }
+                Err(error) => {
+                    poll_error = Some(format!("{error:?}"));
                     break;
                 }
             }
-            Err(error) => {
-                poll_error = Some(format!("{error:?}"));
+            if started.elapsed() + Duration::from_millis(params.poll_ms)
+                >= Duration::from_millis(params.timeout_ms)
+            {
                 break;
             }
+            std::thread::sleep(Duration::from_millis(params.poll_ms));
         }
-        if started.elapsed() + Duration::from_millis(params.poll_ms)
-            >= Duration::from_millis(params.timeout_ms)
-        {
-            break;
+        total_polls += polls;
+
+        let mut out = json!({
+            "action": params.action,
+            "expect": params.expect,
+            "verified": verified,
+            "polls": total_polls,
+            "attempts": attempt,
+            "elapsed_ms": overall_started.elapsed().as_millis() as u64,
+            "active_package": last_package,
+            "delta": node_delta(&before_nodes, &last_nodes, DELTA_LIMIT),
+        });
+        if let Some(summary) = target_summary {
+            out["target"] = summary;
+        }
+        if params.include_snapshot {
+            out["nodes"] = json!(snapshot_nodes(last_nodes));
+        }
+        if let Some(error) = poll_error {
+            out["poll_error"] = json!(error);
+        }
+        if verified || attempt == max_attempts {
+            return Ok(out);
         }
         std::thread::sleep(Duration::from_millis(params.poll_ms));
     }
 
-    let mut out = json!({
-        "action": params.action,
-        "expect": params.expect,
-        "verified": verified,
-        "polls": polls,
-        "elapsed_ms": started.elapsed().as_millis() as u64,
-        "active_package": last_package,
-        "delta": node_delta(&before_nodes, &last_nodes, DELTA_LIMIT),
-    });
-    if let Some(summary) = target_summary {
-        out["target"] = summary;
-    }
-    if params.include_snapshot {
-        out["nodes"] = json!(snapshot_nodes(last_nodes));
-    }
-    if let Some(error) = poll_error {
-        out["poll_error"] = json!(error);
-    }
-    Ok(out)
+    Err(ActFailure::rejected(
+        "element not found after retries".to_owned(),
+    ))
 }
 
-/// Degraded one-shot path for devices without the fast agent: dump, act, dump, verify.
+/// Degraded path for devices without the fast agent: dump, act, dump, verify,
+/// repeating with a fresh dump when `retries` is set.
 fn act_via_adb(serial_opt: Option<&str>, params: &ActParams) -> Result<Value, String> {
     let client = box_adb::AdbClient::connect_default().map_err(|e| e.to_string())?;
     let serial = pick_serial(&client, serial_opt)?;
-    let before = dump_ui_via_adb(&client, &serial).map_err(|e| e.to_string())?;
+    let max_attempts = params.retries.saturating_add(1);
+    let overall_started = Instant::now();
+    for attempt in 1..=max_attempts {
+        let before = dump_ui_via_adb(&client, &serial).map_err(|e| e.to_string())?;
 
-    let mut target_identity: Option<(String, String, String)> = None;
-    let mut target_summary: Option<Value> = None;
-    if params.action != "wait" {
-        let node = if params.point.is_some() {
-            None
-        } else {
-            Some(
-                resolve_target(&before.iter().map(from_ui_node).collect::<Vec<_>>(), params)
-                    .ok_or("element not found")?,
-            )
-        };
-        let (x, y, summary) = match (params.point, node.as_ref()) {
-            (Some(point), _) => (point.0, point.1, json!({ "point": [point.0, point.1] })),
-            (None, Some(node)) => {
-                let (x, y) = node
-                    .bounds
-                    .ok_or("element has no bounds")?
-                    .jittered_point(1);
-                (x, y, node_summary(&from_ui_node(node)))
+        let mut target_identity: Option<(String, String, String)> = None;
+        let mut target_summary: Option<Value> = None;
+        if params.action != "wait" {
+            let node = if params.point.is_some() {
+                None
+            } else {
+                match resolve_target(&before.iter().map(from_ui_node).collect::<Vec<_>>(), params) {
+                    Some(node) => Some(node),
+                    None => {
+                        if attempt < max_attempts {
+                            continue;
+                        }
+                        return Err("element not found".to_owned());
+                    }
+                }
+            };
+            let (x, y, summary) = match (params.point, node.as_ref()) {
+                (Some(point), _) => (point.0, point.1, json!({ "point": [point.0, point.1] })),
+                (None, Some(node)) => {
+                    let (x, y) = node
+                        .bounds
+                        .ok_or("element has no bounds")?
+                        .jittered_point(attempt as u64);
+                    (x, y, node_summary(&from_ui_node(node)))
+                }
+                (None, None) => unreachable!("validated target"),
+            };
+            let command = match params.action {
+                "tap" => format!("input tap {x} {y}"),
+                "long_press" => format!("input swipe {x} {y} {x} {y} {}", params.duration_ms),
+                _ => unreachable!("validated action"),
+            };
+            crate::operations::checked_shell(&client, &serial, &command)?;
+            if let Some(node) = &node {
+                target_identity = Some(target_key(node));
             }
-            (None, None) => unreachable!("validated target"),
-        };
-        let command = match params.action {
-            "tap" => format!("input tap {x} {y}"),
-            "long_press" => format!("input swipe {x} {y} {x} {y} {}", params.duration_ms),
-            _ => unreachable!("validated action"),
-        };
-        crate::operations::checked_shell(&client, &serial, &command)?;
-        if let Some(node) = &node {
-            target_identity = Some(target_key(node));
+            target_summary = Some(summary);
         }
-        target_summary = Some(summary);
-    }
 
-    let after = dump_ui_via_adb(&client, &serial).map_err(|e| e.to_string())?;
-    let before_bin: Vec<UiNodeBin> = before.iter().map(from_ui_node).collect();
-    let after_bin: Vec<UiNodeBin> = after.iter().map(from_ui_node).collect();
-    let mut out = json!({
-        "action": params.action,
-        "expect": params.expect,
-        "verified": expectation_met(params, &before_bin, target_identity.as_ref(), &after_bin, None, None),
-        "polls": 1,
-        "active_package": Value::Null,
-        "transport": "adb",
-        "delta": node_delta(&before_bin, &after_bin, DELTA_LIMIT),
-    });
-    if let Some(summary) = target_summary {
-        out["target"] = summary;
+        let after = dump_ui_via_adb(&client, &serial).map_err(|e| e.to_string())?;
+        let before_bin: Vec<UiNodeBin> = before.iter().map(from_ui_node).collect();
+        let after_bin: Vec<UiNodeBin> = after.iter().map(from_ui_node).collect();
+        let verified =
+            expectation_met(params, &before_bin, target_identity.as_ref(), &after_bin, None, None);
+        let mut out = json!({
+            "action": params.action,
+            "expect": params.expect,
+            "verified": verified,
+            "polls": attempt,
+            "attempts": attempt,
+            "elapsed_ms": overall_started.elapsed().as_millis() as u64,
+            "active_package": Value::Null,
+            "transport": "adb",
+            "delta": node_delta(&before_bin, &after_bin, DELTA_LIMIT),
+        });
+        if let Some(summary) = target_summary {
+            out["target"] = summary;
+        }
+        if params.include_snapshot {
+            out["nodes"] = json!(
+                after
+                    .iter()
+                    .filter(|n| n.clickable || !n.text.is_empty() || !n.content_desc.is_empty())
+                    .map(
+                        |n| json!({ "id": n.resource_id, "text": n.text, "desc": n.content_desc,
+                    "clickable": n.clickable, "center": n.bounds.map(Rect::center) })
+                    )
+                    .collect::<Vec<_>>()
+            );
+        }
+        if verified || attempt == max_attempts {
+            return Ok(out);
+        }
     }
-    if params.include_snapshot {
-        out["nodes"] = json!(
-            after
-                .iter()
-                .filter(|n| n.clickable || !n.text.is_empty() || !n.content_desc.is_empty())
-                .map(
-                    |n| json!({ "id": n.resource_id, "text": n.text, "desc": n.content_desc,
-                "clickable": n.clickable, "center": n.bounds.map(Rect::center) })
-                )
-                .collect::<Vec<_>>()
-        );
-    }
-    Ok(out)
+    Err("element not found after retries".to_owned())
 }
 
 #[cfg(test)]

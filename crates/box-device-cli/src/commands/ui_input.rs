@@ -68,6 +68,19 @@ pub(crate) fn run(
             remote.tap_fast(x, y).map_err(|e| format!("{e:?}"))?;
             println!("Tapped {} at ({x}, {y}) on {serial}", found_label(&node));
         }
+        "scroll-to-find" => {
+            let parsed = crate::ui::parse_scroll_to_find_args(args)?;
+            let serial = pick_serial(
+                client,
+                parsed.serial.as_deref().or(global_target),
+                aliases,
+            )?;
+            let (mut remote, _lease) = connect_remote(client, &serial)?;
+            let result =
+                crate::ui::scroll_to_find_on_remote(&mut remote, &parsed.query, &parsed.options)?;
+            let line = crate::ui::scroll_to_find_line(&parsed.query, &result)?;
+            println!("{line} on {serial}");
+        }
         "act-text" => {
             let (query, action, text, serial_arg) = crate::ui::parse_act_args(args)?;
             let serial = pick_serial(client, serial_arg.or(global_target), aliases)?;

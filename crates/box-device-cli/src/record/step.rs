@@ -20,6 +20,12 @@ pub struct ActionStep {
     pub target: Option<UiTarget>,
     pub ok: Option<bool>,
     pub ms: f64,
+    /// Conditional branch evaluated (from a fresh UI read) before acting.
+    pub when: Option<UiCondition>,
+    /// Alternative argv when `when` does not match (if omitted, the step is skipped).
+    pub else_argv: Option<Vec<String>>,
+    /// Extra attempts after a failed execution/expectation; each retry re-reads the UI.
+    pub retries: u64,
     /// Pre-condition polled before the action runs.
     pub wait: Option<UiCondition>,
     /// Post-condition polled after the action runs.
@@ -69,6 +75,28 @@ impl ActionStep {
         if timeout_ms == 0 {
             return Err("timeout_ms must be > 0".to_owned());
         }
+        let when = guard("when")?;
+        let else_argv = match value.get("else") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(items)) => {
+                let mut argv = Vec::with_capacity(items.len());
+                for item in items {
+                    let text = item
+                        .as_str()
+                        .ok_or_else(|| "else must contain only strings".to_owned())?;
+                    argv.push(text.to_owned());
+                }
+                if argv.is_empty() {
+                    return Err("else must be a non-empty array".to_owned());
+                }
+                Some(argv)
+            }
+            Some(_) => return Err("else must be an array of strings".to_owned()),
+        };
+        if else_argv.is_some() && when.is_none() {
+            return Err("else requires when".to_owned());
+        }
+        let retries = number("retries", 0, 10)?;
         let adb_server = match value.get("adb_server") {
             None => None,
             Some(Value::String(socket)) if !socket.trim().is_empty() => Some(socket.clone()),
@@ -96,6 +124,9 @@ impl ActionStep {
             target: value.get("target").and_then(UiTarget::from_json),
             ok: value.get("ok").and_then(Value::as_bool),
             ms: value.get("ms").and_then(Value::as_f64).unwrap_or(0.0),
+            when,
+            else_argv,
+            retries,
             wait: guard("wait")?,
             expect: guard("expect")?,
             timeout_ms,
@@ -106,6 +137,15 @@ impl ActionStep {
 
     pub fn guards_label(&self) -> String {
         let mut parts = Vec::new();
+        if let Some(when) = &self.when {
+            parts.push(format!("when={}", when.label()));
+        }
+        if let Some(otherwise) = &self.else_argv {
+            parts.push(format!("else=[{}]", otherwise.join(" ")));
+        }
+        if self.retries > 0 {
+            parts.push(format!("retries={}", self.retries));
+        }
         if let Some(wait) = &self.wait {
             parts.push(format!("wait={}", wait.label()));
         }

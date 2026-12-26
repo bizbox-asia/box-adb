@@ -3,6 +3,10 @@
 use box_adb::AdbClient;
 use box_client::RemoteClient;
 use box_proto::{BoxLensNode, BoxLensSnapshot};
+use box_ui::flow::{
+    ScrollDirection, ScrollToFindDriver, ScrollToFindOptions, ScrollToFindResult, content_bounds,
+    largest_scrollable_bounds, scroll_to_find,
+};
 use box_ui::{Rect, UiNode, dump_ui_via_adb};
 
 use crate::agent::connect_remote;
@@ -205,6 +209,173 @@ pub(crate) fn found_label(node: &FoundNode) -> String {
         }
     }
     "-".to_owned()
+}
+
+/// Parsed `scroll-to-find` arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScrollToFindArgs {
+    pub(crate) query: String,
+    pub(crate) serial: Option<String>,
+    pub(crate) options: ScrollToFindOptions,
+}
+
+pub(crate) fn parse_scroll_to_find_args(args: &[String]) -> Result<ScrollToFindArgs, String> {
+    let usage = "usage: box-adb device scroll-to-find <selector> [--max-swipes N] [--direction up|down|left|right] [--duration MS] [--settle-ms MS] [serial_or_alias]";
+    let mut options = ScrollToFindOptions::default();
+    let mut query: Option<String> = None;
+    let mut serial: Option<String> = None;
+    let mut index = 1;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        let (flag, inline_value) = match arg.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
+            _ => (arg, None),
+        };
+        match flag {
+            "--max-swipes" | "--direction" | "--duration" | "--settle-ms" => {
+                let value = match inline_value {
+                    Some(value) => value,
+                    None => {
+                        index += 1;
+                        args.get(index)
+                            .map(String::as_str)
+                            .ok_or_else(|| format!("missing value for {flag}"))?
+                    }
+                };
+                match flag {
+                    "--max-swipes" => {
+                        options.max_swipes = value
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|value| *value <= 1_000)
+                            .ok_or_else(|| format!("invalid value for --max-swipes: {value}"))?;
+                    }
+                    "--direction" => {
+                        options.direction = ScrollDirection::parse(value).map_err(|error| {
+                            format!("invalid value for --direction: {value} ({error})")
+                        })?;
+                    }
+                    "--duration" => {
+                        options.duration_ms = value
+                            .parse::<u64>()
+                            .ok()
+                            .filter(|value| *value > 0 && *value <= 10_000)
+                            .ok_or_else(|| format!("invalid value for --duration: {value}"))?;
+                    }
+                    "--settle-ms" => {
+                        options.settle_ms = value
+                            .parse::<u64>()
+                            .ok()
+                            .filter(|value| *value <= 10_000)
+                            .ok_or_else(|| format!("invalid value for --settle-ms: {value}"))?;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            _ if arg.starts_with('-') => {
+                return Err(format!("unknown option for scroll-to-find: {arg}"));
+            }
+            _ => {
+                if query.is_none() {
+                    query = Some(arg.to_owned());
+                } else if serial.is_none() {
+                    serial = Some(arg.to_owned());
+                } else {
+                    return Err(format!("unexpected argument: {arg}"));
+                }
+            }
+        }
+        index += 1;
+    }
+    let query = query.ok_or_else(|| usage.to_owned())?;
+    Ok(ScrollToFindArgs {
+        query,
+        serial,
+        options,
+    })
+}
+
+struct RemoteScrollDriver<'a> {
+    remote: &'a mut RemoteClient,
+    selector: &'a str,
+    duration_ms: u64,
+}
+
+impl ScrollToFindDriver for RemoteScrollDriver<'_> {
+    type Found = FoundNode;
+    type Snapshot = Vec<BoxLensNode>;
+
+    fn find(&mut self) -> Result<Option<FoundNode>, String> {
+        find_node_fast(self.remote, self.selector)
+    }
+
+    fn snapshot(&mut self) -> Result<Self::Snapshot, String> {
+        self.remote
+            .get_box_lens_snapshot(true)
+            .map(|snapshot| snapshot.nodes)
+            .map_err(|error| format!("{error:?}"))
+    }
+
+    fn scroll(
+        &mut self,
+        snapshot: &Self::Snapshot,
+        direction: ScrollDirection,
+    ) -> Result<(), String> {
+        let bounds = largest_scrollable_bounds(snapshot)
+            .or_else(|| content_bounds(snapshot))
+            .unwrap_or(Rect {
+                left: 0,
+                top: 0,
+                right: 1080,
+                bottom: 2340,
+            });
+        let (from, to) = direction.swipe(bounds);
+        self.remote
+            .timed_swipe(
+                from,
+                to,
+                std::time::Duration::from_millis(self.duration_ms.max(1)),
+            )
+            .map_err(|error| format!("{error:?}"))
+    }
+}
+
+/// Scroll until the selector matches and return the found node plus swipe count.
+pub(crate) fn scroll_to_find_on_remote(
+    remote: &mut RemoteClient,
+    query: &str,
+    options: &ScrollToFindOptions,
+) -> Result<ScrollToFindResult<FoundNode>, String> {
+    let mut driver = RemoteScrollDriver {
+        remote,
+        selector: query,
+        duration_ms: options.duration_ms,
+    };
+    scroll_to_find(&mut driver, options)
+}
+
+/// Format a scroll-to-find result the same way `find-text` prints a match.
+pub(crate) fn scroll_to_find_line(
+    query: &str,
+    result: &ScrollToFindResult<FoundNode>,
+) -> Result<String, String> {
+    match &result.found {
+        Some(node) => {
+            let (x, y) = node.bounds.center();
+            Ok(format!(
+                "tap=({x}, {y}) id={:?} desc={:?} text={:?} clickable={} swipes={}",
+                node.id, node.desc, node.text, node.clickable, result.swipes
+            ))
+        }
+        None if result.reached_end => Err(format!(
+            "no UI node matches {query:?} (reached end after {} swipe(s))",
+            result.swipes
+        )),
+        None => Err(format!(
+            "no UI node matches {query:?} after {} swipe(s)",
+            result.swipes
+        )),
+    }
 }
 
 /// Parse `act-text <query> <action> [text] [serial]`: the text argument is

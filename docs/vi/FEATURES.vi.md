@@ -20,7 +20,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 | Nhóm | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
 | Thiết bị & kết nối | 8 | 2 | 0 |
-| Tự động hoá UI | 10 | 1 | 0 |
+| Tự động hoá UI | 11 | 0 | 0 |
 | Ghi & phát lại | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
 | Chiếu màn hình | 12 | 9 | 0 |
@@ -54,7 +54,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Chụp màn hình nhanh (agent + shared memory)
 - [x] ✅ Đường dự phòng chậm (uiautomator / ADB shell) khi agent không khả dụng
 - [x] ✅ Snapshot / find / tap-theo-selector có cấu trúc trong MCP
-- [ ] ⬜ Retry có kiểm tra lại điều kiện, scroll-to-find, rẽ nhánh
+- [x] ✅ Retry có kiểm tra lại điều kiện, scroll-to-find, rẽ nhánh
 
 ## 3. Ghi & phát lại
 

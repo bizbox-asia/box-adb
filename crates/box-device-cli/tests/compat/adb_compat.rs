@@ -239,6 +239,24 @@ fn mirror_rejects_invalid_display_and_camera_arguments_before_connecting() {
 }
 
 #[test]
+fn scroll_to_find_help_lists_options() {
+    let output = Command::new(BOX)
+        .args(["device", "scroll-to-find", "--help"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("scroll-to-find"), "{stdout}");
+    assert!(stdout.contains("--max-swipes"), "{stdout}");
+    assert!(stdout.contains("--direction"), "{stdout}");
+    assert!(stdout.contains("--duration"), "{stdout}");
+}
+
+#[test]
 fn issue_scrcpy_symlink_selects_mirror_mode() {
     let dir = TempDir::new("scrcpy-symlink");
     let scrcpy = dir.0.join("scrcpy");

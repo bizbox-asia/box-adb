@@ -1,7 +1,7 @@
 //! Usage text and per-subcommand help.
 
 pub fn usage() -> &'static str {
-    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [-d|-e] [--direct-usb] [--transport <native|legacy-cli>] <devices|alias|pair|connect|disconnect|tcpip|usb|mdns|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|upgrade-agent|get-state|get-serialno|get-devpath|exec-out|wait-for-*>"
+    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [-d|-e] [--direct-usb] [--transport <native|legacy-cli>] <devices|alias|pair|connect|disconnect|tcpip|usb|mdns|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|scroll-to-find|upgrade-agent|get-state|get-serialno|get-devpath|exec-out|wait-for-*>"
 }
 
 pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
@@ -42,6 +42,7 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "reverse" => format!("Usage: {prog} reverse [--no-rebind] <remote> <local> [serial_or_alias] | --list | --remove <remote> | --remove-all\nCreate, list, or remove ADB reverse port mappings."),
         "kill-reverse" => format!("Usage: {prog} kill-reverse <remote> [serial_or_alias]\nRemove an ADB reverse port mapping."),
         "dump-ui" => format!("Usage: {prog} dump-ui [--refresh] [serial_or_alias]\nDump interactive UI nodes (--refresh forces a fresh accessibility tree)."),
+        "scroll-to-find" => format!("Usage: {prog} scroll-to-find <selector> [--max-swipes N] [--direction up|down|left|right] [--duration MS] [--settle-ms MS] [serial_or_alias]\nScroll until a matching UI node appears and print its tap coordinates."),
         "find-text" => format!("Usage: {prog} find-text <query> [serial_or_alias]\nFind a UI node by text/desc/id with the live on-device search."),
         "act-text" => format!("Usage: {prog} act-text <query> <action> [text] [serial_or_alias]\nAct on the first matching node (click, long-click, set-text, scroll-forward, ...)."),
         "tap-text" => format!("Usage: {prog} tap-text <query> [serial_or_alias]\nFind a UI node on-device and tap its center."),

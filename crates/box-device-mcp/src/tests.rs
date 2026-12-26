@@ -40,6 +40,11 @@ fn mcp_initialize_and_tools_list() {
     assert!(tools.iter().any(|t| t["name"] == "box_shell"));
     assert!(tools.iter().any(|t| t["name"] == "box_text"));
     assert!(tools.iter().any(|t| t["name"] == "box_ui_act"));
+    let act = tools.iter().find(|t| t["name"] == "box_ui_act").unwrap();
+    assert_eq!(
+        act["inputSchema"]["properties"]["retries"]["default"],
+        json!(0)
+    );
     assert!(tools.iter().any(|t| t["name"] == "box_ui_find"));
     assert!(tools.iter().any(|t| t["name"] == "box_fs_list"));
     assert!(tools.iter().any(|t| t["name"] == "box_fs_pull"));

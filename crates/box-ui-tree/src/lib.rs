@@ -1,5 +1,6 @@
 //! UIAutomator XML parser, bounds/jitter math, and Selector DSL for Pixel 5 automation.
 
+pub mod flow;
 pub mod mirror;
 
 use box_adb::{AdbClient, AdbError};

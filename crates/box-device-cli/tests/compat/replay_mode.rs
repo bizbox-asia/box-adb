@@ -198,6 +198,32 @@ esac
 }
 
 #[test]
+fn replay_dry_run_shows_branch_and_retry_metadata() {
+    let dir = TempDir::new("replay-branch-dry");
+    let recording = dir.0.join("branch.jsonl");
+    fs::write(
+        &recording,
+        r#"{"argv":["tap","1","2"],"when":{"ui":{"text_contains":"Login"}},"else":["tap","3","4"],"retries":2}"#,
+    )
+    .unwrap();
+    let out = command(&dir)
+        .args(["replay", "--dry-run"])
+        .arg(&recording)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("tap 1 2"), "{stdout}");
+    assert!(stdout.contains("when="), "{stdout}");
+    assert!(stdout.contains("else=[tap 3 4]"), "{stdout}");
+    assert!(stdout.contains("retries=2"), "{stdout}");
+}
+
+#[test]
 fn legacy_mode_switch_missing_the_endpoint_or_serial_is_not_sent() {
     let dir = TempDir::new("replay-mode-legacy");
     let recording = dir.0.join("legacy.jsonl");

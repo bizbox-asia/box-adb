@@ -78,7 +78,7 @@ pub(crate) fn tool_definitions() -> Value {
         },
         {
             "name": "box_ui_act",
-            "description": "One-call UI interaction: find a node by selector (or use x,y), tap/long-press (or just wait), then poll until the expect predicate holds and return only a compact delta instead of full trees.",
+            "description": "One-call UI interaction: find a node by selector (or use x,y), tap/long-press (or just wait), then poll until the expect predicate holds and return only a compact delta instead of full trees. Set retries to re-read the UI tree and re-resolve the selector before re-acting.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -96,6 +96,7 @@ pub(crate) fn tool_definitions() -> Value {
                     "expect_text": { "type": "string" },
                     "timeout_ms": { "type": "integer", "default": 1500 },
                     "poll_ms": { "type": "integer", "default": 100 },
+                    "retries": { "type": "integer", "default": 0, "minimum": 0, "maximum": 5 },
                     "include_snapshot": { "type": "boolean", "default": false },
                     "serial": { "type": "string" }
                 }

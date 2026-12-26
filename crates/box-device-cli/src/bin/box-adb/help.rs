@@ -50,6 +50,7 @@ pub(crate) const REPLAY_HELP: &str = "Usage: box-adb replay [file] [--exact|--se
 Re-run recorded device action steps.\n\
 Mode switches use the recorded ADB server and device serial. Re-record older tcpip or usb steps missing either value.\n\
 UI wait/expect checks require a TCP ADB server. Guarded Unix socket steps fail before running.\n\
+Steps may use when/else branches and retries (each retry re-reads the UI tree before re-acting).\n\
   --semantic     Re-resolve recorded tap/long-press targets by UI identity (default)\n\
   --exact        Reuse recorded coordinates verbatim\n\
   --dry-run      Print the steps without touching the device\n\

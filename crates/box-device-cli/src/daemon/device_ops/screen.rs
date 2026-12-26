@@ -216,6 +216,16 @@ pub(crate) fn run(
                 }
             }
         }
+        "scroll-to-find" => {
+            let parsed = crate::ui::parse_scroll_to_find_args(args)?;
+            let serial =
+                state.pick_serial(parsed.serial.as_deref().or(global_target), aliases)?;
+            let result = state.with_warm_remote(&serial, |remote| {
+                crate::ui::scroll_to_find_on_remote(remote, &parsed.query, &parsed.options)
+            })?;
+            let line = crate::ui::scroll_to_find_line(&parsed.query, &result)?;
+            out.push_str(&format!("{line} on {serial}\n"));
+        }
         "act-text" => {
             let (query, action, text, serial_arg) = crate::ui::parse_act_args(args)?;
             let serial = state.pick_serial(serial_arg.or(global_target), aliases)?;

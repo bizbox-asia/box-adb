@@ -20,7 +20,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 | Area | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
 | Device & connection | 8 | 2 | 0 |
-| UI automation | 10 | 1 | 0 |
+| UI automation | 11 | 0 | 0 |
 | Recording & replay | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
 | Mirroring | 12 | 9 | 0 |
@@ -54,7 +54,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Fast screenshots (agent + shared memory)
 - [x] ✅ Slow-path fallbacks (uiautomator / ADB shell) when the agent is unavailable
 - [x] ✅ Structured UI snapshot / find / tap-by-selector in MCP
-- [ ] ⬜ Retry with pre-condition re-check, scroll-to-find, branching
+- [x] ✅ Retry with pre-condition re-check, scroll-to-find, branching
 
 ## 3. Recording & replay
 

@@ -169,6 +169,145 @@ fn connect(port: u16) -> RemoteClient {
     RemoteClient::connect(("127.0.0.1", port)).unwrap()
 }
 
+/// Agent whose "Like 3" target appears later or moves after the first tap.
+fn spawn_retry_agent(start_with_target: bool) -> ScriptedAgent {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let frames = Arc::new(Mutex::new(Vec::new()));
+    let frames_bg = Arc::clone(&frames);
+    let taps = Arc::new(Mutex::new(0u8));
+    let snapshots = Arc::new(Mutex::new(0u8));
+    thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        while let Ok(msg) = read_mock_frame_opt(&mut sock) {
+            frames_bg.lock().unwrap().push(msg.clone());
+            thread::sleep(Duration::from_millis(5));
+            let taps_now = *taps.lock().unwrap();
+            let snapshots_now = *snapshots.lock().unwrap();
+            let mut nodes = feed_tree(8, false);
+            if start_with_target {
+                if taps_now >= 2 {
+                    nodes = feed_tree(8, true);
+                } else if taps_now == 1 {
+                    for node in &mut nodes {
+                        if node.text == "Like 3" {
+                            node.bounds = [400, 1070, 500, 1110];
+                        }
+                    }
+                }
+            } else if taps_now >= 1 {
+                nodes = feed_tree(8, true);
+            } else if snapshots_now == 0 {
+                nodes.retain(|node| node.text != "Like 3");
+            }
+            let reply = match msg {
+                ControlMsg::GetUiSnapshot { .. } => {
+                    let mut guard = snapshots.lock().unwrap();
+                    *guard = guard.saturating_add(1);
+                    Some(ControlMsg::UiSnapshot(encode_ui_snapshot(
+                        "com.test", &nodes,
+                    )))
+                }
+                ControlMsg::FindUiNode { query } => Some(ControlMsg::UiTreeData(nodes_json(
+                    &nodes,
+                    Some(&query),
+                ))),
+                ControlMsg::GetUiTree => Some(ControlMsg::UiTreeData(nodes_json(&nodes, None))),
+                ControlMsg::Ping(seq) => Some(ControlMsg::Pong(seq)),
+                ControlMsg::InjectTouchFast {
+                    action: TouchAction::Up,
+                    ..
+                } => {
+                    let mut guard = taps.lock().unwrap();
+                    *guard = guard.saturating_add(1);
+                    None
+                }
+                ControlMsg::InjectTouchFast { .. } => None,
+                _ => Some(ControlMsg::Pong(0)),
+            };
+            if let Some(reply) = reply {
+                sock.write_all(&reply.encode_frame().unwrap()).unwrap();
+            }
+        }
+    });
+    ScriptedAgent { port, frames }
+}
+
+#[test]
+fn retry_rereads_tree_and_reacquires_moved_target() {
+    let agent = spawn_retry_agent(true);
+    let mut remote = connect(agent.port);
+    let args = json!({
+        "text_contains": "Like 3",
+        "expect": "gone",
+        "timeout_ms": 60,
+        "poll_ms": 20,
+        "retries": 1
+    });
+    let params = ActParams::parse(&args).unwrap();
+    let value = act_on_remote(&mut remote, &params, 7).unwrap();
+    assert_eq!(value["verified"], true);
+    assert_eq!(value["attempts"], 2);
+
+    let frames = agent.frames.lock().unwrap().clone();
+    let tap_points: Vec<(i32, i32)> = frames
+        .iter()
+        .filter_map(|msg| match msg {
+            ControlMsg::InjectTouchFast {
+                action: TouchAction::Down,
+                x,
+                y,
+                ..
+            } => Some((*x, *y)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tap_points.len(), 2, "action must be retried after re-reading");
+    assert_ne!(
+        tap_points[0], tap_points[1],
+        "retry must tap the re-read coordinates, not stale ones"
+    );
+}
+
+#[test]
+fn retry_refinds_a_target_that_appears_on_the_next_read() {
+    let agent = spawn_retry_agent(false);
+    let mut remote = connect(agent.port);
+    let args = json!({
+        "text_contains": "Like 3",
+        "expect": "gone",
+        "timeout_ms": 60,
+        "poll_ms": 20,
+        "retries": 1
+    });
+    let params = ActParams::parse(&args).unwrap();
+    let value = act_on_remote(&mut remote, &params, 9).unwrap();
+    assert_eq!(value["verified"], true);
+    assert_eq!(value["attempts"], 2);
+
+    let frames = agent.frames.lock().unwrap().clone();
+    let first_refresh_index = frames
+        .iter()
+        .position(|msg| matches!(msg, ControlMsg::GetUiSnapshot { refresh: true }))
+        .expect("retry must force a fresh UI snapshot read");
+    let first_tap_index = frames
+        .iter()
+        .position(|msg| {
+            matches!(
+                msg,
+                ControlMsg::InjectTouchFast {
+                    action: TouchAction::Down,
+                    ..
+                }
+            )
+        })
+        .expect("target should eventually be tapped");
+    assert!(
+        first_refresh_index < first_tap_index,
+        "UI must be re-read before the retried action"
+    );
+}
+
 fn envelope_bytes(id: u64, value: &Value) -> usize {
     let envelope = json!({
         "jsonrpc": "2.0",
@@ -332,6 +471,8 @@ fn t16_04_act_is_routed_and_validated_through_jsonrpc() {
         (json!({ "text_contains": "x", "poll_ms": 500, "timeout_ms": 100 }), "poll_ms"),
         (json!({ "x": 1, "y": 2, "expect": "gone" }), "gone/appeared"),
         (json!({ "text_contains": "x", "action": "fly" }), "action must be"),
+        (json!({ "text_contains": "x", "retries": -1 }), "retries"),
+        (json!({ "text_contains": "x", "retries": 6 }), "retries"),
     ] {
         let req = json!({
             "jsonrpc": "2.0", "id": 1604, "method": "tools/call",

@@ -75,6 +75,35 @@ fn action_step_rejects_missing_argv() {
 }
 
 #[test]
+fn action_step_parses_when_else_and_retries() {
+    let step = ActionStep::parse(
+        &json!({
+            "argv": ["tap", "1", "2"],
+            "when": {"ui": {"text_contains": "Login"}},
+            "else": ["tap", "3", "4"],
+            "retries": 2
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(step.retries, 2);
+    assert!(step.when.is_some());
+    assert_eq!(
+        step.else_argv,
+        Some(vec!["tap".to_owned(), "3".to_owned(), "4".to_owned()])
+    );
+    assert!(step.guards_label().contains("when="));
+    assert!(step.guards_label().contains("else="));
+    assert!(step.guards_label().contains("retries=2"));
+
+    assert!(ActionStep::parse(&json!({"argv": ["tap"], "else": ["tap"]}).to_string()).is_err());
+    assert!(ActionStep::parse(&json!({"argv": ["tap"], "retries": 99}).to_string()).is_err());
+    assert!(
+        ActionStep::parse(&json!({"argv": ["tap"], "else": []}).to_string()).is_err()
+    );
+}
+
+#[test]
 fn target_at_picks_smallest_then_clickable_node() {
     let nodes = vec![
         node("root", "", "", false, [0, 0, 1080, 2340]),

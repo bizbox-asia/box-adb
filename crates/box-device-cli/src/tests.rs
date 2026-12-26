@@ -40,6 +40,174 @@ fn issue_transport_flag_rejects_unknown_backend() {
 }
 
 #[test]
+fn scroll_to_find_parses_selector_direction_and_limits() {
+    use crate::ui::parse_scroll_to_find_args;
+    let args = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+
+    let parsed = parse_scroll_to_find_args(&args(
+        "scroll-to-find text_contains=Settings --max-swipes 3 --direction up --duration 150 pixel5",
+    ))
+    .unwrap();
+    assert_eq!(parsed.query, "text_contains=Settings");
+    assert_eq!(parsed.serial.as_deref(), Some("pixel5"));
+    assert_eq!(parsed.options.max_swipes, 3);
+    assert_eq!(parsed.options.direction, box_ui::flow::ScrollDirection::Up);
+    assert_eq!(parsed.options.duration_ms, 150);
+
+    let parsed = parse_scroll_to_find_args(&args(
+        "scroll-to-find --max-swipes=2 --direction=left id_suffix=save",
+    ))
+    .unwrap();
+    assert_eq!(parsed.query, "id_suffix=save");
+    assert_eq!(parsed.options.max_swipes, 2);
+    assert_eq!(parsed.options.direction, box_ui::flow::ScrollDirection::Left);
+
+    for bad in [
+        "scroll-to-find",
+        "scroll-to-find id=x --max-swipes nope",
+        "scroll-to-find id=x --direction sideways",
+        "scroll-to-find id=x --duration 0",
+    ] {
+        assert!(parse_scroll_to_find_args(&args(bad)).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn scroll_to_find_on_remote_scrolls_and_re_queries() {
+    use box_proto::{BoxLensNode, BoxLensSnapshot, ControlMsg, TouchAction, encode_box_lens_snapshot};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    fn read_ctrl(sock: &mut std::net::TcpStream) -> Option<ControlMsg> {
+        let mut hdr = [0u8; 8];
+        sock.read_exact(&mut hdr).ok()?;
+        let len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+        let mut frame = hdr.to_vec();
+        let mut body = vec![0u8; len];
+        sock.read_exact(&mut body).ok()?;
+        frame.extend_from_slice(&body);
+        ControlMsg::decode_frame(&frame).ok()
+    }
+
+    fn write_ctrl(sock: &mut std::net::TcpStream, msg: &ControlMsg) {
+        sock.write_all(&msg.encode_frame().unwrap()).unwrap();
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let req_bg = Arc::clone(&requests);
+    let srv = std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let mut page = 0;
+        while let Some(msg) = read_ctrl(&mut sock) {
+            req_bg.lock().unwrap().push(msg.clone());
+            match msg {
+                ControlMsg::GetUiSnapshot { .. } => {
+                    let mut snapshot = BoxLensSnapshot::default();
+                    snapshot.nodes.push(BoxLensNode {
+                        scrollable: true,
+                        visible: true,
+                        bounds: [0, 0, 1080, 2400],
+                        ..BoxLensNode::default()
+                    });
+                    if page == 0 {
+                        snapshot.nodes.push(BoxLensNode {
+                            text: "top".to_owned(),
+                            visible: true,
+                            bounds: [0, 100, 1080, 200],
+                            ..BoxLensNode::default()
+                        });
+                    } else {
+                        snapshot.nodes.push(BoxLensNode {
+                            id: "pkg:id/target".to_owned(),
+                            text: "target".to_owned(),
+                            clickable: true,
+                            visible: true,
+                            bounds: [10, 20, 110, 220],
+                            ..BoxLensNode::default()
+                        });
+                    }
+                    write_ctrl(
+                        &mut sock,
+                        &ControlMsg::UiSnapshot(encode_box_lens_snapshot(&snapshot).unwrap()),
+                    );
+                }
+                ControlMsg::FindUiNode { .. } => {
+                    let json = if page == 0 {
+                        "[]".to_owned()
+                    } else {
+                        r#"[{"id":"pkg:id/target","text":"target","desc":"","clickable":true,"bounds":[10,20,110,220]}]"#.to_owned()
+                    };
+                    write_ctrl(&mut sock, &ControlMsg::UiTreeData(json));
+                }
+                ControlMsg::InjectTouch {
+                    action: TouchAction::Up,
+                    ..
+                } => {
+                    page = 1;
+                    write_ctrl(&mut sock, &ControlMsg::Pong(0));
+                }
+                ControlMsg::InjectTouch { .. } => {
+                    write_ctrl(&mut sock, &ControlMsg::Pong(0));
+                }
+                ControlMsg::Ping(seq) => {
+                    write_ctrl(&mut sock, &ControlMsg::Pong(seq));
+                }
+                _ => {
+                    write_ctrl(&mut sock, &ControlMsg::Pong(0));
+                }
+            }
+        }
+    });
+
+    let mut remote = box_client::RemoteClient::connect(("127.0.0.1", port)).unwrap();
+    let options = box_ui::flow::ScrollToFindOptions {
+        max_swipes: 3,
+        direction: box_ui::flow::ScrollDirection::Down,
+        duration_ms: 1,
+        settle_ms: 0,
+    };
+    let result =
+        crate::ui::scroll_to_find_on_remote(&mut remote, "text_contains=target", &options).unwrap();
+    let node = result.found.expect("target should be found after scrolling");
+    assert_eq!(result.swipes, 1);
+    assert_eq!(node.bounds.center(), (60, 120));
+
+    let requests = requests.lock().unwrap().clone();
+    assert!(matches!(
+        requests[0],
+        ControlMsg::GetUiSnapshot { refresh: true }
+    ));
+    assert!(matches!(requests[1], ControlMsg::FindUiNode { .. }));
+    assert!(
+        requests
+            .iter()
+            .any(|msg| matches!(msg, ControlMsg::InjectTouch { .. })),
+        "scroll-to-find must perform a swipe"
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|msg| matches!(msg, ControlMsg::FindUiNode { .. }))
+            .count(),
+        2,
+        "the selector must be re-read after the swipe"
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|msg| matches!(msg, ControlMsg::GetUiSnapshot { .. }))
+            .count(),
+        2,
+        "the UI snapshot must be re-read after the swipe"
+    );
+    drop(remote);
+    srv.join().unwrap();
+}
+
+#[test]
 fn parse_wlan_ip_extracts_ipv4() {
     let sample = "26: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\n    inet 192.168.1.5/24 brd 192.168.1.255 scope global wlan0\n";
     assert_eq!(parse_wlan_ip(sample).as_deref(), Some("192.168.1.5"));

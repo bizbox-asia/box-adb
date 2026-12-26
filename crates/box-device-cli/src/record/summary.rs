@@ -20,13 +20,16 @@ pub struct ReplaySummary {
     pub wait_timeouts: usize,
     pub expects_ok: usize,
     pub expect_failures: usize,
+    pub retries: usize,
+    pub branches_then: usize,
+    pub branches_else: usize,
 }
 
 impl ReplaySummary {
     pub fn human(&self) -> String {
         format!(
             "replay: {}/{} ok, {} failed, {} skipped, {} semantic hit(s), {} coordinate fallback(s), {:.0} ms \
-             [guards: {} wait(s) ok, {} wait timeout(s), {} expect(s) ok, {} expect failure(s), {} poll(s), {:.0} ms waiting]",
+             [branches: {} then, {} else, {} retries; guards: {} wait(s) ok, {} wait timeout(s), {} expect(s) ok, {} expect failure(s), {} poll(s), {:.0} ms waiting]",
             self.ok,
             self.executed,
             self.failed,
@@ -34,6 +37,9 @@ impl ReplaySummary {
             self.semantic_hits,
             self.semantic_fallbacks,
             self.elapsed_ms,
+            self.branches_then,
+            self.branches_else,
+            self.retries,
             self.waits_ok,
             self.wait_timeouts,
             self.expects_ok,
@@ -59,6 +65,9 @@ impl ReplaySummary {
             "wait_timeouts": self.wait_timeouts,
             "expects_ok": self.expects_ok,
             "expect_failures": self.expect_failures,
+            "retries": self.retries,
+            "branches_then": self.branches_then,
+            "branches_else": self.branches_else,
         })
     }
 }

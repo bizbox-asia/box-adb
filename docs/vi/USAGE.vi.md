@@ -216,7 +216,7 @@ box-adb [-s <target>] device <lệnh> [tham số...] [target]
 
 | Nhóm | Lệnh |
 | :--- | :--- |
-| UI automation | `dump-ui`, `find-text`, `tap-text`, `act-text` |
+| UI automation | `dump-ui`, `find-text`, `scroll-to-find`, `tap-text`, `act-text` |
 | Nhập liệu | `tap`, `long-press`, `swipe`, `key`, `type`, `clipboard`, `screen` |
 | Hình ảnh | `screenshot` (alias `screencap`) |
 | Ứng dụng & shell | `apps`, `launch`, `force-stop` (alias `stop`), `install`, `uninstall`, `shell`, `logcat` |
@@ -288,6 +288,19 @@ Selector interface:
 | `password=true\|false` | có phải field mật khẩu không |
 
 > Lưu ý: không có khoá `id=` chính xác; dùng `id_suffix=` hoặc `id_contains=`. Khoá không nhận diện được sẽ không match (ví dụ `act-text 'id=com.android.systemui:id/key8' click` trả `ok=false node=-`; dùng `id_suffix=:id/key8`).
+
+#### `scroll-to-find` — tìm node ngoài màn hình bằng cách cuộn
+```sh
+box-adb -s pixel5 device scroll-to-find 'text_contains=About phone'
+box-adb -s pixel5 device scroll-to-find 'id_suffix=save' --max-swipes 3 --direction up
+box-adb -s pixel5 device scroll-to-find 'text_contains=Comment' --direction=right --duration 250
+```
+- Cú pháp: `box-adb device scroll-to-find <selector> [--max-swipes N] [--direction up|down|left|right] [--duration MS] [--settle-ms MS] [serial_or_alias]`.
+- Đọc lại cây UI trực tiếp bằng `findUiNode` trước mỗi lần tìm và sau mỗi lần vuốt; dùng bounds của node scrollable lớn nhất (hoặc bounds nội dung nếu không có node scrollable) để tạo cử chỉ vuốt.
+- `--direction` là hướng nội dung di chuyển: `down` (mặc định) vuốt ngón tay lên để hiện nội dung phía dưới; `up` vuốt xuống; `right`/`left` cuộn ngang.
+- Mặc định: `--max-swipes 5`, `--direction down`, `--duration 300`, `--settle-ms 200`.
+- Khi tìm thấy: `tap=(x, y) id="..." desc="..." text="..." clickable=true swipes=N on <serial>`.
+- Không tìm thấy: thoát mã lỗi khác 0 với `no UI node matches "..." after N swipe(s)` (hoặc `(reached end after N swipe(s))` khi cây UI ngừng thay đổi).
 
 #### `tap-text` — tìm và chạm giữa node trong một lệnh
 ```sh
@@ -501,7 +514,7 @@ box-adb record clear
 - File ghi mặc định `~/.config/box-adb/actions.jsonl`; trạng thái bật/tắt ở `~/.config/box-adb/record.conf`.
 - Biến môi trường `BOX_ADB_RECORD=1|0|<path>` ghi đè cho một lệnh.
 - File ghi mới tạo với quyền `0600`; `record start` cũng siết quyền file đã tồn tại.
-- Mỗi dòng JSONL tương ứng một bước `box-adb device ...`: `argv`, `ok`, `ms`, `target` (`id`, `text`, `desc`, `bounds`), và (nếu có) `wait` / `expect`, `timeout_ms`, `poll_ms`, `settle_ms`, `adb_server`, `adb_serial`.
+- Mỗi dòng JSONL tương ứng một bước `box-adb device ...`: `argv`, `ok`, `ms`, `target` (`id`, `text`, `desc`, `bounds`), và (nếu có) `when` / `else`, `retries`, `wait` / `expect`, `timeout_ms`, `poll_ms`, `settle_ms`, `adb_server`, `adb_serial`.
 
 ### 7.2. Phát lại
 ```sh
@@ -530,9 +543,21 @@ box-adb replay demo.jsonl --json
   "settle_ms": 150
 }
 ```
-  - `wait` poll trước khi chạy action; hết hạn thì **bỏ qua** action.
-  - `expect` poll sau action; sai thì báo lỗi, **không** chạy lại action.
+  - `wait` poll trước mỗi lần thử; hết hạn thì **bỏ qua** action.
+  - `expect` poll sau action; sai thì báo lỗi (và được thử lại nếu đặt `retries`).
   - Mỗi điều kiện có thể dùng `ui` (xuất hiện) và/hoặc `ui_absent` (biến mất) với selector gồm `id_suffix`, `text_contains`, `desc_contains`, `clickable` (hoặc tổ hợp `all`). Mặc định `timeout_ms=5000`, `poll_ms=150`, `settle_ms=150`.
+- Rẽ nhánh `when` / `else` và `retries`: mỗi bước có thể chọn `argv` thay thế dựa trên lần đọc UI mới, và thử lại khi thực thi hoặc `expect` thất bại. Mỗi lần thử lại đều **đọc lại cây UI**, đánh giá lại `when` và `wait` trước khi thực hiện lại (không dùng toạ độ/trạng thái cũ):
+```json
+{
+  "argv": ["tap-text", "id_suffix=login"],
+  "when": { "ui": { "text_contains": "Sign in" } },
+  "else": ["tap-text", "id_suffix=continue"],
+  "retries": 2,
+  "expect": { "ui_absent": { "text_contains": "Sign in" } }
+}
+```
+  - Nếu `when` không khớp và không có `else`, bước đó được bỏ qua.
+  - `retries` trong khoảng `0..=10` (mặc định `0`). Tóm tắt replay báo `branches_then`, `branches_else` và `retries`.
 
 Ví dụ nhanh:
 ```sh
@@ -785,7 +810,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0"
 | `box_ui_snapshot` | `serial`, `refresh=false`, `delta=false`, `since` | `{"serial":"pixel5"}`<br>`{"serial":"pixel5","refresh":true}`<br>`{"serial":"pixel5","delta":true,"since":1}` |
 | `box_ui_find` | `query`*, `serial` | `{"query":"text_contains=Settings","serial":"pixel5"}` |
 | `box_ui_tap` | `id_suffix`, `id_contains`, `text_contains`, `desc_contains`, `class_contains`, `enabled` hoặc `x`+`y`; `serial` | `{"text_contains":"Search","serial":"pixel5"}`<br>`{"x":540,"y":1200,"serial":"pixel5"}` |
-| `box_ui_act` | selector hoặc `x`+`y`; `action` = `tap\|long_press\|wait` (mặc định `tap`), `duration_ms=600`, `expect` = `change\|gone\|appeared\|package_change` (mặc định `change`), `expect_text`, `timeout_ms=1500`, `poll_ms=100`, `include_snapshot=false`, `serial` | `{"text_contains":"Allow","action":"tap","expect":"appeared","expect_text":"Allow","serial":"pixel5"}` |
+| `box_ui_act` | selector hoặc `x`+`y`; `action` = `tap\|long_press\|wait` (mặc định `tap`), `duration_ms=600`, `expect` = `change\|gone\|appeared\|package_change` (mặc định `change`), `expect_text`, `timeout_ms=1500`, `poll_ms=100`, `retries=0`, `include_snapshot=false`, `serial` | `{"text_contains":"Allow","action":"tap","expect":"appeared","expect_text":"Allow","serial":"pixel5"}`<br>`{"text_contains":"Like","expect":"gone","retries":1,"serial":"pixel5"}` |
 | `box_key` | `keycode`*, `modifiers` (`ctrl`/`shift`/`alt`/`meta`), `metastate`, `serial` | `{"keycode":4,"serial":"pixel5"}`<br>`{"keycode":29,"modifiers":["ctrl"],"serial":"pixel5"}` |
 | `box_text` | `text`*, `paste=true`, `clear_first=false`, `serial` | `{"text":"Xin chào 👋","serial":"pixel5"}` |
 | `box_swipe` | `direction` (`up\|down\|left\|right`) hoặc `from`+`to` ({x,y}); `duration_ms=300`; `serial` | `{"direction":"up","serial":"pixel5"}`<br>`{"from":{"x":540,"y":1800},"to":{"x":540,"y":600},"duration_ms":300,"serial":"pixel5"}` |
@@ -798,8 +823,9 @@ Ghi chú `box_ui_snapshot`:
 
 Ghi chú `box_ui_act`:
 - Tìm node trong snapshot hiện tại (hoặc dùng toạ độ), thực hiện tap/long-press/wait, poll tới khi predicate `expect` đúng rồi trả delta gọn thay vì cả cây.
-- Kết quả gồm `action`, `expect`, `verified`, `polls`, `elapsed_ms`, `active_package`, `delta`, `target` (nếu chọn theo selector), `nodes` (nếu `include_snapshot: true`), `poll_error` (nếu có).
+- Kết quả gồm `action`, `expect`, `verified`, `polls`, `attempts`, `elapsed_ms`, `active_package`, `delta`, `target` (nếu chọn theo selector), `nodes` (nếu `include_snapshot: true`), `poll_error` (nếu có).
 - `timeout_ms` trong khoảng `1..=10000`, `poll_ms` trong `20..=1000` và không vượt `timeout_ms`.
+- `retries` (`0..=5`, mặc định `0`) thử lại khi không tìm thấy selector hoặc chưa xác minh được `expect`. Trước mỗi lần thử lại, `box_ui_act` đọc **snapshot UI mới** (`refresh=true`), tìm lại selector và thao tác theo toạ độ mới.
 - Nếu `action` != `wait` phải có selector hoặc toạ độ `(x, y)`.
 
 Ghi chú `box_ui_tap`:
