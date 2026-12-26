@@ -14,6 +14,7 @@ use crate::keymap;
 
 mod cli_args;
 mod packets;
+mod video_display;
 
 #[test]
 fn t11_01_cli_parses_keymap_and_no_audio_flags() {

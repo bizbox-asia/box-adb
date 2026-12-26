@@ -144,7 +144,7 @@ impl AgentBundle {
             let _ = stop_control(adb, serial, &running);
         }
         let (dex, native) = self.deploy(adb, serial)?;
-        launch(adb, serial, &dex, &native, [&socket, "", ""], 1280)?;
+        launch(adb, serial, &dex, &native, [&socket, "", ""], 1280, "")?;
         wait_for_control_at(lease.addr()).map(|client| (client, lease))
     }
 
@@ -235,7 +235,7 @@ impl AgentBundle {
             ),
         )?;
         let lease = forward(adb, serial, &socket)?;
-        launch(adb, serial, &dex, &native, [&socket, "", ""], 1280)?;
+        launch(adb, serial, &dex, &native, [&socket, "", ""], 1280, "")?;
         wait_for_control_at(lease.addr()).map(|_| ())
     }
 
@@ -267,6 +267,7 @@ impl AgentBundle {
         serial: &str,
         audio: bool,
         max_size: u32,
+        video_config: &box_proto::MirrorVideoConfig,
     ) -> Result<MirrorSession, String> {
         let prefix = format!("box_adb_m_{}", next_suffix());
         let control = format!("{prefix}_c");
@@ -291,6 +292,7 @@ impl AgentBundle {
             &native,
             [&control, &video, &audio_name],
             max_size,
+            &video_config.encode(),
         )?;
         Ok(MirrorSession {
             adb: adb.clone(),
@@ -431,21 +433,34 @@ fn forward(adb: &AdbClient, serial: &str, socket: &str) -> Result<ForwardLease, 
         .map_err(|error| format!("forward agent socket {socket}: {error}"))
 }
 
+fn launch_command(
+    dex: &str,
+    native: &str,
+    [control, video, audio]: [&str; 3],
+    max_size: u32,
+    video_config: &str,
+) -> String {
+    let mut command = format!(
+        "CLASSPATH='{dex}' nohup app_process / com.bizbox.boxagent.Server '{native}' '{control}' '{video}' '{audio}' {max_size}"
+    );
+    if !video_config.is_empty() {
+        command.push_str(&format!(" '{video_config}'"));
+    }
+    command.push_str(" </dev/null >/dev/null 2>&1 & echo $!");
+    command
+}
+
 fn launch(
     adb: &AdbClient,
     serial: &str,
     dex: &str,
     native: &str,
-    [control, video, audio]: [&str; 3],
+    sockets: [&str; 3],
     max_size: u32,
+    video_config: &str,
 ) -> Result<u32, String> {
-    let output = checked_shell(
-        adb,
-        serial,
-        &format!(
-            "CLASSPATH='{dex}' nohup app_process / com.bizbox.boxagent.Server '{native}' '{control}' '{video}' '{audio}' {max_size} </dev/null >/dev/null 2>&1 & echo $!"
-        ),
-    )?;
+    let command = launch_command(dex, native, sockets, max_size, video_config);
+    let output = checked_shell(adb, serial, &command)?;
     output
         .trim()
         .parse()
@@ -504,5 +519,30 @@ app_process / unrelated.Server /data/local/tmp/libbox_agent.so other_ctrl 1280\n
         );
         let mirror = "app_process / com.pixel5remote.Server /data/local/tmp/libbox_agent.so pixel5_remote_ctrl pixel5_remote_vid 1280";
         assert!(control_processes(mirror).is_err());
+    }
+
+    #[test]
+    fn launch_command_appends_mirror_video_config() {
+        let command = super::launch_command(
+            "classes.dex",
+            "/data/local/tmp/libbox_agent.so",
+            ["ctrl", "vid", "aud"],
+            1280,
+            "new_display=1920x1080/420",
+        );
+        assert!(command.contains(
+            "'/data/local/tmp/libbox_agent.so' 'ctrl' 'vid' 'aud' 1280 'new_display=1920x1080/420' </dev/null"
+        ));
+        let default = super::launch_command(
+            "classes.dex",
+            "/data/local/tmp/libbox_agent.so",
+            ["ctrl", "vid", "aud"],
+            1280,
+            "",
+        );
+        assert!(default.contains(
+            "'/data/local/tmp/libbox_agent.so' 'ctrl' 'vid' 'aud' 1280 </dev/null"
+        ));
+        assert!(!default.contains("''"));
     }
 }

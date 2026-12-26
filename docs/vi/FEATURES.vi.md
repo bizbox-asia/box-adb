@@ -23,7 +23,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 | Tự động hoá UI | 10 | 1 | 0 |
 | Ghi & phát lại | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
-| Chiếu màn hình | 10 | 11 | 0 |
+| Chiếu màn hình | 12 | 9 | 0 |
 | File & ứng dụng | 5 | 1 | 1 |
 | Build, tài liệu & test | 7 | 0 | 0 |
 
@@ -86,8 +86,8 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Build cho Windows / macOS / Linux
 - [x] ✅ Chọn serial (`-s`, positional) cùng `-d` / `-e`
 - [ ] ⬜ Chế độ OTG và input UHID (`--otg`, `--keyboard=uhid`, `--mouse=uhid`, `--gamepad`)
-- [ ] ⬜ Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`)
-- [ ] ⬜ Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`)
+- [x] ✅ Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`)
+- [x] ✅ Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`)
 - [ ] ⬜ Nguồn audio (`--audio-source=mic`, `--no-video`, chỉ audio)
 - [ ] ⬜ `--start-app`
 - [ ] ⬜ Tuỳ chọn vòng đời (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
@@ -131,8 +131,8 @@ Xếp theo giá trị với dự án này, không theo độ phổ biến upstre
 | 3 | `exec-out` + cờ pty cho shell (`-t`, `-T`, `-n`) | adb | Output an toàn cho dữ liệu nhị phân, tránh PTY chèn newline; hữu ích cho screenshot/tar/forensics | ✅ | **P1** | S–M | Thấp |
 | 4 | `reboot [bootloader\|recovery\|sideload]` + wait-for-reboot | adb | Tự động hoá vòng đời thiết bị; cần cho nâng cấp agent/CI | ⬜ | **P2** | S | Trung bình |
 | 5 | `--otg` + input UHID (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Điều khiển không cần adb/debugging; dùng được trên máy bị khoá | ⬜ | **P2** | M | Thấp |
-| 6 | Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Rất hợp cho Fold/tablet và tự động hoá headless | ⬜ | **P2** | M | Trung bình |
-| 7 | Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`) | scrcpy | Thu nội dung cho creator; tái dùng pipeline GetFrame | ⬜ | **P2** | M | Thấp |
+| 6 | Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Rất hợp cho Fold/tablet và tự động hoá headless | ✅ | **P2** | M | Trung bình |
+| 7 | Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`) | scrcpy | Thu nội dung cho creator; tái dùng pipeline GetFrame | ✅ | **P2** | M | Thấp |
 | 8 | Nguồn audio (`--audio-source=mic`, `--no-video`) | scrcpy | Thu giọng nói và phiên chỉ audio | ⬜ | **P3** | M | Thấp |
 | 9 | `--start-app` + vòng đời (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`) | scrcpy | Làm phiên mirror tất định khi chạy script | ⬜ | **P3** | S | Thấp |
 | 10 | Headless / streaming: `--no-window`, `--print-fps`, `--v4l2-sink` (Linux), tuỳ chọn codec/bitrate | scrcpy | Ghi hình và dùng webcam không cần GUI | ⬜ | **P3** | M | Thấp |

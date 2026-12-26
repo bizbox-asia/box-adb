@@ -591,6 +591,10 @@ box-adb mirror -s pixel5 -Sw -t
 box-adb mirror -s pixel5 --audio
 box-adb mirror -s pixel5 -r out.h264
 box-adb mirror -s pixel5 --keymap game.cfg
+box-adb mirror -s pixel5 --list-displays
+box-adb mirror -s pixel5 --display-id=2
+box-adb mirror -s pixel5 --new-display=1920x1080/420
+box-adb mirror -s pixel5 --video-source=camera --camera-facing=back --camera-size=1920x1080
 
 # Gọi trực tiếp binary box-mirror (cùng chức năng)
 box-mirror -s pixel5 -m 1024
@@ -616,6 +620,12 @@ box-mirror -s pixel5 -m 1024
 | `--max-fps <fps>` | Giới hạn FPS | — |
 | `-r`, `--record <path>` | Ghi luồng video | — |
 | `--keymap <path>` | Nạp file keymap tuỳ chỉnh | — |
+| `--list-displays` | Liệt kê display của thiết bị (`List of displays:` + dòng `--display-id`) rồi thoát | — |
+| `--display-id <id>` | Chiếu một display có sẵn theo id | `0` |
+| `--new-display[=WIDTHxHEIGHT[/DPI]]` | Tạo và chiếu một virtual display riêng; bỏ trống kích thước/dpi để dùng kích thước/density của màn hình chính | — |
+| `--video-source display\|camera` | Nguồn video: màn hình hoặc camera | `display` |
+| `--camera-facing front\|back\|external` | Mặt camera khi dùng `--video-source=camera` | camera đầu tiên |
+| `--camera-size <WIDTHxHEIGHT>` | Kích thước camera capture cố định | kích thước tốt nhất trong `--max-size` |
 
 Có thể ghép cờ ngắn: `-Swt` = `-S -w -t`; `-s<target>`, `-m1280`, `-rout.h264` cũng được nhận.
 

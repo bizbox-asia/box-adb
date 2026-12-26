@@ -7,6 +7,19 @@ use crate::msg::{
 };
 use crate::ProtoError;
 
+fn read_display_string(rest: &mut &[u8]) -> Result<String, ProtoError> {
+    let len = read_u32(rest)? as usize;
+    if len > MAX_FRAME_SIZE {
+        return Err(ProtoError::Oversized(len));
+    }
+    let end = 4usize.checked_add(len).ok_or(ProtoError::Oversized(len))?;
+    let slice = rest.get(..end).ok_or(ProtoError::Truncated)?;
+    *rest = &rest[end..];
+    std::str::from_utf8(&slice[4..])
+        .map_err(|_| ProtoError::InvalidUtf8)
+        .map(str::to_owned)
+}
+
 impl ControlMsg {
     /// Decode a complete length-prefixed frame.
     pub fn decode_frame(frame: &[u8]) -> Result<Self, ProtoError> {
@@ -291,6 +304,36 @@ impl ControlMsg {
                     .map_err(|_| ProtoError::InvalidUtf8)?
                     .to_owned(),
             )),
+            0x21 => Ok(Self::ListDisplays),
+            0x22 => {
+                let mut rest = body.get(1..).ok_or(ProtoError::Truncated)?;
+                let count = read_u32(rest)? as usize;
+                rest = &rest[4..];
+                let mut displays = Vec::with_capacity(count.min(rest.len() / 20));
+                for _ in 0..count {
+                    if rest.len() < 20 {
+                        return Err(ProtoError::Truncated);
+                    }
+                    let id = read_i32(&rest[0..4])?;
+                    let width = read_i32(&rest[4..8])?;
+                    let height = read_i32(&rest[8..12])?;
+                    let dpi = read_i32(&rest[12..16])?;
+                    let rotation = read_i32(&rest[16..20])?;
+                    rest = &rest[20..];
+                    let kind = read_display_string(&mut rest)?;
+                    let name = read_display_string(&mut rest)?;
+                    displays.push(crate::msg::DisplayDescriptor {
+                        id,
+                        width,
+                        height,
+                        dpi,
+                        rotation,
+                        kind,
+                        name,
+                    });
+                }
+                Ok(Self::DisplayList(displays))
+            }
             0xFF => Ok(Self::Shutdown),
             other => Err(ProtoError::UnknownTag(other)),
         }

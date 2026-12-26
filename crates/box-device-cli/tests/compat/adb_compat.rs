@@ -184,6 +184,61 @@ fn issue_resolves_android_serial_env_alias_for_adb_passthrough() {
 }
 
 #[test]
+fn mirror_help_documents_display_and_camera_flags() {
+    let output = Command::new(BOX)
+        .args(["mirror", "--help"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for flag in [
+        "--list-displays",
+        "--display-id",
+        "--new-display",
+        "--video-source",
+        "--camera-facing",
+        "--camera-size",
+    ] {
+        assert!(
+            stdout.contains(flag),
+            "box-adb mirror --help missing {flag}: {stdout}"
+        );
+    }
+}
+
+#[test]
+fn mirror_rejects_invalid_display_and_camera_arguments_before_connecting() {
+    for (args, needle) in [
+        (&["--new-display=bad"][..], "--new-display"),
+        (&["--new-display", "--display-id=1"][..], "--new-display"),
+        (
+            &["--video-source=camera", "--camera-facing=side"][..],
+            "camera-facing",
+        ),
+        (
+            &["--video-source=camera", "--camera-size=0x720"][..],
+            "camera-size",
+        ),
+    ] {
+        let output = Command::new(BOX)
+            .args(["mirror"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(needle),
+            "{args:?} should mention {needle}, got: {stderr}"
+        );
+    }
+}
+
+#[test]
 fn issue_scrcpy_symlink_selects_mirror_mode() {
     let dir = TempDir::new("scrcpy-symlink");
     let scrcpy = dir.0.join("scrcpy");

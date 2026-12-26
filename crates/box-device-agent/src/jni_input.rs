@@ -14,6 +14,14 @@ use jni::objects::{
 use jni::signature::{Primitive, ReturnType};
 
 use box_proto::{MouseAction, TouchAction};
+use std::sync::atomic::{AtomicI32, Ordering};
+
+static TARGET_DISPLAY_ID: AtomicI32 = AtomicI32::new(0);
+
+/// Select the display that injected input events should target (0 = default display).
+pub fn set_target_display_id(display_id: i32) {
+    TARGET_DISPLAY_ID.store(display_id.max(0), Ordering::Relaxed);
+}
 
 const ACTION_DOWN: i32 = 0;
 const ACTION_UP: i32 = 1;
@@ -85,6 +93,7 @@ pub struct InputHandles<'local> {
 
     key: JClass<'local>,
     key_ctor: JMethodID,
+    set_display_id: Option<JMethodID>,
     /// `(ids_class, surface_control, ids, token, power)`.
     display: Option<(JClass<'local>, JClass<'local>, JStaticMethodID, JStaticMethodID, JStaticMethodID)>,
 
@@ -255,6 +264,20 @@ impl<'local> InputHandles<'local> {
         let key = env.find_class("android/view/KeyEvent").ok()?;
         let key_ctor = env.get_method_id(&key, "<init>", "(JJIIIIII)V").ok()?;
 
+        let set_display_id = match env.find_class("android/view/InputEvent") {
+            Ok(class) => match env.get_method_id(&class, "setDisplayId", "(I)V") {
+                Ok(id) => Some(id),
+                Err(_) => {
+                    clear_exception(env);
+                    None
+                }
+            },
+            Err(_) => {
+                clear_exception(env);
+                None
+            }
+        };
+
         // Every failed lookup leaves a pending exception: clear it before the
         // next GetStaticMethodID or ART aborts the process.
         fn static_method(
@@ -361,6 +384,7 @@ impl<'local> InputHandles<'local> {
             coords_size,
             key,
             key_ctor,
+            set_display_id,
             display,
             clipboard: None,
             set_clip: None,
@@ -478,6 +502,19 @@ impl<'local> InputHandles<'local> {
     }
 
     fn inject_event(&mut self, env: &mut JNIEnv<'local>, event: &JObject<'local>) -> Result<(), String> {
+        let display_id = TARGET_DISPLAY_ID.load(Ordering::Relaxed);
+        if display_id > 0
+            && let Some(set_display_id) = self.set_display_id
+        {
+            let _ = unsafe {
+                env.call_method_unchecked(
+                    event,
+                    set_display_id,
+                    ReturnType::Primitive(Primitive::Void),
+                    &[JValue::Int(display_id).as_jni()],
+                )
+            };
+        }
         let injected = unsafe {
             env.call_method_unchecked(
                 self.manager.as_obj(),

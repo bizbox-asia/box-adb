@@ -149,6 +149,114 @@ fn issue_scrcpy_escape_punctuation_and_delete_keycodes() {
 }
 
 #[test]
+fn issue_10_mirror_parses_display_discovery_and_target_options() {
+    let list = parse_args_from(&["--list-displays".to_owned()]).unwrap();
+    assert!(list.list_displays);
+
+    let selected = parse_args_from(&["--display-id".to_owned(), "1".to_owned()]).unwrap();
+    assert_eq!(selected.video.display_id, Some(1));
+    assert!(!selected.list_displays);
+
+    let eq = parse_args_from(&["--display-id=2".to_owned()]).unwrap();
+    assert_eq!(eq.video.display_id, Some(2));
+
+    let bare = parse_args_from(&["--new-display".to_owned()]).unwrap();
+    assert_eq!(bare.video.new_display, Some(box_proto::NewDisplay::default()));
+    assert_eq!(bare.video.display_id, None);
+
+    let sized = parse_args_from(&["--new-display=1080x2400/420".to_owned()]).unwrap();
+    assert_eq!(
+        sized.video.new_display,
+        Some(box_proto::NewDisplay {
+            width: Some(1080),
+            height: Some(2400),
+            dpi: Some(420),
+        })
+    );
+
+    let spaced = parse_args_from(&[
+        "--new-display".to_owned(),
+        "1280x720/240".to_owned(),
+    ])
+    .unwrap();
+    assert_eq!(
+        spaced.video.new_display,
+        Some(box_proto::NewDisplay {
+            width: Some(1280),
+            height: Some(720),
+            dpi: Some(240),
+        })
+    );
+
+    let bare_with_serial = parse_args_from(&[
+        "--new-display".to_owned(),
+        "pixel5".to_owned(),
+    ])
+    .unwrap();
+    assert_eq!(bare_with_serial.video.new_display, Some(box_proto::NewDisplay::default()));
+    assert_eq!(bare_with_serial.serial.as_deref(), Some("pixel5"));
+}
+
+#[test]
+fn issue_10_mirror_rejects_conflicting_or_invalid_display_options() {
+    for args in [
+        vec!["--new-display".to_owned(), "--display-id=1".to_owned()],
+        vec!["--display-id=-1".to_owned()],
+        vec!["--display-id=abc".to_owned()],
+        vec!["--new-display=0x240".to_owned()],
+        vec!["--new-display".to_owned(), "0x240".to_owned()],
+        vec!["--new-display=1080x2400/0".to_owned()],
+        vec!["--new-display=1080x2400/abc".to_owned()],
+    ] {
+        assert!(parse_args_from(&args).is_err(), "{args:?}");
+    }
+}
+
+#[test]
+fn issue_11_mirror_parses_camera_options() {
+    let back = parse_args_from(&[
+        "--video-source=camera".to_owned(),
+        "--camera-facing".to_owned(),
+        "back".to_owned(),
+        "--camera-size=1920x1080".to_owned(),
+    ])
+    .unwrap();
+    assert_eq!(back.video.video_source, box_proto::VideoSource::Camera);
+    assert_eq!(back.video.camera_facing, Some(box_proto::CameraFacing::Back));
+    assert_eq!(back.video.camera_size, Some((1920, 1080)));
+
+    let front = parse_args_from(&[
+        "--video-source".to_owned(),
+        "camera".to_owned(),
+        "--camera-facing=front".to_owned(),
+        "--camera-size".to_owned(),
+        "1280x720".to_owned(),
+    ])
+    .unwrap();
+    assert_eq!(front.video.video_source, box_proto::VideoSource::Camera);
+    assert_eq!(front.video.camera_facing, Some(box_proto::CameraFacing::Front));
+    assert_eq!(front.video.camera_size, Some((1280, 720)));
+
+    let display = parse_args_from(&["--video-source=display".to_owned()]).unwrap();
+    assert_eq!(display.video.video_source, box_proto::VideoSource::Display);
+}
+
+#[test]
+fn issue_11_mirror_rejects_invalid_camera_options() {
+    for args in [
+        vec!["--video-source=camera", "--camera-facing=side"],
+        vec!["--video-source=camera", "--camera-size=0x720"],
+        vec!["--video-source=screen"],
+        vec!["--video-source=display", "--camera-facing=back"],
+        vec!["--video-source=display", "--camera-size=1280x720"],
+        vec!["--camera-facing=back"],
+    ] {
+        let owned: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        assert!(parse_args_from(&owned).is_err(), "{owned:?}");
+    }
+}
+
+#[test]
 fn issue_scrcpy_power_and_collapse_notifications_shortcuts() {
     assert!(
         match_shortcut(true, false, 'p').is_some(),

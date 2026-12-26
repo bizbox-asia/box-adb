@@ -10,6 +10,7 @@ mod box_lens;
 mod codec;
 mod consts;
 mod framing;
+mod mirror;
 mod msg;
 
 pub use box_lens::*;
@@ -20,6 +21,7 @@ pub use codec::{
 #[cfg(test)]
 pub(crate) use codec::read_i32;
 pub use consts::*;
+pub use mirror::*;
 pub use msg::*;
 
 #[cfg(test)]

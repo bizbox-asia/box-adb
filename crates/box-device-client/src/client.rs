@@ -123,6 +123,14 @@ impl RemoteClient {
         Ok(())
     }
 
+    /// List the displays available on the device (for `--list-displays` / `--display-id`).
+    pub fn list_displays(&mut self) -> Result<Vec<box_proto::DisplayDescriptor>, RemoteError> {
+        match self.send(&ControlMsg::ListDisplays)? {
+            ControlMsg::DisplayList(displays) => Ok(displays),
+            _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
+        }
+    }
+
     pub fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), RemoteError> {
         self.send(&ControlMsg::SetClipboard {
             text: text.to_owned(),

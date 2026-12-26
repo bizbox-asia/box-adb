@@ -1,18 +1,39 @@
 package com.bizbox.boxagent;
 
 import android.app.UiAutomation;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.StreamConfigurationMap;
+import android.hardware.display.VirtualDisplay;
+import android.media.MediaCodec;
 import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
+import android.view.Surface;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Thin Android shim for `app_process`.
@@ -42,7 +63,7 @@ public final class Server {
     );
     private static native byte[] nativeLatestFrame();
     private static native void nativeAudioLoop(String audSocket);
-    private static native void nativeVideoLoop(String vidSocket, int maxSize);
+    private static native void nativeVideoLoop(String vidSocket, int maxSize, String videoConfig);
 
     private static native int nativeSendAudioFrame(
         int sampleRate, int channels, long ptsUs, byte[] data
@@ -54,6 +75,7 @@ public final class Server {
         String vidSocket = args.length > 2 ? args[2] : "";
         String audSocket = args.length > 3 ? args[3] : "";
         final int maxSize = args.length > 4 ? Integer.parseInt(args[4]) : 1280;
+        String videoConfig = args.length > 5 ? args[5] : "";
 
         // Android releases this lock when the owning process exits.
         if (ctrlSocket.matches("box_adb_[0-9a-f]{24}_ctrl")) {
@@ -61,25 +83,26 @@ public final class Server {
                     "/data/local/tmp/" + ctrlSocket + ".lock", "rw");
                  java.nio.channels.FileLock lock = lockFile.getChannel().tryLock()) {
                 if (lock != null) {
-                    run(libPath, ctrlSocket, vidSocket, audSocket, maxSize);
+                    run(libPath, ctrlSocket, vidSocket, audSocket, maxSize, videoConfig);
                 }
             } catch (java.io.IOException e) {
                 throw new IllegalStateException("Cannot lock agent " + ctrlSocket, e);
             }
             return;
         }
-        run(libPath, ctrlSocket, vidSocket, audSocket, maxSize);
+        run(libPath, ctrlSocket, vidSocket, audSocket, maxSize, videoConfig);
     }
 
-    private static void run(String libPath, String ctrlSocket, String vidSocket, String audSocket, int maxSize) {
+    private static void run(String libPath, String ctrlSocket, String vidSocket, String audSocket, int maxSize, String videoConfig) {
         System.load(libPath);
 
         if (!vidSocket.isEmpty()) {
             final String vSock = vidSocket;
+            final String vConfig = videoConfig;
             Thread vidThread = new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    runVideoLoop(vSock, maxSize);
+                    runVideoLoop(vSock, maxSize, vConfig);
                 }
             }, "box-video");
             vidThread.setDaemon(true);
@@ -159,11 +182,395 @@ public final class Server {
      * the video socket, Java only owns the VirtualDisplay.
      * Returns 0 (size changed), 1 (client gone) or -1 (error).
      */
-    private static void runVideoLoop(String vidSocket, int maxSize) {
-        nativeVideoLoop(vidSocket, maxSize);
+    private static void runVideoLoop(String vidSocket, int maxSize, String videoConfig) {
+        nativeVideoLoop(vidSocket, maxSize, videoConfig);
     }
     private static void runAudioLoop(String audSocket) {
         nativeAudioLoop(audSocket);
+    }
+
+    // Video helpers: new virtual displays and camera capture into the encoder surface.
+    private static final int VIRTUAL_DISPLAY_FLAG_PUBLIC = 1;
+    private static final int VIRTUAL_DISPLAY_FLAG_PRESENTATION = 2;
+    private static final int VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY = 1 << 3;
+    private static final int VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH = 1 << 6;
+    private static final int VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT = 1 << 7;
+    private static final int VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+    private static final int VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS = 1 << 9;
+    private static final int VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 << 10;
+    private static final int VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP = 1 << 11;
+    private static final int VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED = 1 << 12;
+    private static final int VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED = 1 << 13;
+    private static final int VIRTUAL_DISPLAY_FLAG_OWN_FOCUS = 1 << 14;
+    private static final int VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP = 1 << 15;
+
+    private static VirtualDisplay sVirtualDisplay;
+    private static final Object sVideoLock = new Object();
+    private static Context sFakeContext;
+    private static CameraManager sCameraManager;
+    private static HandlerThread sCameraThread;
+    private static CameraDevice sCameraDevice;
+    private static CameraCaptureSession sCameraSession;
+
+    /** Create a new virtual display rendering into the encoder surface. Returns its display id or -1. */
+    public static int createVirtualDisplay(Surface surface, int width, int height, int dpi) {
+        synchronized (sVideoLock) {
+            try {
+                releaseVirtualDisplayLocked();
+                Context context = getFakeContext();
+                Constructor<android.hardware.display.DisplayManager> ctor =
+                        android.hardware.display.DisplayManager.class.getDeclaredConstructor(Context.class);
+                ctor.setAccessible(true);
+                android.hardware.display.DisplayManager dm = ctor.newInstance(context);
+                int flags = VIRTUAL_DISPLAY_FLAG_PUBLIC
+                        | VIRTUAL_DISPLAY_FLAG_PRESENTATION
+                        | VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+                        | VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT
+                        | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                        | VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+                        | VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL
+                        | VIRTUAL_DISPLAY_FLAG_TRUSTED
+                        | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+                        | VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+                        | VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+                        | VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+                        | VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP;
+                VirtualDisplay display = dm.createVirtualDisplay(
+                        "box-adb", width, height, dpi, surface, flags);
+                if (display == null) {
+                    return -1;
+                }
+                sVirtualDisplay = display;
+                return display.getDisplay().getDisplayId();
+            } catch (Throwable t) {
+                System.err.println("box-agent: createVirtualDisplay failed: " + t);
+                t.printStackTrace(System.err);
+                return -1;
+            }
+        }
+    }
+
+    /** Release the virtual display created by {@link #createVirtualDisplay}. */
+    public static void releaseVirtualDisplay() {
+        synchronized (sVideoLock) {
+            releaseVirtualDisplayLocked();
+        }
+    }
+
+    private static void releaseVirtualDisplayLocked() {
+        if (sVirtualDisplay != null) {
+            try {
+                sVirtualDisplay.release();
+            } catch (Throwable ignored) {}
+            sVirtualDisplay = null;
+        }
+    }
+
+    /** Choose the largest camera output size within maxSize (0 = unlimited). */
+    public static int[] chooseCameraSize(String facing, int maxSize) {
+        try {
+            CameraManager manager = getCameraManager();
+            String cameraId = findCameraId(manager, facing);
+            if (cameraId == null) {
+                return null;
+            }
+            CameraCharacteristics characteristics = manager.getCameraCharacteristics(cameraId);
+            StreamConfigurationMap configs =
+                    characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            if (configs == null) {
+                return null;
+            }
+            android.util.Size[] sizes = configs.getOutputSizes(MediaCodec.class);
+            if (sizes == null || sizes.length == 0) {
+                return null;
+            }
+            android.util.Size best = null;
+            for (android.util.Size size : sizes) {
+                if (maxSize > 0 && (size.getWidth() > maxSize || size.getHeight() > maxSize)) {
+                    continue;
+                }
+                if (best == null
+                        || size.getWidth() > best.getWidth()
+                        || (size.getWidth() == best.getWidth()
+                                && size.getHeight() > best.getHeight())) {
+                    best = size;
+                }
+            }
+            if (best == null) {
+                return null;
+            }
+            return new int[]{best.getWidth(), best.getHeight()};
+        } catch (Throwable t) {
+            System.err.println("box-agent: chooseCameraSize failed: " + t);
+            return null;
+        }
+    }
+
+    /** Start the selected camera streaming into the encoder surface. Returns null on success. */
+    public static String startCamera(final Surface surface, String facing) {
+        try {
+            stopCamera();
+            final CameraManager manager = getCameraManager();
+            final String cameraId = findCameraId(manager, facing);
+            if (cameraId == null) {
+                return "No matching camera found";
+            }
+            sCameraThread = new HandlerThread("box-camera");
+            sCameraThread.start();
+            final Handler handler = new Handler(sCameraThread.getLooper());
+            final CountDownLatch opened = new CountDownLatch(1);
+            final AtomicReference<String> openError = new AtomicReference<>();
+            manager.openCamera(cameraId, new CameraDevice.StateCallback() {
+                @Override
+                public void onOpened(CameraDevice camera) {
+                    sCameraDevice = camera;
+                    opened.countDown();
+                }
+
+                @Override
+                public void onDisconnected(CameraDevice camera) {
+                    openError.set("Camera disconnected");
+                    camera.close();
+                    opened.countDown();
+                }
+
+                @Override
+                public void onError(CameraDevice camera, int error) {
+                    openError.set("Camera error " + error);
+                    camera.close();
+                    opened.countDown();
+                }
+            }, handler);
+            if (!opened.await(5, TimeUnit.SECONDS)) {
+                stopCamera();
+                return "Timed out opening camera";
+            }
+            if (openError.get() != null) {
+                String error = openError.get();
+                stopCamera();
+                return error;
+            }
+            final CameraDevice device = sCameraDevice;
+            final CountDownLatch configured = new CountDownLatch(1);
+            final AtomicReference<String> sessionError = new AtomicReference<>();
+            final List<Surface> outputs = Collections.singletonList(surface);
+            device.createCaptureSession(outputs, new CameraCaptureSession.StateCallback() {
+                @Override
+                public void onConfigured(CameraCaptureSession session) {
+                    try {
+                        sCameraSession = session;
+                        CaptureRequest.Builder builder =
+                                device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                        builder.addTarget(surface);
+                        session.setRepeatingRequest(builder.build(), null, handler);
+                        configured.countDown();
+                    } catch (Throwable t) {
+                        sessionError.set("Camera request failed: " + t);
+                        configured.countDown();
+                    }
+                }
+
+                @Override
+                public void onConfigureFailed(CameraCaptureSession session) {
+                    sessionError.set("Camera session configuration failed");
+                    configured.countDown();
+                }
+            }, handler);
+            if (!configured.await(5, TimeUnit.SECONDS)) {
+                stopCamera();
+                return "Timed out configuring camera";
+            }
+            if (sessionError.get() != null) {
+                String error = sessionError.get();
+                stopCamera();
+                return error;
+            }
+            return null;
+        } catch (Throwable t) {
+            stopCamera();
+            return "Camera start failed: " + t;
+        }
+    }
+
+    /** Stop camera capture started by {@link #startCamera}. */
+    public static void stopCamera() {
+        if (sCameraSession != null) {
+            try {
+                sCameraSession.stopRepeating();
+            } catch (Throwable ignored) {}
+            try {
+                sCameraSession.close();
+            } catch (Throwable ignored) {}
+            sCameraSession = null;
+        }
+        if (sCameraDevice != null) {
+            try {
+                sCameraDevice.close();
+            } catch (Throwable ignored) {}
+            sCameraDevice = null;
+        }
+        if (sCameraThread != null) {
+            try {
+                sCameraThread.quitSafely();
+            } catch (Throwable ignored) {}
+            sCameraThread = null;
+        }
+    }
+
+    private static CameraManager getCameraManager() throws Exception {
+        if (sCameraManager != null) {
+            return sCameraManager;
+        }
+        Constructor<CameraManager> ctor =
+                CameraManager.class.getDeclaredConstructor(Context.class);
+        ctor.setAccessible(true);
+        sCameraManager = ctor.newInstance(getFakeContext());
+        return sCameraManager;
+    }
+
+    private static String findCameraId(CameraManager manager, String facing)
+            throws CameraAccessException {
+        String[] ids = manager.getCameraIdList();
+        if (ids == null || ids.length == 0) {
+            return null;
+        }
+        int wanted;
+        boolean filter = true;
+        if ("front".equals(facing)) {
+            wanted = CameraCharacteristics.LENS_FACING_FRONT;
+        } else if ("back".equals(facing)) {
+            wanted = CameraCharacteristics.LENS_FACING_BACK;
+        } else if ("external".equals(facing)) {
+            wanted = CameraCharacteristics.LENS_FACING_EXTERNAL;
+        } else {
+            wanted = -1;
+            filter = false;
+        }
+        if (!filter) {
+            return ids[0];
+        }
+        for (String id : ids) {
+            Integer lens = manager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.LENS_FACING);
+            if (lens != null && lens == wanted) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    private static Context getFakeContext() throws Exception {
+        if (sFakeContext != null) {
+            return sFakeContext;
+        }
+        if (Looper.myLooper() == null) {
+            Looper.prepare();
+        }
+        Class<?> atClass = Class.forName("android.app.ActivityThread");
+        Constructor<?> ctor = atClass.getDeclaredConstructor();
+        ctor.setAccessible(true);
+        Object activityThread = ctor.newInstance();
+        Field current = atClass.getDeclaredField("sCurrentActivityThread");
+        current.setAccessible(true);
+        current.set(null, activityThread);
+        Field systemThread = atClass.getDeclaredField("mSystemThread");
+        systemThread.setAccessible(true);
+        systemThread.setBoolean(activityThread, true);
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                Class<?> ccClass = Class.forName("android.app.ConfigurationController");
+                Class<?> atiClass = Class.forName("android.app.ActivityThreadInternal");
+                Constructor<?> ccCtor = ccClass.getDeclaredConstructor(atiClass);
+                ccCtor.setAccessible(true);
+                Object controller = ccCtor.newInstance(activityThread);
+                Field field = atClass.getDeclaredField("mConfigurationController");
+                field.setAccessible(true);
+                field.set(activityThread, controller);
+            } catch (Throwable ignored) {}
+        }
+        try {
+            Class<?> bindClass = Class.forName("android.app.ActivityThread$AppBindData");
+            Constructor<?> bindCtor = bindClass.getDeclaredConstructor();
+            bindCtor.setAccessible(true);
+            Object bindData = bindCtor.newInstance();
+            android.content.pm.ApplicationInfo appInfo = new android.content.pm.ApplicationInfo();
+            appInfo.packageName = "com.android.shell";
+            Field appInfoField = bindClass.getDeclaredField("appInfo");
+            appInfoField.setAccessible(true);
+            appInfoField.set(bindData, appInfo);
+            Field bound = atClass.getDeclaredField("mBoundApplication");
+            bound.setAccessible(true);
+            bound.set(activityThread, bindData);
+        } catch (Throwable ignored) {}
+        Method getSystemContext = atClass.getDeclaredMethod("getSystemContext");
+        getSystemContext.setAccessible(true);
+        Context system = (Context) getSystemContext.invoke(activityThread);
+        if (Build.VERSION.SDK_INT >= 31) {
+            sFakeContext = new Api31FakeContext(system);
+        } else {
+            sFakeContext = new FakeContext(system);
+        }
+        return sFakeContext;
+    }
+
+    private static class FakeContext extends ContextWrapper {
+        FakeContext(Context base) {
+            super(base);
+        }
+
+        @Override
+        public String getPackageName() {
+            return "com.android.shell";
+        }
+
+        @Override
+        public String getOpPackageName() {
+            return "com.android.shell";
+        }
+
+        @Override
+        public Context getApplicationContext() {
+            return this;
+        }
+
+        @Override
+        public Context createPackageContext(String packageName, int flags) {
+            return this;
+        }
+
+        @Override
+        public Object getSystemService(String name) {
+            Object service = super.getSystemService(name);
+            if (service == null) {
+                return null;
+            }
+            if (Context.CLIPBOARD_SERVICE.equals(name)
+                    || "semclipboard".equals(name)
+                    || Context.ACTIVITY_SERVICE.equals(name)) {
+                try {
+                    Field field = service.getClass().getDeclaredField("mContext");
+                    field.setAccessible(true);
+                    field.set(service, this);
+                } catch (ReflectiveOperationException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+            return service;
+        }
+    }
+
+    private static final class Api31FakeContext extends FakeContext {
+        Api31FakeContext(Context base) {
+            super(base);
+        }
+
+        @Override
+        public android.content.AttributionSource getAttributionSource() {
+            android.content.AttributionSource.Builder builder =
+                    new android.content.AttributionSource.Builder(2000);
+            builder.setPackageName("com.android.shell");
+            return builder.build();
+        }
     }
 
     /** #2: Warm frame GetFrame (Rust AImageReader for 720p, UiAutomation.takeScreenshot otherwise). */

@@ -46,6 +46,18 @@ pub enum MouseAction {
     Move = 3,
 }
 
+/// One display reported by the on-device agent.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DisplayDescriptor {
+    pub id: i32,
+    pub width: i32,
+    pub height: i32,
+    pub dpi: i32,
+    pub rotation: i32,
+    pub kind: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlMsg {
     Ping(u64),
@@ -114,6 +126,8 @@ pub enum ControlMsg {
     /// Act on the first node matching a selector (click, set-text, scroll, ...).
     UiPerform { query: String, action: u32, text: String },
     UiPerformed { ok: bool, node: String },
+    ListDisplays,
+    DisplayList(Vec<DisplayDescriptor>),
     OperationError(String),
     Shutdown,
 }

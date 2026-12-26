@@ -9,6 +9,55 @@ use std::net::TcpListener;
 use std::thread;
 
 #[test]
+fn list_displays_roundtrips_descriptors() {
+    use box_proto::DisplayDescriptor;
+
+    let displays = vec![
+        DisplayDescriptor {
+            id: 0,
+            width: 1080,
+            height: 2340,
+            dpi: 440,
+            rotation: 0,
+            kind: "internal".to_owned(),
+            name: "Built-in Screen".to_owned(),
+        },
+        DisplayDescriptor {
+            id: 2,
+            width: 1280,
+            height: 720,
+            dpi: 160,
+            rotation: 1,
+            kind: "virtual".to_owned(),
+            name: "box-adb".to_owned(),
+        },
+    ];
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let expected = displays.clone();
+    let srv = thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let mut hdr = [0u8; 8];
+        sock.read_exact(&mut hdr).unwrap();
+        let len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+        let mut body = vec![0u8; len];
+        sock.read_exact(&mut body).unwrap();
+        let mut request = hdr.to_vec();
+        request.extend_from_slice(&body);
+        assert_eq!(
+            ControlMsg::decode_frame(&request).unwrap(),
+            ControlMsg::ListDisplays
+        );
+        let reply = ControlMsg::DisplayList(displays).encode_frame().unwrap();
+        sock.write_all(&reply).unwrap();
+    });
+
+    let mut client = RemoteClient::connect(addr).unwrap();
+    assert_eq!(client.list_displays().unwrap(), expected);
+    srv.join().unwrap();
+}
+
+#[test]
 fn t2_01_host_client_ping_and_tap_roundtrip() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();

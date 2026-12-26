@@ -23,7 +23,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 | UI automation | 10 | 1 | 0 |
 | Recording & replay | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
-| Mirroring | 10 | 11 | 0 |
+| Mirroring | 12 | 9 | 0 |
 | Files & apps | 5 | 1 | 1 |
 | Build, docs & tests | 7 | 0 | 0 |
 
@@ -86,8 +86,8 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Windows / macOS / Linux build targets
 - [x] ✅ Serial selection (`-s`, positional) plus `-d` / `-e`
 - [ ] ⬜ OTG mode and UHID input (`--otg`, `--keyboard=uhid`, `--mouse=uhid`, `--gamepad`)
-- [ ] ⬜ Virtual / secondary display (`--new-display`, `--display-id`, `--list-displays`)
-- [ ] ⬜ Camera mirroring (`--video-source=camera`, `--camera-facing`, `--camera-size`)
+- [x] ✅ Virtual / secondary display (`--new-display`, `--display-id`, `--list-displays`)
+- [x] ✅ Camera mirroring (`--video-source=camera`, `--camera-facing`, `--camera-size`)
 - [ ] ⬜ Audio sources (`--audio-source=mic`, `--no-video`, audio-only)
 - [ ] ⬜ `--start-app`
 - [ ] ⬜ Lifecycle options (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
@@ -131,8 +131,8 @@ Ranked by value for this project, not by upstream popularity. Priority:
 | 3 | `exec-out` + shell pty flags (`-t`, `-T`, `-n`) | adb | Binary-safe output avoids PTY newline corruption; useful for screenshots/tar/forensics | ✅ | **P1** | S–M | Low |
 | 4 | `reboot [bootloader\|recovery\|sideload]` + wait-for-reboot | adb | Device lifecycle automation; required for agent upgrade/CI flows | ⬜ | **P2** | S | Medium |
 | 5 | `--otg` + UHID input (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Control without adb/debugging; works on locked-down devices | ⬜ | **P2** | M | Low |
-| 6 | Virtual / secondary display (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Very relevant for Fold/tablet and headless app automation | ⬜ | **P2** | M | Medium |
-| 7 | Camera mirroring (`--video-source=camera`, `--camera-facing`, `--camera-size`) | scrcpy | Content capture for creators; reuses the GetFrame pipeline | ⬜ | **P2** | M | Low |
+| 6 | Virtual / secondary display (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Very relevant for Fold/tablet and headless app automation | ✅ | **P2** | M | Medium |
+| 7 | Camera mirroring (`--video-source=camera`, `--camera-facing`, `--camera-size`) | scrcpy | Content capture for creators; reuses the GetFrame pipeline | ✅ | **P2** | M | Low |
 | 8 | Audio sources (`--audio-source=mic`, `--no-video`) | scrcpy | Voice capture and audio-only sessions | ⬜ | **P3** | M | Low |
 | 9 | `--start-app` + lifecycle (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`) | scrcpy | Makes mirror sessions deterministic in scripts | ⬜ | **P3** | S | Low |
 | 10 | Headless / streaming: `--no-window`, `--print-fps`, `--v4l2-sink` (Linux), codec/bitrate options | scrcpy | Recording and webcam use cases without a GUI | ⬜ | **P3** | M | Low |

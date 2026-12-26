@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use box_adb::AdbClient;
-
+use box_proto::{CameraFacing, MirrorVideoConfig, NewDisplay, VideoSource, parse_video_size};
 
 pub(crate) struct MirrorArgs {
     pub(crate) serial: Option<String>,
@@ -22,6 +22,43 @@ pub(crate) struct MirrorArgs {
     pub(crate) window_title: Option<String>,
     pub(crate) record_path: Option<String>,
     pub(crate) keymap_path: Option<String>,
+    pub(crate) list_displays: bool,
+    pub(crate) video: MirrorVideoConfig,
+}
+
+fn parse_display_id(raw: &str) -> Result<i32, String> {
+    if raw.is_empty() || raw.starts_with('-') || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("invalid value for --display-id: {raw}"));
+    }
+    raw.parse::<i32>()
+        .map_err(|_| format!("invalid value for --display-id: {raw}"))
+}
+
+fn parse_video_source(raw: &str) -> Result<VideoSource, String> {
+    VideoSource::parse(raw).map_err(|error| format!("invalid value for --video-source: {raw} ({error})"))
+}
+
+fn parse_camera_facing(raw: &str) -> Result<CameraFacing, String> {
+    CameraFacing::parse(raw)
+        .map_err(|error| format!("invalid value for --camera-facing: {raw} ({error})"))
+}
+
+fn parse_camera_size(raw: &str) -> Result<(u32, u32), String> {
+    parse_video_size(raw)
+        .map_err(|error| format!("invalid value for --camera-size: {raw} ({error})"))
+}
+
+fn parse_new_display(raw: &str) -> Result<NewDisplay, String> {
+    NewDisplay::parse(raw)
+        .map_err(|error| format!("invalid value for --new-display: {raw} ({error})"))
+}
+
+fn looks_like_display_spec(raw: &str) -> bool {
+    !raw.is_empty()
+        && (raw.starts_with('/') || raw.contains(['x', 'X']))
+        && raw
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'x' | b'X' | b'/'))
 }
 
 pub(crate) struct MirrorCleanupGuard {
@@ -85,6 +122,8 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         window_title: None,
         record_path: None,
         keymap_path: None,
+        list_displays: false,
+        video: MirrorVideoConfig::default(),
     };
     let mut i = 0;
     while i < args.len() {
@@ -98,6 +137,45 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             "--select-tcpip" | "-e" => out.select_tcpip = true,
             "--audio" => out.no_audio = false,
             "--no-audio" | "--no-audio-playback" => out.no_audio = true,
+            "--list-displays" => out.list_displays = true,
+            "--new-display" => {
+                if let Some(val) = args.get(i + 1)
+                    && looks_like_display_spec(val)
+                {
+                    out.video.new_display = Some(parse_new_display(val)?);
+                    i += 1;
+                } else {
+                    out.video.new_display = Some(NewDisplay::default());
+                }
+            }
+            "--display-id" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.video.display_id = Some(parse_display_id(val)?);
+                i += 1;
+            }
+            "--video-source" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.video.video_source = parse_video_source(val)?;
+                i += 1;
+            }
+            "--camera-facing" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.video.camera_facing = Some(parse_camera_facing(val)?);
+                i += 1;
+            }
+            "--camera-size" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.video.camera_size = Some(parse_camera_size(val)?);
+                i += 1;
+            }
             "--no-playback" => {
                 eprintln!("box-mirror: warning: --no-playback (headless mode) is not yet supported");
             }
@@ -186,6 +264,21 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             }
             s if s.starts_with("--record=") => out.record_path = Some(s["--record=".len()..].to_owned()),
             s if s.starts_with("--keymap=") => out.keymap_path = Some(s["--keymap=".len()..].to_owned()),
+            s if s.starts_with("--display-id=") => {
+                out.video.display_id = Some(parse_display_id(&s["--display-id=".len()..])?);
+            }
+            s if s.starts_with("--new-display=") => {
+                out.video.new_display = Some(parse_new_display(&s["--new-display=".len()..])?);
+            }
+            s if s.starts_with("--video-source=") => {
+                out.video.video_source = parse_video_source(&s["--video-source=".len()..])?;
+            }
+            s if s.starts_with("--camera-facing=") => {
+                out.video.camera_facing = Some(parse_camera_facing(&s["--camera-facing=".len()..])?);
+            }
+            s if s.starts_with("--camera-size=") => {
+                out.video.camera_size = Some(parse_camera_size(&s["--camera-size=".len()..])?);
+            }
             s if s.starts_with("-m") && s.len() > 2 => {
                 let raw = &s[2..];
                 out.max_size = raw
@@ -224,5 +317,6 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         }
         i += 1;
     }
+    out.video.validate()?;
     Ok(out)
 }

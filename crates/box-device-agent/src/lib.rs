@@ -43,6 +43,9 @@ pub trait ControlHandler {
         Err("UI events are not supported by this agent".to_owned())
     }
     fn exec_shell(&mut self, cmd: &str) -> Result<String, String>;
+    fn list_displays(&mut self) -> Result<Vec<box_proto::DisplayDescriptor>, String> {
+        Err("display listing is not supported by this agent".to_owned())
+    }
     fn find_ui_node(&mut self, query: &str) -> Result<String, String>;
     /// Act on the first node matching a selector; returns `(performed, node JSON)`.
     fn perform_ui_node(&mut self, _query: &str, _action: u32, _text: &str) -> Result<(bool, String), String> {
@@ -256,6 +259,10 @@ pub fn dispatch_control_msg(
             let output = handler.exec_shell(&cmd)?;
             Ok((Some(ControlMsg::ShellOutput { output }), false))
         }
+        ControlMsg::ListDisplays => {
+            let displays = handler.list_displays()?;
+            Ok((Some(ControlMsg::DisplayList(displays)), false))
+        }
         ControlMsg::FindUiNode { query } => {
             let json = handler.find_ui_node(&query)?;
             Ok((Some(ControlMsg::UiTreeData(json)), false))
@@ -321,6 +328,7 @@ pub fn dispatch_control_msg(
         | ControlMsg::UiDelta(_)
         | ControlMsg::UiEvents(_)
         | ControlMsg::UiPerformed { .. }
+        | ControlMsg::DisplayList(_)
         | ControlMsg::OperationError(_)
         | ControlMsg::ShellOutput { .. }
         | ControlMsg::FrameData { .. }
@@ -370,6 +378,7 @@ fn needs_reply(msg: &ControlMsg) -> bool {
             | ControlMsg::UiTreeBin(_)
             | ControlMsg::UiSnapshot(_)
             | ControlMsg::UiPerformed { .. }
+            | ControlMsg::DisplayList(_)
             | ControlMsg::OperationError(_)
             | ControlMsg::ShellOutput { .. }
             | ControlMsg::FrameData { .. }
@@ -501,13 +510,33 @@ mod android_bridge {
         presentation_time_us: i64,
         flags: u32,
     }
+    enum VideoTarget {
+        Display(GlobalRef),
+        NewVirtualDisplay,
+        Camera,
+    }
+
+    enum VideoTargetRequest {
+        Display {
+            display_id: i32,
+            phys_width: i32,
+            phys_height: i32,
+            layer_stack: i32,
+        },
+        NewVirtualDisplay {
+            dpi: i32,
+        },
+        Camera {
+            facing: String,
+        },
+    }
+
     struct NdkVideo {
         codec: *mut AMediaCodec,
         width: i32,
         height: i32,
-        display: GlobalRef,
-        phys_width: i32,
-        phys_height: i32,
+        target: VideoTarget,
+        config_key: String,
         started: Option<std::time::Instant>,
     }
     // The codec is only touched while holding NDK_VIDEO.
@@ -1689,6 +1718,14 @@ mod android_bridge {
             Err("UI actions require the Rust walker".to_owned())
         }
 
+        fn list_displays(&mut self) -> Result<Vec<box_proto::DisplayDescriptor>, String> {
+            let result = crate::display::list(&mut self.env);
+            if result.is_err() {
+                clear_pending_exception(&mut self.env);
+            }
+            result
+        }
+
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             // Rust owns the warm reader, the scaling and the JPEG/PNG encode.
             ensure_warm_frame_reader(&mut self.env)
@@ -2048,19 +2085,17 @@ mod android_bridge {
         }));
     }
 
-    /// Create an H.264 encoder and return its input surface as an
-    /// `ANativeWindow*` (0 on failure). Java wraps it in a `Surface` and hands
-    /// it to `VirtualDisplay`.
-    /// Drain encoded H.264 output for `timeout_ms` and return frame/byte/FPS stats.
-    /// Diagnostic counters for the NDK video session.
+    /// Create an H.264 encoder and wire its input surface to the requested
+    /// capture target (mirrored display, new virtual display, or camera).
+    #[allow(clippy::too_many_arguments)]
     fn start_ndk_video<'local>(
         env: &mut JNIEnv<'local>,
         width: i32,
         height: i32,
         bitrate: i32,
         fps: i32,
-        phys_width: i32,
-        phys_height: i32,
+        request: VideoTargetRequest,
+        config_key: String,
     ) -> Result<(), String> {
         // SAFETY: handles are checked; the codec stays owned by NDK_VIDEO.
         unsafe {
@@ -2105,33 +2140,77 @@ mod android_bridge {
                 return Err("could not wrap the encoder surface".to_owned());
             }
             let surface = JObject::from_raw(surface_raw);
-            let display = match crate::display::create(
-                env,
-                "box-mirror-ndk",
-                phys_width,
-                phys_height,
-                width,
-                height,
-                &surface,
-            ) {
-                Ok(display) => display,
-                Err(error) => {
-                    AMediaCodec_stop(codec);
-                    AMediaCodec_delete(codec);
-                    return Err(error);
+            let target = match request {
+                VideoTargetRequest::Display {
+                    display_id,
+                    phys_width,
+                    phys_height,
+                    layer_stack,
+                } => {
+                    let display = match crate::display::create_for_display(
+                        env,
+                        "box-mirror-ndk",
+                        phys_width,
+                        phys_height,
+                        width,
+                        height,
+                        &surface,
+                        display_id,
+                        layer_stack,
+                    ) {
+                        Ok(display) => display,
+                        Err(error) => {
+                            AMediaCodec_stop(codec);
+                            AMediaCodec_delete(codec);
+                            return Err(error);
+                        }
+                    };
+                    let display = match env.new_global_ref(display) {
+                        Ok(display) => display,
+                        Err(error) => {
+                            AMediaCodec_stop(codec);
+                            AMediaCodec_delete(codec);
+                            return Err(error.to_string());
+                        }
+                    };
+                    crate::jni_input::set_target_display_id(display_id);
+                    VideoTarget::Display(display)
+                }
+                VideoTargetRequest::NewVirtualDisplay { dpi } => {
+                    match crate::display::create_virtual_display(
+                        env, width, height, dpi, &surface,
+                    ) {
+                        Ok(display_id) => {
+                            eprintln!(
+                                "box-agent: new virtual display {display_id} ({width}x{height} @ {dpi}dpi)"
+                            );
+                            crate::jni_input::set_target_display_id(display_id);
+                        }
+                        Err(error) => {
+                            AMediaCodec_stop(codec);
+                            AMediaCodec_delete(codec);
+                            return Err(error);
+                        }
+                    }
+                    VideoTarget::NewVirtualDisplay
+                }
+                VideoTargetRequest::Camera { facing } => {
+                    if let Err(error) = crate::display::start_camera(env, &surface, &facing) {
+                        AMediaCodec_stop(codec);
+                        AMediaCodec_delete(codec);
+                        return Err(error);
+                    }
+                    crate::jni_input::set_target_display_id(0);
+                    VideoTarget::Camera
                 }
             };
-            let display = env
-                .new_global_ref(display)
-                .map_err(|error| error.to_string())?;
             if let Ok(mut guard) = NDK_VIDEO.lock() {
                 *guard = Some(NdkVideo {
                     codec,
                     width,
                     height,
-                    display,
-                    phys_width,
-                    phys_height,
+                    target,
+                    config_key,
                     started: None,
                 });
             }
@@ -2147,7 +2226,17 @@ mod android_bridge {
                 AMediaCodec_stop(video.codec);
                 AMediaCodec_delete(video.codec);
             }
-            let _ = crate::display::destroy(env, video.display.as_obj());
+            match video.target {
+                VideoTarget::Display(display) => {
+                    let _ = crate::display::destroy(env, display.as_obj());
+                }
+                VideoTarget::NewVirtualDisplay => {
+                    let _ = crate::display::release_virtual_display(env);
+                }
+                VideoTarget::Camera => {
+                    let _ = crate::display::stop_camera(env);
+                }
+            }
         }
     }
 
@@ -2212,44 +2301,119 @@ mod android_bridge {
         sent_frames
     }
 
-    /// One 500 ms video slice: restart the encoder when the display size
-    /// changed, otherwise drain and forward. False means the client is gone.
-    fn video_session(env: &mut JNIEnv<'_>, max_size: i32) -> bool {
-        let (phys_width, phys_height) = crate::display::logical_size(env);
-        let Ok((width, height)) = box_proto::scale_image_for_max_size(
-            phys_width as u16,
-            phys_height as u16,
-            max_size.max(1) as u16,
-        ) else {
-            return false;
+    fn align16(value: i32) -> i32 {
+        (value / 16 * 16).max(16)
+    }
+
+    /// One 500 ms video slice: restart the encoder when the capture target or
+    /// size changed, otherwise drain and forward. False means the client is gone.
+    fn video_session(
+        env: &mut JNIEnv<'_>,
+        max_size: i32,
+        config: &box_proto::MirrorVideoConfig,
+    ) -> bool {
+        let (width, height, request, config_key) = match config.video_source {
+            box_proto::VideoSource::Camera => {
+                let facing = config
+                    .camera_facing
+                    .map(box_proto::CameraFacing::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let (capture_w, capture_h) = config
+                    .camera_size
+                    .map(|(w, h)| (w as i32, h as i32))
+                    .or_else(|| crate::display::choose_camera_size(env, &facing, max_size))
+                    .unwrap_or((1280, 720));
+                let width = align16(capture_w);
+                let height = align16(capture_h);
+                let key = format!("camera:{facing}:{width}x{height}");
+                (
+                    width,
+                    height,
+                    VideoTargetRequest::Camera { facing },
+                    key,
+                )
+            }
+            box_proto::VideoSource::Display if config.new_display.is_some() => {
+                let new_display = config.new_display.unwrap();
+                let main = crate::display::info(env, 0);
+                let (display_w, display_h) = new_display
+                    .size()
+                    .map(|(w, h)| (w as i32, h as i32))
+                    .unwrap_or_else(|| {
+                        main.as_ref()
+                            .map(|info| (info.width, info.height))
+                            .unwrap_or((1080, 2340))
+                    });
+                let dpi = new_display
+                    .dpi
+                    .map(|dpi| dpi as i32)
+                    .or_else(|| main.as_ref().map(|info| info.dpi).filter(|dpi| *dpi > 1))
+                    .unwrap_or(420);
+                let width = align16(display_w);
+                let height = align16(display_h);
+                let key = format!("new:{width}x{height}@{dpi}");
+                (
+                    width,
+                    height,
+                    VideoTargetRequest::NewVirtualDisplay { dpi },
+                    key,
+                )
+            }
+            box_proto::VideoSource::Display => {
+                let requested_id = config.display_id.unwrap_or(0);
+                let info = crate::display::info(env, requested_id).or_else(|| {
+                    if requested_id != 0 {
+                        eprintln!(
+                            "box-agent: display {requested_id} not found; falling back to display 0"
+                        );
+                    }
+                    crate::display::info(env, 0)
+                });
+                let (phys_width, phys_height, layer_stack, display_id) = match info {
+                    Some(info) => (info.width, info.height, info.layer_stack, info.id),
+                    None => (1080, 2340, 0, 0),
+                };
+                let Ok((scaled_w, scaled_h)) = box_proto::scale_image_for_max_size(
+                    phys_width as u16,
+                    phys_height as u16,
+                    max_size.max(1) as u16,
+                ) else {
+                    return false;
+                };
+                // Hardware encoders reject odd/non-aligned sizes (469 px failed).
+                let width = align16(i32::from(scaled_w));
+                let height = align16(i32::from(scaled_h));
+                let key = format!(
+                    "display:{display_id}:{width}x{height}@{phys_width}x{phys_height}:{layer_stack}"
+                );
+                (
+                    width,
+                    height,
+                    VideoTargetRequest::Display {
+                        display_id,
+                        phys_width,
+                        phys_height,
+                        layer_stack,
+                    },
+                    key,
+                )
+            }
         };
-        // Hardware encoders reject odd/non-aligned sizes (469 px failed).
-        let width = (i32::from(width) / 16 * 16).max(16);
-        let height = (i32::from(height) / 16 * 16).max(16);
         let restart = NDK_VIDEO
             .lock()
             .map(|guard| {
-                guard.as_ref().is_none_or(|video| {
-                    video.phys_width != phys_width || video.phys_height != phys_height
-                })
+                guard
+                    .as_ref()
+                    .is_none_or(|video| video.config_key != config_key)
             })
             .unwrap_or(true);
         if restart {
             stop_ndk_video(env);
-            if start_ndk_video(
-                env,
-                width,
-                height,
-                4_000_000,
-                30,
-                phys_width,
-                phys_height,
-            )
-            .is_err()
+            if let Err(error) =
+                start_ndk_video(env, width, height, 4_000_000, 30, request, config_key)
             {
-                eprintln!(
-                    "box-agent: video session failed for {width}x{height} (phys {phys_width}x{phys_height})"
-                );
+                eprintln!("box-agent: video session failed for {width}x{height}: {error}");
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 return true;
             }
@@ -2264,12 +2428,24 @@ mod android_bridge {
         _class: JClass<'local>,
         vid_socket: JString<'local>,
         max_size: jint,
+        video_config: JString<'local>,
     ) {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let Ok(name) = env.get_string(&vid_socket) else {
                 return;
             };
             let name: String = name.into();
+            let config_raw: String = env
+                .get_string(&video_config)
+                .map(Into::into)
+                .unwrap_or_default();
+            let config = match box_proto::MirrorVideoConfig::parse(&config_raw) {
+                Ok(config) => config,
+                Err(error) => {
+                    eprintln!("box-agent: invalid video config: {error}");
+                    box_proto::MirrorVideoConfig::default()
+                }
+            };
             let Ok(listener) = bind_abstract(&name) else {
                 return;
             };
@@ -2285,7 +2461,7 @@ mod android_bridge {
                 if let Ok(mut guard) = VIDEO_STREAM.lock() {
                     *guard = Some(stream);
                 }
-                while video_session(&mut env, max_size) {}
+                while video_session(&mut env, max_size, &config) {}
             }
         }));
     }
@@ -2524,6 +2700,17 @@ mod tests {
         fn get_frame(&mut self, _max_size: u16, _format: FrameFormat, _quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             Ok((720, 1560, vec![0xFF, 0xD8, 0xFF]))
         }
+        fn list_displays(&mut self) -> Result<Vec<box_proto::DisplayDescriptor>, String> {
+            Ok(vec![box_proto::DisplayDescriptor {
+                id: 0,
+                width: 1080,
+                height: 2340,
+                dpi: 440,
+                rotation: 0,
+                kind: "internal".to_owned(),
+                name: "Built-in Screen".to_owned(),
+            }])
+        }
     }
 
     #[test]
@@ -2575,6 +2762,26 @@ mod tests {
         cache.store(second.clone());
         cache.store(second.clone());
         assert!(cache.delta_since(seq1, second).is_none());
+    }
+
+    #[test]
+    fn dispatches_display_list_requests() {
+        let mut handler = MockHandler::default();
+        let (reply, shutdown) =
+            dispatch_control_msg(ControlMsg::ListDisplays, &mut handler).unwrap();
+        assert_eq!(
+            reply,
+            Some(ControlMsg::DisplayList(vec![box_proto::DisplayDescriptor {
+                id: 0,
+                width: 1080,
+                height: 2340,
+                dpi: 440,
+                rotation: 0,
+                kind: "internal".to_owned(),
+                name: "Built-in Screen".to_owned(),
+            }]))
+        );
+        assert!(!shutdown);
     }
 
     #[test]

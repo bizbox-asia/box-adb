@@ -13,7 +13,7 @@ use box_client::RemoteClient;
 use box_proto::DisplayPowerMode;
 
 use crate::args::{MirrorArgs, MirrorCleanupGuard};
-use crate::device::query_wm_size;
+use crate::device::{format_display_list, query_wm_size};
 use crate::gpu;
 use crate::input::BAR_HEIGHT;
 use crate::legacy::start_legacy;
@@ -34,6 +34,15 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let env_serial = env::var("ANDROID_SERIAL").ok().filter(|s| !s.is_empty());
     let target = opts.serial.as_deref().or(env_serial.as_deref());
     let serial = resolve_target(&devices, &aliases, target).map_err(|e| e.to_string())?;
+
+    if opts.list_displays {
+        let agent = box_client::agent::embedded()
+            .ok_or_else(|| "display listing requires the embedded box-adb agent".to_owned())?;
+        let (mut client, _lease) = agent.connect_control(&adb, &serial)?;
+        let displays = client.list_displays().map_err(|e| e.to_string())?;
+        println!("{}", format_display_list(&displays));
+        return Ok(());
+    }
 
     let stop_flag = Arc::new(AtomicBool::new(false));
     let mut cleanup = MirrorCleanupGuard {
@@ -58,9 +67,22 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     }
 
     let embedded = box_client::agent::embedded()
-        .map(|agent| agent.start_mirror(&adb, &serial, !opts.no_audio, u32::from(opts.max_size)))
+        .map(|agent| {
+            agent.start_mirror(
+                &adb,
+                &serial,
+                !opts.no_audio,
+                u32::from(opts.max_size),
+                &opts.video,
+            )
+        })
         .transpose()?;
     let legacy = if embedded.is_none() {
+        if opts.video != box_proto::MirrorVideoConfig::default() {
+            return Err(
+                "display and camera mirror options require the embedded box-adb agent".to_owned(),
+            );
+        }
         cleanup.kill_legacy_server = true;
         Some(start_legacy(&adb, &serial, &opts)?)
     } else {
@@ -130,7 +152,16 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         record_file,
     ));
 
-    let (phys_w, phys_h) = query_wm_size(&adb, &serial);
+    let (phys_w, phys_h) = if let Some((width, height)) = opts
+        .video
+        .new_display
+        .as_ref()
+        .and_then(box_proto::NewDisplay::size)
+    {
+        (width as f32, height as f32)
+    } else {
+        query_wm_size(&adb, &serial, opts.video.display_id)
+    };
     let mut window = crate::ui::create_window(&opts, &serial)?;
 
     let mut keymap_state = crate::keymap::load_keymap(opts.keymap_path.as_deref())?;

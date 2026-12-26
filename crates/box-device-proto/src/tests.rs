@@ -267,6 +267,149 @@ fn t13_12_scale_video_for_max_size_alignment_and_rejects_impossible() {
 }
 
 #[test]
+fn mirror_video_config_parses_display_and_camera_options() {
+    let default = MirrorVideoConfig::default();
+    assert_eq!(default.encode(), "");
+    assert_eq!(MirrorVideoConfig::parse("").unwrap(), default);
+
+    let display = MirrorVideoConfig {
+        display_id: Some(2),
+        ..MirrorVideoConfig::default()
+    };
+    assert_eq!(display.encode(), "display_id=2");
+    assert_eq!(MirrorVideoConfig::parse("display_id=2").unwrap(), display);
+
+    for (raw, expected) in [
+        (
+            "1080x2340",
+            NewDisplay {
+                width: Some(1080),
+                height: Some(2340),
+                dpi: None,
+            },
+        ),
+        (
+            "1080x2340/420",
+            NewDisplay {
+                width: Some(1080),
+                height: Some(2340),
+                dpi: Some(420),
+            },
+        ),
+        (
+            "/240",
+            NewDisplay {
+                width: None,
+                height: None,
+                dpi: Some(240),
+            },
+        ),
+        ("default", NewDisplay::default()),
+    ] {
+        assert_eq!(NewDisplay::parse(raw).unwrap(), expected, "{raw}");
+        assert_eq!(
+            NewDisplay::parse(&expected.encode()).unwrap(),
+            expected,
+            "{raw}"
+        );
+    }
+
+    let new_display = MirrorVideoConfig {
+        new_display: Some(NewDisplay::parse("1920x1080/240").unwrap()),
+        ..MirrorVideoConfig::default()
+    };
+    assert_eq!(new_display.encode(), "new_display=1920x1080/240");
+    assert_eq!(
+        MirrorVideoConfig::parse(&new_display.encode()).unwrap(),
+        new_display
+    );
+
+    let camera = MirrorVideoConfig {
+        video_source: VideoSource::Camera,
+        camera_facing: Some(CameraFacing::Back),
+        camera_size: Some((1920, 1080)),
+        ..MirrorVideoConfig::default()
+    };
+    assert_eq!(
+        camera.encode(),
+        "video_source=camera;camera_facing=back;camera_size=1920x1080"
+    );
+    assert_eq!(MirrorVideoConfig::parse(&camera.encode()).unwrap(), camera);
+}
+
+#[test]
+fn mirror_video_config_rejects_invalid_values() {
+    assert!(VideoSource::parse("screen").is_err());
+    assert!(CameraFacing::parse("side").is_err());
+    for bad in [
+        "0x720",
+        "1280x0",
+        "1280",
+        "abcxdef",
+        "/0",
+        "1280x720/",
+        "1280x720/0",
+    ] {
+        assert!(NewDisplay::parse(bad).is_err(), "{bad}");
+    }
+    for bad in [
+        "display_id=-1",
+        "display_id=abc",
+        "new_display=0x720",
+        "video_source=screen",
+        "camera_facing=side",
+        "camera_size=bad",
+        "unknown=1",
+        "display_id=1;new_display=1280x720",
+        "missing_equals",
+    ] {
+        assert!(MirrorVideoConfig::parse(bad).is_err(), "{bad}");
+    }
+    assert_eq!(parse_video_size("1280x720").unwrap(), (1280, 720));
+    assert_eq!(parse_video_size("1920X1080").unwrap(), (1920, 1080));
+    assert!(parse_video_size("1280").is_err());
+}
+
+#[test]
+fn display_list_control_message_roundtrips() {
+    let displays = vec![
+        DisplayDescriptor {
+            id: 0,
+            width: 1080,
+            height: 2340,
+            dpi: 440,
+            rotation: 0,
+            kind: "internal".to_owned(),
+            name: "Built-in Screen".to_owned(),
+        },
+        DisplayDescriptor {
+            id: 2,
+            width: 1280,
+            height: 720,
+            dpi: 160,
+            rotation: 1,
+            kind: "virtual".to_owned(),
+            name: "box-adb".to_owned(),
+        },
+    ];
+    let request = ControlMsg::ListDisplays;
+    assert_eq!(
+        ControlMsg::decode_frame(&request.encode_frame().unwrap()).unwrap(),
+        request
+    );
+    let reply = ControlMsg::DisplayList(displays);
+    assert_eq!(
+        ControlMsg::decode_frame(&reply.encode_frame().unwrap()).unwrap(),
+        reply
+    );
+    let empty = ControlMsg::DisplayList(Vec::new());
+    assert_eq!(
+        ControlMsg::decode_frame(&empty.encode_frame().unwrap()).unwrap(),
+        empty
+    );
+}
+
+#[test]
 fn high_fix_rejects_short_body_and_length_overflow_without_panic() {
     for tag in [0x0Au8, 0x0E, 0x13, 0x14, 0x16] {
         assert_eq!(

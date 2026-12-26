@@ -48,7 +48,7 @@ pub(crate) fn mirror(prog: &str, args: Vec<OsString>) -> Result<(), String> {
         || str_args.first().copied() == Some("help")
     {
         println!(
-            "Usage: {prog} [-s|--serial SERIAL_OR_ALIAS] [-d|--select-usb] [-e|--select-tcpip] [-S|--turn-screen-off|--screen-off] [-w|--stay-awake] [-t|--show-touches] [--always-on-top] [--window-title TITLE] [--audio] [--no-audio|--no-audio-playback] [-m|--max-size SIZE] [--max-fps FPS] [-r|--record PATH] [--keymap PATH] [SERIAL_OR_ALIAS]\nAudio capture is off by default; pass --audio to enable it."
+            "Usage: {prog} [-s|--serial SERIAL_OR_ALIAS] [-d|--select-usb] [-e|--select-tcpip] [-S|--turn-screen-off|--screen-off] [-w|--stay-awake] [-t|--show-touches] [--always-on-top] [--window-title TITLE] [--audio] [--no-audio|--no-audio-playback] [-m|--max-size SIZE] [--max-fps FPS] [-r|--record PATH] [--keymap PATH] [--list-displays] [--display-id ID] [--new-display[=WIDTHxHEIGHT[/DPI]]] [--video-source display|camera] [--camera-facing front|back|external] [--camera-size WIDTHxHEIGHT] [SERIAL_OR_ALIAS]\nAudio capture is off by default; pass --audio to enable it.\n--list-displays prints the device displays and exits; --new-display creates a separate virtual display (defaults to the main display size/density).\n--video-source=camera captures a camera instead of the screen; --camera-size defaults to the best size within --max-size."
         );
         return Ok(());
     }

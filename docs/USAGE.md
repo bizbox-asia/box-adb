@@ -591,6 +591,10 @@ box-adb mirror -s pixel5 -Sw -t
 box-adb mirror -s pixel5 --audio
 box-adb mirror -s pixel5 -r out.h264
 box-adb mirror -s pixel5 --keymap game.cfg
+box-adb mirror -s pixel5 --list-displays
+box-adb mirror -s pixel5 --display-id=2
+box-adb mirror -s pixel5 --new-display=1920x1080/420
+box-adb mirror -s pixel5 --video-source=camera --camera-facing=back --camera-size=1920x1080
 
 # Direct box-mirror binary (same functionality)
 box-mirror -s pixel5 -m 1024
@@ -616,6 +620,12 @@ box-mirror -s pixel5 -m 1024
 | `--max-fps <fps>` | FPS limit | — |
 | `-r`, `--record <path>` | Record the video stream | — |
 | `--keymap <path>` | Load a custom keymap file | — |
+| `--list-displays` | List the device displays (`List of displays:` + `--display-id` lines) and exit | — |
+| `--display-id <id>` | Mirror an existing display by id | `0` |
+| `--new-display[=WIDTHxHEIGHT[/DPI]]` | Create and mirror a separate virtual display; bare flag uses the main display size/density | — |
+| `--video-source display\|camera` | Capture the screen or a camera | `display` |
+| `--camera-facing front\|back\|external` | Camera facing when using `--video-source=camera` | first camera |
+| `--camera-size <WIDTHxHEIGHT>` | Explicit camera capture size | best size within `--max-size` |
 
 Short flags can be combined: `-Swt` = `-S -w -t`; `-s<target>`, `-m1280`, `-rout.h264` are also accepted.
 

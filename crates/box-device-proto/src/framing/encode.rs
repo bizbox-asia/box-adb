@@ -237,6 +237,29 @@ impl ControlMsg {
                 body.push(0x1A);
                 body.extend_from_slice(bytes);
             }
+            Self::ListDisplays => {
+                body.push(0x21);
+            }
+            Self::DisplayList(displays) => {
+                body.push(0x22);
+                let count = u32::try_from(displays.len())
+                    .map_err(|_| ProtoError::Oversized(displays.len()))?;
+                body.extend_from_slice(&count.to_be_bytes());
+                for display in displays {
+                    body.extend_from_slice(&display.id.to_be_bytes());
+                    body.extend_from_slice(&display.width.to_be_bytes());
+                    body.extend_from_slice(&display.height.to_be_bytes());
+                    body.extend_from_slice(&display.dpi.to_be_bytes());
+                    body.extend_from_slice(&display.rotation.to_be_bytes());
+                    for value in [&display.kind, &display.name] {
+                        let bytes = value.as_bytes();
+                        let len = u32::try_from(bytes.len())
+                            .map_err(|_| ProtoError::Oversized(bytes.len()))?;
+                        body.extend_from_slice(&len.to_be_bytes());
+                        body.extend_from_slice(bytes);
+                    }
+                }
+            }
             Self::Shutdown => {
                 body.push(0xFF);
             }
