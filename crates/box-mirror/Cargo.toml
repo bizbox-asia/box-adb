@@ -14,6 +14,7 @@ workspace = true
 box-proto = { workspace = true }
 box-adb = { workspace = true }
 box-client = { workspace = true }
+nusb = { workspace = true }
 minifb = { workspace = true }
 cpal = { workspace = true }
 arboard = { workspace = true }

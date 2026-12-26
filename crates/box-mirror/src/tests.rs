@@ -13,6 +13,8 @@ use crate::input::{QuickAction, ShortcutAction, match_shortcut, pinch_points, qu
 use crate::keymap;
 
 mod cli_args;
+mod hid_input;
+mod otg;
 mod packets;
 mod video_display;
 

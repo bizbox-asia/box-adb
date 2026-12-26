@@ -135,8 +135,42 @@ pub(crate) fn map_minifb_key(k: minifb::Key) -> Option<i32> {
         Key::Semicolon => Some(74),
         Key::Apostrophe => Some(75),
         Key::Slash => Some(76),
+        Key::F1 => Some(131), Key::F2 => Some(132), Key::F3 => Some(133), Key::F4 => Some(134),
+        Key::F5 => Some(135), Key::F6 => Some(136), Key::F7 => Some(137), Key::F8 => Some(138),
+        Key::F9 => Some(139), Key::F10 => Some(140), Key::F11 => Some(141), Key::F12 => Some(142),
+        Key::Insert => Some(124),
+        Key::Home => Some(122),
+        Key::End => Some(123),
+        Key::PageUp => Some(92),
+        Key::PageDown => Some(93),
+        Key::CapsLock => Some(115),
+        Key::ScrollLock => Some(116),
+        Key::Pause => Some(121),
+        Key::Menu => Some(82),
+        Key::NumLock => Some(143),
+        Key::NumPad0 => Some(144), Key::NumPad1 => Some(145), Key::NumPad2 => Some(146),
+        Key::NumPad3 => Some(147), Key::NumPad4 => Some(148), Key::NumPad5 => Some(149),
+        Key::NumPad6 => Some(150), Key::NumPad7 => Some(151), Key::NumPad8 => Some(152),
+        Key::NumPad9 => Some(153),
+        Key::NumPadSlash => Some(154),
+        Key::NumPadAsterisk => Some(155),
+        Key::NumPadMinus => Some(156),
+        Key::NumPadPlus => Some(157),
+        Key::NumPadDot => Some(158),
+        Key::NumPadEnter => Some(160),
         _ => None,
     }
+}
+
+/// Keys consumed by `Option/Alt` mirror shortcuts. The UHID/AOA keyboard state
+/// leaves them out while the shortcut modifier is held so shortcuts do not leak
+/// into the device as typed characters.
+pub(crate) fn is_alt_shortcut_key(key: minifb::Key) -> bool {
+    use minifb::Key;
+    matches!(
+        key,
+        Key::O | Key::H | Key::B | Key::S | Key::P | Key::N | Key::R | Key::Up | Key::Down
+    )
 }
 
 pub(crate) fn minifb_key_char(k: minifb::Key) -> Option<char> {

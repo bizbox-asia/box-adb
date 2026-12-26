@@ -39,6 +39,27 @@ pub(crate) fn draw_quick_bar(buf: &mut [u32], width: usize, video_h: usize, scre
     }
 }
 
+/// Create the small input-capture window used by OTG mode (no video stream).
+pub(crate) fn create_otg_window(opts: &MirrorArgs) -> Result<minifb::Window, String> {
+    let title = opts
+        .window_title
+        .clone()
+        .unwrap_or_else(|| "box-adb OTG input (Alt+F4 / Cmd+Q to quit)".to_owned());
+    let mut window = Window::new(
+        &title,
+        480,
+        160,
+        WindowOptions {
+            resize: false,
+            topmost: opts.always_on_top,
+            ..WindowOptions::default()
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    window.set_target_fps(opts.max_fps.unwrap_or(30).max(1));
+    Ok(window)
+}
+
 /// Create the mirror window with the configured title, size and FPS.
 pub(crate) fn create_window(opts: &MirrorArgs, serial: &str) -> Result<minifb::Window, String> {
     let title = opts

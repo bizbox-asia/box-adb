@@ -10,6 +10,7 @@ mod box_lens;
 mod codec;
 mod consts;
 mod framing;
+mod hid;
 mod mirror;
 mod msg;
 
@@ -21,6 +22,7 @@ pub use codec::{
 #[cfg(test)]
 pub(crate) use codec::read_i32;
 pub use consts::*;
+pub use hid::*;
 pub use mirror::*;
 pub use msg::*;
 

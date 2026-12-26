@@ -334,6 +334,23 @@ impl ControlMsg {
                 }
                 Ok(Self::DisplayList(displays))
             }
+            0x23 => Ok(Self::UhidCreate {
+                kind: crate::hid::HidDeviceKind::from_code(
+                    *body.get(1).ok_or(ProtoError::Truncated)?,
+                )?,
+            }),
+            0x24 => Ok(Self::UhidDestroy {
+                kind: crate::hid::HidDeviceKind::from_code(
+                    *body.get(1).ok_or(ProtoError::Truncated)?,
+                )?,
+            }),
+            0x25 => {
+                let kind = crate::hid::HidDeviceKind::from_code(
+                    *body.get(1).ok_or(ProtoError::Truncated)?,
+                )?;
+                let report = read_prefixed_slice(body, 2)?.to_vec();
+                Ok(Self::UhidInput { kind, report })
+            }
             0xFF => Ok(Self::Shutdown),
             other => Err(ProtoError::UnknownTag(other)),
         }

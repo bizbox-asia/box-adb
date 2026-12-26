@@ -620,6 +620,9 @@ box-adb mirror -s pixel5 --list-displays
 box-adb mirror -s pixel5 --display-id=2
 box-adb mirror -s pixel5 --new-display=1920x1080/420
 box-adb mirror -s pixel5 --video-source=camera --camera-facing=back --camera-size=1920x1080
+box-adb mirror -s pixel5 --keyboard=uhid --mouse=uhid
+box-adb mirror -s pixel5 --otg
+box-adb mirror -s pixel5 --otg --gamepad=aoa
 
 # Direct box-mirror binary (same functionality)
 box-mirror -s pixel5 -m 1024
@@ -651,8 +654,15 @@ box-mirror -s pixel5 -m 1024
 | `--video-source display\|camera` | Capture the screen or a camera | `display` |
 | `--camera-facing front\|back\|external` | Camera facing when using `--video-source=camera` | first camera |
 | `--camera-size <WIDTHxHEIGHT>` | Explicit camera capture size | best size within `--max-size` |
+| `--otg` | OTG mode over USB with AOA HID (no adb, no video); keyboard and mouse default to `aoa` | off |
+| `--keyboard sdk\|uhid\|aoa\|disabled` | Keyboard input path (`uhid` uses on-device `/dev/uhid`, needs the embedded agent; `aoa` needs `--otg`) | `sdk`, or `aoa` with `--otg` |
+| `--mouse sdk\|uhid\|aoa\|disabled` | Mouse input path (same modes as keyboard) | `sdk`, or `aoa` with `--otg` |
+| `--gamepad[=sdk\|uhid\|aoa\|disabled]` | Gamepad input path; the bare flag or `-G` enables it (UHID, or AOA with `--otg`) | `disabled` |
+| `-K`, `-M`, `-G` | Short-turns for zero-argument `--keyboard`, `--mouse`, `--gamepad` | off |
 
 Short flags can be combined: `-Swt` = `-S -w -t`; `-s<target>`, `-m1280`, `-rout.h264` are also accepted.
+
+OTG mode (`--otg`) skips adb and video entirely: it opens the selected USB device, switches it to Android Open Accessory (AOA v2), registers the requested HID devices (keyboard, mouse, gamepad) and forwards input from a small capture window. In OTG mode only `aoa` and `disabled` input modes are accepted, and `--audio`, `--record`, `--list-displays`, display/camera options and screen flags are rejected. AOA input modes outside `--otg` are rejected too. `--keyboard`/`--mouse`/`--gamepad` must be passed as a separate value or with `=`.
 
 Recognized but **not yet supported** `scrcpy` flags (warning printed and ignored): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation`, `--audio-source` (and their `--flag=value` forms).
 

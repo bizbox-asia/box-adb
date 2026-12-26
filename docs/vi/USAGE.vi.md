@@ -620,6 +620,9 @@ box-adb mirror -s pixel5 --list-displays
 box-adb mirror -s pixel5 --display-id=2
 box-adb mirror -s pixel5 --new-display=1920x1080/420
 box-adb mirror -s pixel5 --video-source=camera --camera-facing=back --camera-size=1920x1080
+box-adb mirror -s pixel5 --keyboard=uhid --mouse=uhid
+box-adb mirror -s pixel5 --otg
+box-adb mirror -s pixel5 --otg --gamepad=aoa
 
 # Gọi trực tiếp binary box-mirror (cùng chức năng)
 box-mirror -s pixel5 -m 1024
@@ -651,8 +654,15 @@ box-mirror -s pixel5 -m 1024
 | `--video-source display\|camera` | Nguồn video: màn hình hoặc camera | `display` |
 | `--camera-facing front\|back\|external` | Mặt camera khi dùng `--video-source=camera` | camera đầu tiên |
 | `--camera-size <WIDTHxHEIGHT>` | Kích thước camera capture cố định | kích thước tốt nhất trong `--max-size` |
+| `--otg` | Chế độ OTG qua USB dùng AOA HID (không cần adb, không có video); bàn phím và chuột mặc định `aoa` | tắt |
+| `--keyboard sdk\|uhid\|aoa\|disabled` | Đường input bàn phím (`uhid` dùng `/dev/uhid` trên thiết bị, cần embedded agent; `aoa` cần `--otg`) | `sdk`, hoặc `aoa` khi có `--otg` |
+| `--mouse sdk\|uhid\|aoa\|disabled` | Đường input chuột (cùng chế độ như bàn phím) | `sdk`, hoặc `aoa` khi có `--otg` |
+| `--gamepad[=sdk\|uhid\|aoa\|disabled]` | Đường input gamepad; cờ trần hoặc `-G` để bật (UHID, hoặc AOA khi có `--otg`) | `disabled` |
+| `-K`, `-M`, `-G` | Viết tắt cho `--keyboard`, `--mouse`, `--gamepad` không kèm giá trị | tắt |
 
 Có thể ghép cờ ngắn: `-Swt` = `-S -w -t`; `-s<target>`, `-m1280`, `-rout.h264` cũng được nhận.
+
+Chế độ OTG (`--otg`) bỏ hẳn adb và video: mở thiết bị USB được chọn, chuyển sang Android Open Accessory (AOA v2), đăng ký các HID device cần thiết (bàn phím, chuột, gamepad) và chuyển input từ một cửa sổ capture nhỏ. Ở chế độ OTG chỉ nhận mode `aoa` và `disabled`, đồng thời từ chối `--audio`, `--record`, `--list-displays`, tuỳ chọn display/camera và các cờ màn hình. Mode `aoa` ngoài `--otg` cũng bị từ chối. `--keyboard`/`--mouse`/`--gamepad` phải truyền giá trị tách rời hoặc dạng `=`.
 
 Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation`, `--audio-source` (và dạng `--flag=value`).
 

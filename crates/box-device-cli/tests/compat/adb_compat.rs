@@ -202,10 +202,38 @@ fn mirror_help_documents_display_and_camera_flags() {
         "--video-source",
         "--camera-facing",
         "--camera-size",
+        "--otg",
+        "--keyboard",
+        "--mouse",
+        "--gamepad",
     ] {
         assert!(
             stdout.contains(flag),
             "box-adb mirror --help missing {flag}: {stdout}"
+        );
+    }
+}
+
+#[test]
+fn mirror_rejects_invalid_input_modes_before_connecting() {
+    for (args, needle) in [
+        (&["--keyboard=bogus"][..], "keyboard"),
+        (&["--mouse=bogus"][..], "mouse"),
+        (&["--gamepad=bogus"][..], "gamepad"),
+        (&["--otg", "--keyboard=uhid"][..], "OTG"),
+        (&["--otg", "--mouse=sdk"][..], "OTG"),
+        (&["--keyboard=aoa"][..], "--otg"),
+    ] {
+        let output = Command::new(BOX)
+            .args(["mirror"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(needle),
+            "{args:?} should mention {needle}, got: {stderr}"
         );
     }
 }

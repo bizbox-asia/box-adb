@@ -260,6 +260,22 @@ impl ControlMsg {
                     }
                 }
             }
+            Self::UhidCreate { kind } => {
+                body.push(0x23);
+                body.push(kind.code());
+            }
+            Self::UhidDestroy { kind } => {
+                body.push(0x24);
+                body.push(kind.code());
+            }
+            Self::UhidInput { kind, report } => {
+                body.push(0x25);
+                body.push(kind.code());
+                let len =
+                    u32::try_from(report.len()).map_err(|_| ProtoError::Oversized(report.len()))?;
+                body.extend_from_slice(&len.to_be_bytes());
+                body.extend_from_slice(report);
+            }
             Self::Shutdown => {
                 body.push(0xFF);
             }

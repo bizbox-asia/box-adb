@@ -85,7 +85,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Clipboard hai chiều (cơ bản)
 - [x] ✅ Build cho Windows / macOS / Linux
 - [x] ✅ Chọn serial (`-s`, positional) cùng `-d` / `-e`
-- [ ] ⬜ Chế độ OTG và input UHID (`--otg`, `--keyboard=uhid`, `--mouse=uhid`, `--gamepad`)
+- [x] ✅ Chế độ OTG và input UHID (`--otg`, `--keyboard=uhid`, `--mouse=uhid`, `--gamepad`)
 - [x] ✅ Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`)
 - [x] ✅ Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`)
 - [ ] ⬜ Nguồn audio (`--audio-source=mic`, `--no-video`, chỉ audio)
@@ -130,7 +130,7 @@ Xếp theo giá trị với dự án này, không theo độ phổ biến upstre
 | 2 | `tcpip <port>` / `usb` toggle + `mdns services` | adb | Wireless đã xong một nửa (pair/connect); cần thêm discovery và chuyển ngược lại | ✅ | **P1** | S | Thấp |
 | 3 | `exec-out` + cờ pty cho shell (`-t`, `-T`, `-n`) | adb | Output an toàn cho dữ liệu nhị phân, tránh PTY chèn newline; hữu ích cho screenshot/tar/forensics | ✅ | **P1** | S–M | Thấp |
 | 4 | `reboot [bootloader\|recovery\|sideload]` + wait-for-reboot | adb | Tự động hoá vòng đời thiết bị; cần cho nâng cấp agent/CI | ⬜ | **P2** | S | Trung bình |
-| 5 | `--otg` + input UHID (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Điều khiển không cần adb/debugging; dùng được trên máy bị khoá | ⬜ | **P2** | M | Thấp |
+| 5 | `--otg` + input UHID (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Điều khiển không cần adb/debugging; dùng được trên máy bị khoá | ✅ | **P2** | M | Thấp |
 | 6 | Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Rất hợp cho Fold/tablet và tự động hoá headless | ✅ | **P2** | M | Trung bình |
 | 7 | Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`) | scrcpy | Thu nội dung cho creator; tái dùng pipeline GetFrame | ✅ | **P2** | M | Thấp |
 | 8 | Nguồn audio (`--audio-source=mic`, `--no-video`) | scrcpy | Thu giọng nói và phiên chỉ audio | ⬜ | **P3** | M | Thấp |

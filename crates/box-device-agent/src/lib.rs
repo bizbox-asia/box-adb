@@ -14,6 +14,7 @@ mod frame_encode;
 #[cfg(target_os = "android")]
 mod display;
 mod shell;
+mod uhid;
 #[cfg(target_os = "android")]
 pub mod jni_input;
 
@@ -45,6 +46,19 @@ pub trait ControlHandler {
     fn exec_shell(&mut self, cmd: &str) -> Result<String, String>;
     fn list_displays(&mut self) -> Result<Vec<box_proto::DisplayDescriptor>, String> {
         Err("display listing is not supported by this agent".to_owned())
+    }
+    fn create_uhid(&mut self, _kind: box_proto::HidDeviceKind) -> Result<(), String> {
+        Err("UHID input is not supported by this agent".to_owned())
+    }
+    fn destroy_uhid(&mut self, _kind: box_proto::HidDeviceKind) -> Result<(), String> {
+        Err("UHID input is not supported by this agent".to_owned())
+    }
+    fn uhid_input(
+        &mut self,
+        _kind: box_proto::HidDeviceKind,
+        _report: &[u8],
+    ) -> Result<(), String> {
+        Err("UHID input is not supported by this agent".to_owned())
     }
     fn find_ui_node(&mut self, query: &str) -> Result<String, String>;
     /// Act on the first node matching a selector; returns `(performed, node JSON)`.
@@ -322,6 +336,18 @@ pub fn dispatch_control_msg(
             let _ = handler.inject_mouse(action, buttons, x, y);
             Ok((None, false))
         }
+        ControlMsg::UhidCreate { kind } => {
+            handler.create_uhid(kind)?;
+            Ok((Some(ControlMsg::Pong(0)), false))
+        }
+        ControlMsg::UhidDestroy { kind } => {
+            handler.destroy_uhid(kind)?;
+            Ok((Some(ControlMsg::Pong(0)), false))
+        }
+        ControlMsg::UhidInput { kind, report } => {
+            let _ = handler.uhid_input(kind, &report);
+            Ok((None, false))
+        }
         ControlMsg::UiTreeData(_)
         | ControlMsg::UiTreeBin(_)
         | ControlMsg::UiSnapshot(_)
@@ -374,6 +400,7 @@ fn needs_reply(msg: &ControlMsg) -> bool {
             | ControlMsg::InjectScroll { .. }
             | ControlMsg::InjectKeyMeta { .. }
             | ControlMsg::InjectMouse { .. }
+            | ControlMsg::UhidInput { .. }
             | ControlMsg::UiTreeData(_)
             | ControlMsg::UiTreeBin(_)
             | ControlMsg::UiSnapshot(_)
@@ -863,6 +890,7 @@ mod android_bridge {
         m_ui_node_props: Option<JStaticMethodID>,
         m_ui_perform: Option<JStaticMethodID>,
         input: Option<crate::jni_input::InputHandles<'local>>,
+        uhid: Option<crate::uhid::UhidDeviceSet<std::fs::File>>,
         /// Last walked snapshot keyed by the Java generation counter.
         ui_cache: Option<(u64, box_proto::BoxLensSnapshot)>,
         delta_cache: UiDeltaCache,
@@ -899,7 +927,7 @@ mod android_bridge {
             let m_ui_node_props = optional(&mut env, &class, "uiNodeProps", "(J)[B");
             let m_ui_perform = optional(&mut env, &class, "uiPerform", "(JILjava/lang/String;)Z");
             let input = crate::jni_input::InputHandles::new(&mut env);
-            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, input, ui_cache: None, delta_cache: UiDeltaCache::new(8), ui_automation_attempt: None })
+            Ok(Self { env, class, m_ui_events, m_ui_reset, m_ui_window_count, m_ui_window_props, m_ui_window_root, m_ui_children, m_ui_node_props, m_ui_perform, input, uhid: None, ui_cache: None, delta_cache: UiDeltaCache::new(8), ui_automation_attempt: None })
         }
 
         /// True when Java's `sUiAutomation` holds a live object.
@@ -1724,6 +1752,35 @@ mod android_bridge {
                 clear_pending_exception(&mut self.env);
             }
             result
+        }
+
+        fn create_uhid(&mut self, kind: box_proto::HidDeviceKind) -> Result<(), String> {
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("/dev/uhid")
+                .map_err(|error| format!("open /dev/uhid for {}: {error}", kind.as_str()))?;
+            self.uhid
+                .get_or_insert_with(crate::uhid::UhidDeviceSet::new)
+                .create(kind, file)
+        }
+
+        fn destroy_uhid(&mut self, kind: box_proto::HidDeviceKind) -> Result<(), String> {
+            match self.uhid.as_mut() {
+                Some(uhid) => uhid.destroy(kind),
+                None => Ok(()),
+            }
+        }
+
+        fn uhid_input(
+            &mut self,
+            kind: box_proto::HidDeviceKind,
+            report: &[u8],
+        ) -> Result<(), String> {
+            self.uhid
+                .as_mut()
+                .ok_or_else(|| "UHID input received before UhidCreate".to_owned())?
+                .input(kind, report)
         }
 
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
@@ -2641,6 +2698,9 @@ mod tests {
         clipboard_events: Vec<(String, bool)>,
         touch_events: Vec<(TouchAction, u64, i32, i32)>,
         key_events: Vec<i32>,
+        uhid_events: Vec<(String, box_proto::HidDeviceKind, Vec<u8>)>,
+        fail_uhid_create: bool,
+        fail_uhid_input: bool,
     }
 
     impl ControlHandler for MockHandler {
@@ -2710,6 +2770,29 @@ mod tests {
                 kind: "internal".to_owned(),
                 name: "Built-in Screen".to_owned(),
             }])
+        }
+        fn create_uhid(&mut self, kind: box_proto::HidDeviceKind) -> Result<(), String> {
+            if self.fail_uhid_create {
+                return Err("mock uhid create failure".to_owned());
+            }
+            self.uhid_events.push(("create".to_owned(), kind, Vec::new()));
+            Ok(())
+        }
+        fn destroy_uhid(&mut self, kind: box_proto::HidDeviceKind) -> Result<(), String> {
+            self.uhid_events.push(("destroy".to_owned(), kind, Vec::new()));
+            Ok(())
+        }
+        fn uhid_input(
+            &mut self,
+            kind: box_proto::HidDeviceKind,
+            report: &[u8],
+        ) -> Result<(), String> {
+            if self.fail_uhid_input {
+                return Err("mock uhid input failure".to_owned());
+            }
+            self.uhid_events
+                .push(("input".to_owned(), kind, report.to_vec()));
+            Ok(())
         }
     }
 
@@ -2883,5 +2966,89 @@ mod tests {
 
         let handler = srv.join().unwrap();
         assert_eq!(handler.key_events, vec![3]);
+    }
+
+    #[test]
+    fn dispatches_uhid_device_lifecycle_and_input() {
+        use box_proto::HidDeviceKind;
+
+        let mut handler = MockHandler::default();
+        let (reply, shutdown) = dispatch_control_msg(
+            ControlMsg::UhidCreate {
+                kind: HidDeviceKind::Keyboard,
+            },
+            &mut handler,
+        )
+        .unwrap();
+        assert_eq!(reply, Some(ControlMsg::Pong(0)));
+        assert!(!shutdown);
+
+        let (reply, shutdown) = dispatch_control_msg(
+            ControlMsg::UhidInput {
+                kind: HidDeviceKind::Keyboard,
+                report: vec![0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00],
+            },
+            &mut handler,
+        )
+        .unwrap();
+        assert_eq!(reply, None);
+        assert!(!shutdown);
+
+        let (reply, shutdown) = dispatch_control_msg(
+            ControlMsg::UhidDestroy {
+                kind: HidDeviceKind::Keyboard,
+            },
+            &mut handler,
+        )
+        .unwrap();
+        assert_eq!(reply, Some(ControlMsg::Pong(0)));
+        assert!(!shutdown);
+
+        assert_eq!(
+            handler.uhid_events,
+            vec![
+                ("create".to_owned(), HidDeviceKind::Keyboard, Vec::new()),
+                (
+                    "input".to_owned(),
+                    HidDeviceKind::Keyboard,
+                    vec![0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00]
+                ),
+                ("destroy".to_owned(), HidDeviceKind::Keyboard, Vec::new()),
+            ]
+        );
+    }
+
+    #[test]
+    fn uhid_create_errors_propagate_but_input_errors_are_swallowed() {
+        use box_proto::HidDeviceKind;
+
+        let mut handler = MockHandler {
+            fail_uhid_create: true,
+            fail_uhid_input: true,
+            ..Default::default()
+        };
+        let error = dispatch_control_msg(
+            ControlMsg::UhidCreate {
+                kind: HidDeviceKind::Mouse,
+            },
+            &mut handler,
+        )
+        .unwrap_err();
+        assert_eq!(error, "mock uhid create failure");
+
+        assert!(!needs_reply(&ControlMsg::UhidInput {
+            kind: HidDeviceKind::Mouse,
+            report: vec![1, 2, 3, 4, 5],
+        }));
+        let (reply, shutdown) = dispatch_control_msg(
+            ControlMsg::UhidInput {
+                kind: HidDeviceKind::Mouse,
+                report: vec![1, 2, 3, 4, 5],
+            },
+            &mut handler,
+        )
+        .unwrap();
+        assert_eq!(reply, None);
+        assert!(!shutdown);
     }
 }

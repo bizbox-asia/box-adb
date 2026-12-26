@@ -1,6 +1,6 @@
 //! CLI argument and shortcut tests.
 
-use crate::args::parse_args_from;
+use crate::args::{InputMode, parse_args_from};
 use crate::input::{
     META_CTRL_ON, META_SHIFT_ON, compute_key_metastate, is_window_close_shortcut,
     map_minifb_key, match_shortcut, should_repeat_key,
@@ -266,4 +266,102 @@ fn issue_scrcpy_power_and_collapse_notifications_shortcuts() {
         match_shortcut(true, true, 'n').is_some(),
         "MOD+Shift+n should collapse notifications"
     );
+}
+
+#[test]
+fn issue_9_mirror_parses_otg_and_hid_input_modes() {
+    let uhid = parse_args_from(&[
+        "--keyboard=uhid".to_owned(),
+        "--mouse".to_owned(),
+        "uhid".to_owned(),
+        "--gamepad".to_owned(),
+    ])
+    .unwrap();
+    assert!(!uhid.otg);
+    assert_eq!(uhid.input.keyboard, InputMode::Uhid);
+    assert_eq!(uhid.input.mouse, InputMode::Uhid);
+    assert_eq!(uhid.input.gamepad, InputMode::Uhid);
+    assert_eq!(uhid.serial, None);
+
+    let explicit = parse_args_from(&["--gamepad=uhid".to_owned()]).unwrap();
+    assert_eq!(explicit.input.gamepad, InputMode::Uhid);
+
+    let disabled = parse_args_from(&[
+        "--keyboard=disabled".to_owned(),
+        "--mouse=disabled".to_owned(),
+    ])
+    .unwrap();
+    assert_eq!(disabled.input.keyboard, InputMode::Disabled);
+    assert_eq!(disabled.input.mouse, InputMode::Disabled);
+
+    let short = parse_args_from(&["-K".to_owned(), "-M".to_owned(), "-G".to_owned()]).unwrap();
+    assert_eq!(short.input.keyboard, InputMode::Uhid);
+    assert_eq!(short.input.mouse, InputMode::Uhid);
+    assert_eq!(short.input.gamepad, InputMode::Uhid);
+
+    // Defaults without OTG
+    let defaults = parse_args_from(&[]).unwrap();
+    assert_eq!(defaults.input.keyboard, InputMode::Sdk);
+    assert_eq!(defaults.input.mouse, InputMode::Sdk);
+    assert_eq!(defaults.input.gamepad, InputMode::Disabled);
+
+    // OTG implies AOA keyboard/mouse and keeps gamepad disabled
+    let otg = parse_args_from(&["--otg".to_owned()]).unwrap();
+    assert!(otg.otg);
+    assert_eq!(otg.input.keyboard, InputMode::Aoa);
+    assert_eq!(otg.input.mouse, InputMode::Aoa);
+    assert_eq!(otg.input.gamepad, InputMode::Disabled);
+
+    // Bare --gamepad (or -G) in OTG enables the AOA gamepad
+    for flag in ["--gamepad", "-G"] {
+        let otg_gamepad =
+            parse_args_from(&["--otg".to_owned(), flag.to_owned()]).unwrap();
+        assert_eq!(otg_gamepad.input.gamepad, InputMode::Aoa, "{flag}");
+    }
+
+    let otg_custom = parse_args_from(&[
+        "--otg".to_owned(),
+        "--keyboard=disabled".to_owned(),
+        "--mouse=aoa".to_owned(),
+        "--gamepad=aoa".to_owned(),
+        "R58M12345AB".to_owned(),
+    ])
+    .unwrap();
+    assert_eq!(otg_custom.input.keyboard, InputMode::Disabled);
+    assert_eq!(otg_custom.input.mouse, InputMode::Aoa);
+    assert_eq!(otg_custom.input.gamepad, InputMode::Aoa);
+    assert_eq!(otg_custom.serial.as_deref(), Some("R58M12345AB"));
+}
+
+#[test]
+fn issue_9_mirror_rejects_invalid_or_conflicting_input_modes() {
+    for args in [
+        vec!["--keyboard=bogus"],
+        vec!["--mouse=bogus"],
+        vec!["--gamepad=bogus"],
+        vec!["--keyboard"],
+        vec!["--mouse"],
+        vec!["--keyboard=uhid", "--otg"],
+        vec!["--otg", "--mouse=sdk"],
+        vec!["--otg", "--gamepad=uhid"],
+        vec![
+            "--otg",
+            "--keyboard=disabled",
+            "--mouse=disabled",
+            "--gamepad=disabled",
+        ],
+        vec!["--keyboard=aoa"],
+        vec!["--mouse=aoa"],
+        vec!["--gamepad=aoa"],
+        vec!["--otg", "--audio"],
+        vec!["--otg", "--record", "out.h264"],
+        vec!["--otg", "--list-displays"],
+        vec!["--otg", "--new-display"],
+        vec!["--otg", "--display-id=1"],
+        vec!["--otg", "--video-source=camera"],
+        vec!["--otg", "--screen-off"],
+    ] {
+        let owned: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        assert!(parse_args_from(&owned).is_err(), "{owned:?}");
+    }
 }

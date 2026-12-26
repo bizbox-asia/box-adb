@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use box_adb::AdbClient;
 use box_client::RemoteClient;
-use box_proto::{ControlMsg, DisplayPowerMode, TouchAction};
+use box_proto::{ControlMsg, DisplayPowerMode, HidDeviceKind, TouchAction};
 
-use crate::args::MirrorArgs;
+use crate::args::{InputMode, MirrorArgs};
 use crate::clipboard::{host_clipboard_get, host_clipboard_set};
 use crate::input::{
     BAR_HEIGHT, META_CTRL_ON, QuickAction, ShortcutAction, compute_key_metastate,
@@ -29,6 +29,8 @@ pub(crate) struct LoopState {
     pub(crate) was_right_down: bool,
     pub(crate) was_middle_down: bool,
     pub(crate) prev_keymap_chars: Vec<char>,
+    pub(crate) hid_keyboard: crate::hid::HidKeyboard,
+    pub(crate) hid_mouse: crate::hid::HidMouse,
 }
 
 impl LoopState {
@@ -44,6 +46,8 @@ impl LoopState {
             was_right_down: false,
             was_middle_down: false,
             prev_keymap_chars: Vec::new(),
+            hid_keyboard: crate::hid::HidKeyboard::new(),
+            hid_mouse: crate::hid::HidMouse::new(),
         }
     }
 }
@@ -69,17 +73,19 @@ pub(crate) fn handle_input(
         let is_down = window.get_mouse_down(MouseButton::Left);
         let is_right_down = window.get_mouse_down(MouseButton::Right);
         let is_middle_down = window.get_mouse_down(MouseButton::Middle);
+        let keyboard_uhid = opts.input.keyboard == InputMode::Uhid;
+        let mouse_uhid = opts.input.mouse == InputMode::Uhid;
+        let mouse_sdk = opts.input.mouse == InputMode::Sdk;
         if let Some((mx, my)) = window.get_mouse_pos(minifb::MouseMode::Clamp) {
             let (win_w, win_h) = window.get_size();
             let nx = mx / win_w.max(1) as f32;
             let ny = my / win_h.max(1) as f32;
+            let in_video = quick_bar_hit_test(nx, ny, video_h + BAR_HEIGHT).is_none();
 
-            if quick_bar_hit_test(nx, ny, video_h + BAR_HEIGHT).is_none()
+            if in_video
                 && let Some((sx, sy)) = window.get_scroll_wheel()
                 && (sx.abs() > 0.1 || sy.abs() > 0.1)
             {
-                let px = (nx * eff_w).clamp(0.0, eff_w - 1.0) as i32;
-                let py = ((ny / video_frac) * eff_h).clamp(0.0, eff_h - 1.0) as i32;
                 let round_scroll = |v: f32| -> i32 {
                     if v.abs() <= 0.1 {
                         0
@@ -89,13 +95,49 @@ pub(crate) fn handle_input(
                         v.round() as i32
                     }
                 };
-                let _ = ctrl.send_pipelined(&ControlMsg::InjectScroll {
-                    x: px,
-                    y: py,
-                    hscroll: round_scroll(sx),
-                    vscroll: round_scroll(sy),
-                });
+                if mouse_uhid {
+                    if let Some(report) = state
+                        .hid_mouse
+                        .scroll(round_scroll(sx), round_scroll(sy))
+                    {
+                        let _ = ctrl.send_pipelined(&ControlMsg::UhidInput {
+                            kind: HidDeviceKind::Mouse,
+                            report: report.to_vec(),
+                        });
+                    }
+                } else if mouse_sdk {
+                    let px = (nx * eff_w).clamp(0.0, eff_w - 1.0) as i32;
+                    let py = ((ny / video_frac) * eff_h).clamp(0.0, eff_h - 1.0) as i32;
+                    let _ = ctrl.send_pipelined(&ControlMsg::InjectScroll {
+                        x: px,
+                        y: py,
+                        hscroll: round_scroll(sx),
+                        vscroll: round_scroll(sy),
+                    });
+                }
                 let _ = ctrl.flush();
+            }
+
+            if mouse_uhid {
+                let buttons =
+                    crate::hid::mouse_buttons_mask(is_down, is_right_down, is_middle_down);
+                if in_video {
+                    let scale = (
+                        eff_w / win_w.max(1) as f32,
+                        eff_h / (win_h.max(1) as f32 * video_frac.max(0.01)),
+                    );
+                    if let Some(report) = state.hid_mouse.update((mx, my), buttons, scale) {
+                        let _ = ctrl.send_pipelined(&ControlMsg::UhidInput {
+                            kind: HidDeviceKind::Mouse,
+                            report: report.to_vec(),
+                        });
+                        let _ = ctrl.flush();
+                    }
+                } else {
+                    // Re-anchor when the pointer enters the quick bar so returning
+                    // to the video area does not jump.
+                    state.hid_mouse.reset_position();
+                }
             }
 
             if let Some(action) = quick_bar_hit_test(nx, ny, video_h + BAR_HEIGHT) {
@@ -133,7 +175,7 @@ pub(crate) fn handle_input(
                         }
                     }
                 }
-            } else {
+            } else if mouse_sdk {
                 let px = (nx * eff_w).clamp(0.0, eff_w - 1.0) as i32;
                 let py = ((ny / video_frac) * eff_h).clamp(0.0, eff_h - 1.0) as i32;
                 if is_right_down && !state.was_right_down {
@@ -280,6 +322,28 @@ pub(crate) fn handle_input(
             state.prev_keymap_chars = cur_chars;
         }
 
+        if keyboard_uhid {
+            let copy_mod = if cfg!(target_os = "macos") {
+                cmd_held
+            } else {
+                ctrl_held
+            };
+            let held = window.get_keys();
+            let report = state.hid_keyboard.update(&held, |key| {
+                !keymap_handled_keys.contains(&key)
+                    && !(alt_held && crate::input::is_alt_shortcut_key(key))
+                    && !(copy_mod && matches!(key, Key::C | Key::V | Key::X))
+                    && !is_window_close_shortcut_os(alt_held, cmd_held, key)
+            });
+            if let Some(report) = report {
+                let _ = ctrl.send_pipelined(&ControlMsg::UhidInput {
+                    kind: HidDeviceKind::Keyboard,
+                    report: report.to_vec(),
+                });
+                let _ = ctrl.flush();
+            }
+        }
+
         let repeat = if should_repeat_key(alt_held, cmd_held || ctrl_held, shift_held) {
             KeyRepeat::Yes
         } else {
@@ -370,6 +434,9 @@ pub(crate) fn handle_input(
                 }
             }
 
+            if keyboard_uhid || opts.input.keyboard == InputMode::Disabled {
+                continue;
+            }
             if let Some(code) = map_minifb_key(k) {
                 let meta = compute_key_metastate(cmd_held || ctrl_held, shift_held);
                 if meta != 0 {

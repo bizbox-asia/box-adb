@@ -299,6 +299,7 @@ dependencies = [
  "cpal",
  "gpu-video",
  "minifb",
+ "nusb",
  "openh264",
  "pollster 0.4.0",
  "wgpu",

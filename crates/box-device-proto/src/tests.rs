@@ -421,3 +421,115 @@ fn high_fix_rejects_short_body_and_length_overflow_without_panic() {
     let frame = [b'P', b'5', b'R', b'M', 0, 0, 0, 6, 0x04, 0x00, 0xFF, 0xFF, 0xFF, 0xFC];
     assert_eq!(ControlMsg::decode_frame(&frame), Err(ProtoError::Oversized(0xFFFF_FFFC)));
 }
+
+#[test]
+fn issue_9_hid_device_kinds_descriptors_and_reports() {
+    assert_eq!(HidDeviceKind::parse("keyboard").unwrap(), HidDeviceKind::Keyboard);
+    assert_eq!(HidDeviceKind::parse("mouse").unwrap(), HidDeviceKind::Mouse);
+    assert_eq!(HidDeviceKind::parse("gamepad").unwrap(), HidDeviceKind::Gamepad);
+    assert!(HidDeviceKind::parse("joystick").is_err());
+
+    for kind in HidDeviceKind::ALL {
+        assert_eq!(HidDeviceKind::from_code(kind.code()).unwrap(), kind);
+        assert!(kind.report_descriptor().ends_with(&[0xC0]));
+        assert!(!kind.device_name().is_empty());
+        assert!(kind.product_id() != 0);
+    }
+    assert!(HidDeviceKind::from_code(99).is_err());
+
+    assert_eq!(
+        &HidDeviceKind::Keyboard.report_descriptor()[..4],
+        &[0x05, 0x01, 0x09, 0x06]
+    );
+    assert_eq!(HidDeviceKind::Keyboard.report_size(), 8);
+    assert_eq!(
+        &HidDeviceKind::Mouse.report_descriptor()[..4],
+        &[0x05, 0x01, 0x09, 0x02]
+    );
+    assert_eq!(HidDeviceKind::Mouse.report_size(), 5);
+    assert_eq!(
+        &HidDeviceKind::Gamepad.report_descriptor()[..4],
+        &[0x05, 0x01, 0x09, 0x05]
+    );
+    assert_eq!(HidDeviceKind::Gamepad.report_size(), 15);
+
+    assert_eq!(
+        keyboard_report(0x02, &[0x04, 0x1A]),
+        [0x02, 0x00, 0x04, 0x1A, 0x00, 0x00, 0x00, 0x00]
+    );
+    assert_eq!(
+        keyboard_report(0x00, &[1, 2, 3, 4, 5, 6, 7]),
+        [0x00, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01]
+    );
+    assert_eq!(
+        mouse_report(0x01, 5, -4, 1, -2),
+        [0x01, 0x05, 0xFC, 0x01, 0xFE]
+    );
+    assert_eq!(
+        gamepad_report(
+            [0x1234, 0x0000, 0xFFFF, 0x8000],
+            [0x7FFF, 0x0000],
+            0x0041,
+            8
+        ),
+        [
+            0x34, 0x12, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x80, 0xFF, 0x7F, 0x00, 0x00, 0x41,
+            0x00, 8
+        ]
+    );
+
+    assert_eq!(hid_usage_for_android_keycode(29), Some(0x04)); // A
+    assert_eq!(hid_usage_for_android_keycode(54), Some(0x1D)); // Z
+    assert_eq!(hid_usage_for_android_keycode(7), Some(0x1E)); // 0
+    assert_eq!(hid_usage_for_android_keycode(16), Some(0x27)); // 9
+    assert_eq!(hid_usage_for_android_keycode(62), Some(0x2C)); // Space
+    assert_eq!(hid_usage_for_android_keycode(66), Some(0x28)); // Enter
+    assert_eq!(hid_usage_for_android_keycode(111), Some(0x29)); // Escape
+    assert_eq!(hid_usage_for_android_keycode(19), Some(0x52)); // DPAD_UP
+    assert_eq!(hid_usage_for_android_keycode(131), Some(0x3A)); // F1
+    assert_eq!(hid_usage_for_android_keycode(999), None);
+}
+
+#[test]
+fn issue_9_uhid_control_messages_roundtrip() {
+    for msg in [
+        ControlMsg::UhidCreate {
+            kind: HidDeviceKind::Keyboard,
+        },
+        ControlMsg::UhidCreate {
+            kind: HidDeviceKind::Mouse,
+        },
+        ControlMsg::UhidDestroy {
+            kind: HidDeviceKind::Gamepad,
+        },
+        ControlMsg::UhidInput {
+            kind: HidDeviceKind::Keyboard,
+            report: vec![0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00],
+        },
+        ControlMsg::UhidInput {
+            kind: HidDeviceKind::Mouse,
+            report: Vec::new(),
+        },
+    ] {
+        assert_eq!(
+            ControlMsg::decode_frame(&msg.encode_frame().unwrap()).unwrap(),
+            msg
+        );
+    }
+
+    let mut frame = ControlMsg::UhidCreate {
+        kind: HidDeviceKind::Keyboard,
+    }
+    .encode_frame()
+    .unwrap();
+    frame[9] = 99;
+    assert_eq!(
+        ControlMsg::decode_frame(&frame),
+        Err(ProtoError::UnknownTag(99))
+    );
+
+    assert_eq!(
+        ControlMsg::decode_frame(&[b'P', b'5', b'R', b'M', 0, 0, 0, 2, 0x23]),
+        Err(ProtoError::Truncated)
+    );
+}

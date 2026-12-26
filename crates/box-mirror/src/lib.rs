@@ -16,8 +16,10 @@ mod device;
 mod entry;
 mod event;
 mod gui;
+mod hid;
 mod input;
 mod legacy;
+mod otg;
 mod stream;
 mod ui;
 

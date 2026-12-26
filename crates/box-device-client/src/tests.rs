@@ -82,3 +82,60 @@ fn t2_01_host_client_ping_and_tap_roundtrip() {
     client.shutdown().unwrap();
     srv.join().unwrap();
 }
+
+#[test]
+fn issue_9_uhid_create_input_destroy_roundtrip() {
+    use box_proto::HidDeviceKind;
+
+    fn read_msg(sock: &mut std::net::TcpStream) -> ControlMsg {
+        let mut hdr = [0u8; 8];
+        sock.read_exact(&mut hdr).unwrap();
+        let len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+        let mut frame = hdr.to_vec();
+        frame.resize(8 + len, 0);
+        sock.read_exact(&mut frame[8..]).unwrap();
+        ControlMsg::decode_frame(&frame).unwrap()
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let mut received = Vec::new();
+        for _ in 0..2 {
+            received.push(read_msg(&mut sock));
+            let reply = ControlMsg::Pong(0).encode_frame().unwrap();
+            sock.write_all(&reply).unwrap();
+        }
+        // UhidInput is fire-and-forget: no reply is written.
+        received.push(read_msg(&mut sock));
+        received
+    });
+
+    let mut client = RemoteClient::connect(addr).unwrap();
+    client.create_uhid(HidDeviceKind::Keyboard).unwrap();
+    client.destroy_uhid(HidDeviceKind::Keyboard).unwrap();
+    client
+        .send_uhid_input(
+            HidDeviceKind::Keyboard,
+            &[0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00],
+        )
+        .unwrap();
+    client.flush().unwrap();
+    let received = srv.join().unwrap();
+    assert_eq!(
+        received,
+        vec![
+            ControlMsg::UhidCreate {
+                kind: HidDeviceKind::Keyboard
+            },
+            ControlMsg::UhidDestroy {
+                kind: HidDeviceKind::Keyboard
+            },
+            ControlMsg::UhidInput {
+                kind: HidDeviceKind::Keyboard,
+                report: vec![0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00],
+            },
+        ]
+    );
+}

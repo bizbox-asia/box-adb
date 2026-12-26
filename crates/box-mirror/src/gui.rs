@@ -21,7 +21,9 @@ use crate::ui::draw_quick_bar;
 
 
 pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
-    
+    if opts.otg {
+        return crate::otg::run_otg(&opts);
+    }
 
     let adb = AdbClient::connect_default().map_err(|e| e.to_string())?;
     let aliases = load_aliases_checked(&default_alias_path()).map_err(|e| e.to_string())?;
@@ -77,6 +79,10 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             )
         })
         .transpose()?;
+    let uhid_devices = opts.input.uhid_devices();
+    if !uhid_devices.is_empty() && embedded.is_none() {
+        return Err("UHID input requires the embedded box-adb agent".to_owned());
+    }
     let legacy = if embedded.is_none() {
         if opts.video != box_proto::MirrorVideoConfig::default() {
             return Err(
@@ -109,6 +115,11 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         thread::sleep(Duration::from_millis(150));
     }
     let mut ctrl = ctrl.ok_or_else(|| "timed out waiting for device-server ctrl socket".to_owned())?;
+
+    for kind in &uhid_devices {
+        ctrl.create_uhid(*kind)
+            .map_err(|error| format!("create UHID {} device: {error}", kind.as_str()))?;
+    }
 
     if opts.screen_off {
         let _ = ctrl.set_display_power(DisplayPowerMode::Off);
@@ -228,6 +239,9 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     }
     if state.is_screen_off {
         let _ = ctrl.set_display_power(DisplayPowerMode::On);
+    }
+    for kind in &uhid_devices {
+        let _ = ctrl.destroy_uhid(*kind);
     }
     let _ = ctrl.shutdown();
     drop(cleanup);

@@ -1,5 +1,7 @@
 //! Message and enum definitions for the control channel.
 
+use crate::hid::HidDeviceKind;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum DisplayPowerMode {
@@ -128,6 +130,12 @@ pub enum ControlMsg {
     UiPerformed { ok: bool, node: String },
     ListDisplays,
     DisplayList(Vec<DisplayDescriptor>),
+    /// Create a virtual HID device exposed to Android through `/dev/uhid`.
+    UhidCreate { kind: HidDeviceKind },
+    /// Destroy a virtual HID device previously created with `UhidCreate`.
+    UhidDestroy { kind: HidDeviceKind },
+    /// Fire-and-forget HID input report for a virtual HID device.
+    UhidInput { kind: HidDeviceKind, report: Vec<u8> },
     OperationError(String),
     Shutdown,
 }

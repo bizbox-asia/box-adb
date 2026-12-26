@@ -6,7 +6,79 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use box_adb::AdbClient;
-use box_proto::{CameraFacing, MirrorVideoConfig, NewDisplay, VideoSource, parse_video_size};
+use box_proto::{
+    CameraFacing, HidDeviceKind, MirrorVideoConfig, NewDisplay, VideoSource, parse_video_size,
+};
+
+/// How keyboard, mouse and gamepad input reaches the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InputMode {
+    /// Inject events through the Android input manager (default with ADB).
+    Sdk,
+    /// Expose a virtual HID device to Android through `/dev/uhid`.
+    Uhid,
+    /// Expose a USB HID device through the Android Open Accessory protocol (OTG only).
+    Aoa,
+    Disabled,
+}
+
+impl InputMode {
+    pub(crate) fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim() {
+            "sdk" => Ok(Self::Sdk),
+            "uhid" => Ok(Self::Uhid),
+            "aoa" => Ok(Self::Aoa),
+            "disabled" => Ok(Self::Disabled),
+            other => Err(format!(
+                "unsupported input mode {other:?} (expected sdk, uhid, aoa or disabled)"
+            )),
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Sdk => "sdk",
+            Self::Uhid => "uhid",
+            Self::Aoa => "aoa",
+            Self::Disabled => "disabled",
+        }
+    }
+}
+
+/// Keyboard / mouse / gamepad input selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MirrorInputConfig {
+    pub(crate) keyboard: InputMode,
+    pub(crate) mouse: InputMode,
+    pub(crate) gamepad: InputMode,
+}
+
+impl Default for MirrorInputConfig {
+    fn default() -> Self {
+        Self {
+            keyboard: InputMode::Sdk,
+            mouse: InputMode::Sdk,
+            gamepad: InputMode::Disabled,
+        }
+    }
+}
+
+impl MirrorInputConfig {
+    /// HID devices that must be opened on the device for the `--*-=uhid` modes.
+    pub(crate) fn uhid_devices(self) -> Vec<HidDeviceKind> {
+        let mut devices = Vec::new();
+        if self.keyboard == InputMode::Uhid {
+            devices.push(HidDeviceKind::Keyboard);
+        }
+        if self.mouse == InputMode::Uhid {
+            devices.push(HidDeviceKind::Mouse);
+        }
+        if self.gamepad == InputMode::Uhid {
+            devices.push(HidDeviceKind::Gamepad);
+        }
+        devices
+    }
+}
 
 pub(crate) struct MirrorArgs {
     pub(crate) serial: Option<String>,
@@ -24,6 +96,8 @@ pub(crate) struct MirrorArgs {
     pub(crate) keymap_path: Option<String>,
     pub(crate) list_displays: bool,
     pub(crate) video: MirrorVideoConfig,
+    pub(crate) otg: bool,
+    pub(crate) input: MirrorInputConfig,
 }
 
 fn parse_display_id(raw: &str) -> Result<i32, String> {
@@ -51,6 +125,62 @@ fn parse_camera_size(raw: &str) -> Result<(u32, u32), String> {
 fn parse_new_display(raw: &str) -> Result<NewDisplay, String> {
     NewDisplay::parse(raw)
         .map_err(|error| format!("invalid value for --new-display: {raw} ({error})"))
+}
+
+fn parse_input_mode(flag: &str, raw: &str) -> Result<InputMode, String> {
+    InputMode::parse(raw).map_err(|error| format!("invalid value for {flag}: {raw} ({error})"))
+}
+
+fn validate_input_modes(out: &MirrorArgs) -> Result<(), String> {
+    if out.otg {
+        for (flag, mode) in [
+            ("--keyboard", out.input.keyboard),
+            ("--mouse", out.input.mouse),
+            ("--gamepad", out.input.gamepad),
+        ] {
+            if !matches!(mode, InputMode::Aoa | InputMode::Disabled) {
+                return Err(format!(
+                    "in OTG mode, {flag} only supports aoa or disabled (got {})",
+                    mode.as_str()
+                ));
+            }
+        }
+        if out.input.keyboard == InputMode::Disabled
+            && out.input.mouse == InputMode::Disabled
+            && out.input.gamepad == InputMode::Disabled
+        {
+            return Err("cannot disable all inputs in OTG mode".to_owned());
+        }
+        if !out.no_audio {
+            return Err("--otg cannot be used with --audio".to_owned());
+        }
+        if out.record_path.is_some() {
+            return Err("--otg cannot be used with --record".to_owned());
+        }
+        if out.list_displays {
+            return Err("--otg cannot be used with --list-displays".to_owned());
+        }
+        if out.video != MirrorVideoConfig::default() {
+            return Err("--otg cannot be used with display or camera options".to_owned());
+        }
+        if out.screen_off || out.stay_awake || out.show_touches {
+            return Err(
+                "--otg cannot be used with --screen-off, --stay-awake or --show-touches"
+                    .to_owned(),
+            );
+        }
+    } else {
+        for (flag, mode) in [
+            ("--keyboard", out.input.keyboard),
+            ("--mouse", out.input.mouse),
+            ("--gamepad", out.input.gamepad),
+        ] {
+            if mode == InputMode::Aoa {
+                return Err(format!("{flag}=aoa requires --otg"));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn looks_like_display_spec(raw: &str) -> bool {
@@ -124,11 +254,44 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         keymap_path: None,
         list_displays: false,
         video: MirrorVideoConfig::default(),
+        otg: false,
+        input: MirrorInputConfig::default(),
     };
+    let mut keyboard: Option<InputMode> = None;
+    let mut mouse: Option<InputMode> = None;
+    let mut gamepad: Option<InputMode> = None;
+    let mut keyboard_auto = false;
+    let mut mouse_auto = false;
+    let mut gamepad_auto = false;
     let mut i = 0;
     while i < args.len() {
         let cur = args[i].as_str();
         match cur {
+            "--otg" => out.otg = true,
+            "--keyboard" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                keyboard = Some(parse_input_mode("--keyboard", val)?);
+                i += 1;
+            }
+            "--mouse" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                mouse = Some(parse_input_mode("--mouse", val)?);
+                i += 1;
+            }
+            "--gamepad" => match args.get(i + 1).map(String::as_str) {
+                Some(val) if matches!(val, "sdk" | "uhid" | "aoa" | "disabled") => {
+                    gamepad = Some(parse_input_mode("--gamepad", val)?);
+                    i += 1;
+                }
+                _ => gamepad_auto = true,
+            },
+            "-K" => keyboard_auto = true,
+            "-M" => mouse_auto = true,
+            "-G" => gamepad_auto = true,
             "--screen-off" | "--turn-screen-off" | "-S" => out.screen_off = true,
             "--stay-awake" | "-w" => out.stay_awake = true,
             "--show-touches" | "-t" => out.show_touches = true,
@@ -279,6 +442,21 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             s if s.starts_with("--camera-size=") => {
                 out.video.camera_size = Some(parse_camera_size(&s["--camera-size=".len()..])?);
             }
+            s if s.starts_with("--keyboard=") => {
+                keyboard = Some(parse_input_mode(
+                    "--keyboard",
+                    &s["--keyboard=".len()..],
+                )?);
+            }
+            s if s.starts_with("--mouse=") => {
+                mouse = Some(parse_input_mode("--mouse", &s["--mouse=".len()..])?);
+            }
+            s if s.starts_with("--gamepad=") => {
+                gamepad = Some(parse_input_mode(
+                    "--gamepad",
+                    &s["--gamepad=".len()..],
+                )?);
+            }
             s if s.starts_with("-m") && s.len() > 2 => {
                 let raw = &s[2..];
                 out.max_size = raw
@@ -317,6 +495,44 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         }
         i += 1;
     }
+    out.input = MirrorInputConfig {
+        keyboard: keyboard
+            .or_else(|| {
+                keyboard_auto.then_some(if out.otg {
+                    InputMode::Aoa
+                } else {
+                    InputMode::Uhid
+                })
+            })
+            .unwrap_or(if out.otg {
+                InputMode::Aoa
+            } else {
+                InputMode::Sdk
+            }),
+        mouse: mouse
+            .or_else(|| {
+                mouse_auto.then_some(if out.otg {
+                    InputMode::Aoa
+                } else {
+                    InputMode::Uhid
+                })
+            })
+            .unwrap_or(if out.otg {
+                InputMode::Aoa
+            } else {
+                InputMode::Sdk
+            }),
+        gamepad: gamepad
+            .or_else(|| {
+                gamepad_auto.then_some(if out.otg {
+                    InputMode::Aoa
+                } else {
+                    InputMode::Uhid
+                })
+            })
+            .unwrap_or(InputMode::Disabled),
+    };
+    validate_input_modes(&out)?;
     out.video.validate()?;
     Ok(out)
 }

@@ -131,6 +131,34 @@ impl RemoteClient {
         }
     }
 
+    /// Create a virtual HID device on the device (keyboard, mouse or gamepad).
+    pub fn create_uhid(&mut self, kind: box_proto::HidDeviceKind) -> Result<(), RemoteError> {
+        match self.send(&ControlMsg::UhidCreate { kind })? {
+            ControlMsg::Pong(_) => Ok(()),
+            _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
+        }
+    }
+
+    /// Destroy a virtual HID device created with [`Self::create_uhid`].
+    pub fn destroy_uhid(&mut self, kind: box_proto::HidDeviceKind) -> Result<(), RemoteError> {
+        match self.send(&ControlMsg::UhidDestroy { kind })? {
+            ControlMsg::Pong(_) => Ok(()),
+            _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
+        }
+    }
+
+    /// Send a HID input report to a virtual HID device (fire-and-forget, pair with [`Self::flush`]).
+    pub fn send_uhid_input(
+        &mut self,
+        kind: box_proto::HidDeviceKind,
+        report: &[u8],
+    ) -> Result<(), RemoteError> {
+        self.send_pipelined(&ControlMsg::UhidInput {
+            kind,
+            report: report.to_vec(),
+        })
+    }
+
     pub fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), RemoteError> {
         self.send(&ControlMsg::SetClipboard {
             text: text.to_owned(),
@@ -178,6 +206,7 @@ impl RemoteClient {
                 | ControlMsg::InjectScroll { .. }
                 | ControlMsg::InjectKeyMeta { .. }
                 | ControlMsg::InjectMouse { .. }
+                | ControlMsg::UhidInput { .. }
         ) {
             return Err(RemoteError::Operation(
                 "send_pipelined only supports fire-and-forget input messages".into(),
