@@ -765,3 +765,50 @@ fn issue_18_mirror_rejects_v4l2_sink_without_video_or_with_otg() {
         assert!(parse_args_from(&owned).is_err(), "{owned:?}");
     }
 }
+
+#[test]
+fn issue_19_mirror_parses_direct_usb_and_rejects_tcpip_selection() {
+    assert!(!parse_args_from(&[]).unwrap().direct_usb);
+    assert!(
+        parse_args_from(&["--direct-usb".to_owned()])
+            .unwrap()
+            .direct_usb
+    );
+    assert!(
+        parse_args_from(&["--direct-usb".to_owned(), "--select-tcpip".to_owned()]).is_err()
+    );
+}
+
+#[test]
+fn issue_19_select_usb_adb_target_prefers_the_attached_device() {
+    use crate::device::select_usb_adb_target;
+    use box_adb::usb::UsbAdbDeviceInfo;
+
+    let device = |serial: Option<&str>| UsbAdbDeviceInfo {
+        serial: serial.map(str::to_owned),
+        vendor_id: 0x18d1,
+        product_id: 0x4ee7,
+        manufacturer: None,
+        product: None,
+        interface_number: 0,
+    };
+
+    assert_eq!(
+        select_usb_adb_target(&[], None).unwrap_err(),
+        "No USB device found"
+    );
+    assert_eq!(
+        select_usb_adb_target(&[device(Some("A"))], None).unwrap(),
+        "A"
+    );
+    let multiple =
+        select_usb_adb_target(&[device(Some("A")), device(Some("B"))], None).unwrap_err();
+    assert!(multiple.contains("Multiple"), "{multiple}");
+    assert_eq!(
+        select_usb_adb_target(&[device(Some("A"))], Some("A")).unwrap(),
+        "A"
+    );
+    assert!(select_usb_adb_target(&[device(Some("A"))], Some("B")).is_err());
+    // Entries without a serial number cannot be selected.
+    assert!(select_usb_adb_target(&[device(None)], None).is_err());
+}

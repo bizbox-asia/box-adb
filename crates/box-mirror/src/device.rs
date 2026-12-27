@@ -4,7 +4,42 @@ use std::fs;
 use std::path::Path;
 
 use box_adb::AdbClient;
+use box_adb::usb::UsbAdbDeviceInfo;
 use box_proto::DisplayDescriptor;
+
+/// Pick the directly attached USB ADB device serial, optionally constrained to `requested`.
+/// Used as a fallback when the ADB server device list is ambiguous or misses the target.
+pub(crate) fn select_usb_adb_target(
+    devices: &[UsbAdbDeviceInfo],
+    requested: Option<&str>,
+) -> Result<String, String> {
+    let mut serials: Vec<&str> = devices
+        .iter()
+        .filter_map(|device| device.serial.as_deref())
+        .collect();
+    serials.sort_unstable();
+    serials.dedup();
+    if serials.is_empty() {
+        return Err("No USB device found".to_owned());
+    }
+    if let Some(requested) = requested {
+        if serials.contains(&requested) {
+            return Ok(requested.to_owned());
+        }
+        return Err(format!(
+            "Could not find USB device {requested} (attached: {})",
+            serials.join(", ")
+        ));
+    }
+    match serials.as_slice() {
+        [single] => Ok((*single).to_owned()),
+        multiple => Err(format!(
+            "Multiple ({}) USB devices found: {}; select one with -s (--serial)",
+            multiple.len(),
+            multiple.join(", ")
+        )),
+    }
+}
 
 /// Format devices returned by the agent as scrcpy/adb-compatible display list text.
 pub(crate) fn format_display_list(displays: &[DisplayDescriptor]) -> String {

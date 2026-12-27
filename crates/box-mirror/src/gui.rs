@@ -169,7 +169,21 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     }
     let env_serial = env::var("ANDROID_SERIAL").ok().filter(|s| !s.is_empty());
     let target = opts.serial.as_deref().or(env_serial.as_deref());
-    let serial = resolve_target(&devices, &aliases, target).map_err(|e| e.to_string())?;
+    let serial = match resolve_target(&devices, &aliases, target) {
+        Ok(serial) => serial,
+        // --direct-usb: fall back to the physically attached USB device when
+        // the ADB server device list is ambiguous or misses the target.
+        Err(error) if opts.direct_usb => {
+            let usb = box_adb::usb::list_usb_adb_devices().map_err(|e| e.to_string())?;
+            let usb_serial = crate::device::select_usb_adb_target(&usb, target)?;
+            resolve_target(&devices, &aliases, Some(&usb_serial)).map_err(|_| {
+                format!(
+                    "{error}; USB device {usb_serial} is attached but not available through the ADB server"
+                )
+            })?
+        }
+        Err(error) => return Err(error.to_string()),
+    };
 
     if opts.list_displays {
         let agent = box_client::agent::embedded()

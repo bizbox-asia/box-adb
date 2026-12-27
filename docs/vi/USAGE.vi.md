@@ -666,6 +666,7 @@ box-mirror -s pixel5 -m 1024
 | `--print-fps` | In fps video đo được mỗi giây một lần | tắt |
 | `--no-window` | Chạy không có cửa sổ (chỉ ghi hình / audio); kết thúc khi thiết bị mất kết nối hoặc Ctrl+C | tắt |
 | `--v4l2-sink <path>` | Ghi màn hình mirror vào V4L2 loopback device (Linux) dạng YUYV cho video call / streaming | — |
+| `--direct-usb` | Fallback sang thiết bị USB gắn trực tiếp (discovery trực tiếp) khi danh sách thiết bị của ADB server mơ hồ hoặc thiếu target | tắt |
 | `--no-audio`, `--no-audio-playback` | Giữ tắt audio (ghi đè `--audio` trước đó) | tắt |
 | `-m`, `--max-size <px>` | Kích thước cạnh dài tối đa của video | `1280` |
 | `--max-fps <fps>` | Giới hạn FPS | — |
@@ -698,6 +699,8 @@ Clipboard mặc định đồng bộ tự động: clipboard host được đẩ
 `--no-window` chạy phiên không có cửa sổ: hữu ích khi ghi hình bằng `-r` hoặc khi chỉ truyền audio. Phiên chạy tới khi thiết bị mất kết nối hoặc Ctrl+C; `--print-fps`, `--keep-active` và đồng bộ clipboard vẫn hoạt động.
 
 `--v4l2-sink` (chỉ Linux) ghi frame đã giải mã dạng YUYV vào V4L2 loopback device (`v4l2loopback`, ví dụ `/dev/video10`) để app video call hoặc streaming dùng màn hình điện thoại như webcam. Dùng được cùng hoặc không cùng `--no-window`, nhưng không kết hợp được với `--no-video` hay `--otg`.
+
+`--direct-usb` dùng discovery USB trực tiếp (`nusb`) làm fallback khi chọn thiết bị: khi ADB server không resolve được target (nhiều thiết bị mà không có `-s`, hoặc serial được yêu cầu không có trong danh sách), box-mirror chọn thiết bị USB gắn trực tiếp duy nhất. Transport của mirror vẫn đi qua ADB server; USB transport đầy đủ chưa được implement.
 
 Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (và dạng `--flag=value`).
 

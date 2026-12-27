@@ -235,6 +235,7 @@ pub(crate) struct MirrorArgs {
     pub(crate) print_fps: bool,
     pub(crate) no_window: bool,
     pub(crate) v4l2_sink: Option<String>,
+    pub(crate) direct_usb: bool,
 }
 
 fn parse_display_id(raw: &str) -> Result<i32, String> {
@@ -298,6 +299,9 @@ fn validate_audio_and_video(out: &MirrorArgs) -> Result<(), String> {
         if out.no_video {
             return Err("--v4l2-sink cannot be used with --no-video".to_owned());
         }
+    }
+    if out.direct_usb && out.select_tcpip {
+        return Err("--direct-usb cannot be used with --select-tcpip".to_owned());
     }
     Ok(())
 }
@@ -459,6 +463,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         print_fps: false,
         no_window: false,
         v4l2_sink: None,
+        direct_usb: false,
     };
     let mut keyboard: Option<InputMode> = None;
     let mut mouse: Option<InputMode> = None;
@@ -541,6 +546,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
                 out.v4l2_sink = Some(val.clone());
                 i += 1;
             }
+            "--direct-usb" => out.direct_usb = true,
             "--list-displays" => out.list_displays = true,
             "--new-display" => {
                 if let Some(val) = args.get(i + 1)
