@@ -737,3 +737,31 @@ fn issue_17_mirror_rejects_no_window_with_otg() {
     let owned = vec!["--otg".to_owned(), "--no-window".to_owned()];
     assert!(parse_args_from(&owned).is_err(), "{owned:?}");
 }
+
+#[test]
+fn issue_18_mirror_parses_v4l2_sink() {
+    let owned = vec!["--v4l2-sink".to_owned(), "/dev/video10".to_owned()];
+    #[cfg(target_os = "linux")]
+    {
+        let parsed = parse_args_from(&owned).unwrap();
+        assert_eq!(parsed.v4l2_sink.as_deref(), Some("/dev/video10"));
+        let attached = parse_args_from(&["--v4l2-sink=/dev/video11".to_owned()]).unwrap();
+        assert_eq!(attached.v4l2_sink.as_deref(), Some("/dev/video11"));
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let error = parse_args_from(&owned).unwrap_err();
+        assert!(error.contains("Linux"), "{error}");
+    }
+}
+
+#[test]
+fn issue_18_mirror_rejects_v4l2_sink_without_video_or_with_otg() {
+    for args in [
+        vec!["--v4l2-sink=/dev/video10", "--no-video", "--audio"],
+        vec!["--v4l2-sink=/dev/video10", "--otg"],
+    ] {
+        let owned: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        assert!(parse_args_from(&owned).is_err(), "{owned:?}");
+    }
+}

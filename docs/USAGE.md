@@ -633,6 +633,7 @@ box-adb mirror -s pixel5 --no-clipboard-autosync
 box-adb mirror -s pixel5 --legacy-paste
 box-adb mirror -s pixel5 --print-fps
 box-adb mirror -s pixel5 --no-window -r out.h264
+box-adb mirror -s pixel5 --v4l2-sink=/dev/video10
 
 # Direct box-mirror binary (same functionality)
 box-mirror -s pixel5 -m 1024
@@ -664,6 +665,7 @@ box-mirror -s pixel5 -m 1024
 | `--legacy-paste` | Type the host clipboard as key events on paste instead of setting the device clipboard | off |
 | `--print-fps` | Log the measured video frame rate once per second | off |
 | `--no-window` | Run without a window (recording / audio only); ends when the device disconnects or on Ctrl+C | off |
+| `--v4l2-sink <path>` | Write the mirrored screen to a V4L2 loopback device (Linux) as YUYV for video calls / streaming | — |
 | `--no-audio`, `--no-audio-playback` | Keep audio off (overrides an earlier `--audio`) | off |
 | `-m`, `--max-size <px>` | Maximum video dimension | `1280` |
 | `--max-fps <fps>` | FPS limit | — |
@@ -694,6 +696,8 @@ Audio (`--audio`) forwards 48 kHz stereo PCM from the device. `--audio-source=mi
 Clipboard sync is automatic by default: the host clipboard is pushed to the device before pasting, and device clipboard changes are pulled back to the host. `--no-clipboard-autosync` disables both directions (paste still sends PASTE for the device clipboard, and copy/cut no longer overwrite the host clipboard). `--legacy-paste` types the host clipboard text as key events on paste, for devices where setting the clipboard programmatically does not work.
 
 `--no-window` runs the session without a window: useful with `-r` recording or when only audio is forwarded. It keeps running until the device connection goes away or Ctrl+C; `--print-fps`, `--keep-active` and clipboard autosync keep working.
+
+`--v4l2-sink` (Linux only) writes decoded frames as YUYV to a V4L2 loopback device (`v4l2loopback`, e.g. `/dev/video10`), so video call or streaming apps can use the phone screen as a webcam. It works with or without `--no-window`, and cannot be combined with `--no-video` or `--otg`.
 
 Recognized but **not yet supported** `scrcpy` flags (warning printed and ignored): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (and their `--flag=value` forms).
 

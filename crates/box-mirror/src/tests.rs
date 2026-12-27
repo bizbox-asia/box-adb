@@ -16,6 +16,7 @@ mod cli_args;
 mod hid_input;
 mod otg;
 mod packets;
+mod v4l2_sink;
 mod video_display;
 
 #[test]

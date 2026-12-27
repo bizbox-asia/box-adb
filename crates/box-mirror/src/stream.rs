@@ -61,11 +61,16 @@ pub(crate) fn spawn_video_reader(
     shm_path: PathBuf,
     stop_flag: Arc<AtomicBool>,
     mut record_file: Option<File>,
+    v4l2_sink: Option<String>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let Some(mut dec) = create_platform_decoder() else {
             return;
         };
+        #[cfg(target_os = "linux")]
+        let mut v4l2 = v4l2_sink.map(|path| crate::v4l2::V4l2Sink::new(PathBuf::from(path)));
+        #[cfg(not(target_os = "linux"))]
+        let _ = v4l2_sink;
         let mut last_shm_write = std::time::Instant::now()
             .checked_sub(Duration::from_secs(1))
             .unwrap_or_else(std::time::Instant::now);
@@ -89,6 +94,10 @@ pub(crate) fn spawn_video_reader(
                     if pkt.is_config {
                         let _ = dec.configure(&pkt.payload);
                     } else if let Ok(Some((w, h, buf))) = dec.decode(&pkt.payload) {
+                        #[cfg(target_os = "linux")]
+                        if let Some(sink) = v4l2.as_mut() {
+                            sink.write_argb(&buf, w, h);
+                        }
                         if last_shm_write.elapsed() >= Duration::from_millis(100) {
                             let _ = box_proto::shm::write_shm_frame(
                                 &shm_path,

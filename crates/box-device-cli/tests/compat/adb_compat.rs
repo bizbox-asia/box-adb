@@ -218,6 +218,7 @@ fn mirror_help_documents_display_and_camera_flags() {
         "--legacy-paste",
         "--print-fps",
         "--no-window",
+        "--v4l2-sink",
     ] {
         assert!(
             stdout.contains(flag),

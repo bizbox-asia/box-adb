@@ -298,6 +298,7 @@ dependencies = [
  "cc",
  "cpal",
  "gpu-video",
+ "libc",
  "minifb",
  "nusb",
  "openh264",

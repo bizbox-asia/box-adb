@@ -22,6 +22,7 @@ mod legacy;
 mod otg;
 mod stream;
 mod ui;
+mod v4l2;
 
 #[cfg(test)]
 mod tests;

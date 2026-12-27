@@ -348,6 +348,7 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             box_proto::shm::shm_frame_path(&serial),
             Arc::clone(&stop_flag),
             record_file,
+            opts.v4l2_sink.clone(),
         ));
     }
 

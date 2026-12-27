@@ -234,6 +234,7 @@ pub(crate) struct MirrorArgs {
     pub(crate) legacy_paste: bool,
     pub(crate) print_fps: bool,
     pub(crate) no_window: bool,
+    pub(crate) v4l2_sink: Option<String>,
 }
 
 fn parse_display_id(raw: &str) -> Result<i32, String> {
@@ -290,6 +291,14 @@ fn validate_audio_and_video(out: &MirrorArgs) -> Result<(), String> {
             return Err("--no-video cannot be used with display or camera options".to_owned());
         }
     }
+    if out.v4l2_sink.is_some() {
+        if !cfg!(target_os = "linux") {
+            return Err("--v4l2-sink is only supported on Linux".to_owned());
+        }
+        if out.no_video {
+            return Err("--v4l2-sink cannot be used with --no-video".to_owned());
+        }
+    }
     Ok(())
 }
 
@@ -342,6 +351,9 @@ fn validate_input_modes(out: &MirrorArgs) -> Result<(), String> {
         }
         if out.no_window {
             return Err("--otg cannot be used with --no-window".to_owned());
+        }
+        if out.v4l2_sink.is_some() {
+            return Err("--otg cannot be used with --v4l2-sink".to_owned());
         }
     } else {
         for (flag, mode) in [
@@ -446,6 +458,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         legacy_paste: false,
         print_fps: false,
         no_window: false,
+        v4l2_sink: None,
     };
     let mut keyboard: Option<InputMode> = None;
     let mut mouse: Option<InputMode> = None;
@@ -521,6 +534,13 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             "--legacy-paste" => out.legacy_paste = true,
             "--print-fps" => out.print_fps = true,
             "--no-window" => out.no_window = true,
+            "--v4l2-sink" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.v4l2_sink = Some(val.clone());
+                i += 1;
+            }
             "--list-displays" => out.list_displays = true,
             "--new-display" => {
                 if let Some(val) = args.get(i + 1)

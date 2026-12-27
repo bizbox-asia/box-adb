@@ -94,7 +94,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Tuỳ chọn clipboard autosync (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
 - [x] ✅ `--print-fps`
 - [x] ✅ Headless / `--no-window`
-- [ ] ⬜ V4L2 webcam sink (Linux)
+- [x] ✅ V4L2 webcam sink (Linux)
 - [ ] ⬜ USB trực tiếp cho mirror (hiện đi qua ADB server)
 
 ## 6. File & ứng dụng

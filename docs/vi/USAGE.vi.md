@@ -633,6 +633,7 @@ box-adb mirror -s pixel5 --no-clipboard-autosync
 box-adb mirror -s pixel5 --legacy-paste
 box-adb mirror -s pixel5 --print-fps
 box-adb mirror -s pixel5 --no-window -r out.h264
+box-adb mirror -s pixel5 --v4l2-sink=/dev/video10
 
 # Gọi trực tiếp binary box-mirror (cùng chức năng)
 box-mirror -s pixel5 -m 1024
@@ -664,6 +665,7 @@ box-mirror -s pixel5 -m 1024
 | `--legacy-paste` | Gõ nội dung clipboard host thành key event khi paste thay vì ghi clipboard thiết bị | tắt |
 | `--print-fps` | In fps video đo được mỗi giây một lần | tắt |
 | `--no-window` | Chạy không có cửa sổ (chỉ ghi hình / audio); kết thúc khi thiết bị mất kết nối hoặc Ctrl+C | tắt |
+| `--v4l2-sink <path>` | Ghi màn hình mirror vào V4L2 loopback device (Linux) dạng YUYV cho video call / streaming | — |
 | `--no-audio`, `--no-audio-playback` | Giữ tắt audio (ghi đè `--audio` trước đó) | tắt |
 | `-m`, `--max-size <px>` | Kích thước cạnh dài tối đa của video | `1280` |
 | `--max-fps <fps>` | Giới hạn FPS | — |
@@ -694,6 +696,8 @@ Audio (`--audio`) truyền PCM stereo 48 kHz từ thiết bị. `--audio-source=
 Clipboard mặc định đồng bộ tự động: clipboard host được đẩy sang thiết bị trước khi paste, và thay đổi clipboard trên thiết bị được kéo về host. `--no-clipboard-autosync` tắt cả hai chiều (paste vẫn gửi phím PASTE cho clipboard hiện có trên thiết bị, và copy/cut không ghi đè clipboard host nữa). `--legacy-paste` gõ nội dung clipboard host thành chuỗi key event khi paste, dành cho thiết bị không nhận clipboard ghi bằng API.
 
 `--no-window` chạy phiên không có cửa sổ: hữu ích khi ghi hình bằng `-r` hoặc khi chỉ truyền audio. Phiên chạy tới khi thiết bị mất kết nối hoặc Ctrl+C; `--print-fps`, `--keep-active` và đồng bộ clipboard vẫn hoạt động.
+
+`--v4l2-sink` (chỉ Linux) ghi frame đã giải mã dạng YUYV vào V4L2 loopback device (`v4l2loopback`, ví dụ `/dev/video10`) để app video call hoặc streaming dùng màn hình điện thoại như webcam. Dùng được cùng hoặc không cùng `--no-window`, nhưng không kết hợp được với `--no-video` hay `--otg`.
 
 Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (và dạng `--flag=value`).
 

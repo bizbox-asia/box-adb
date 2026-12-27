@@ -26,5 +26,8 @@ gpu-video = { workspace = true }
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 openh264 = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = { workspace = true }

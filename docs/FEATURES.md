@@ -94,7 +94,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Clipboard autosync options (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
 - [x] ✅ `--print-fps`
 - [x] ✅ Headless / `--no-window`
-- [ ] ⬜ V4L2 webcam sink (Linux)
+- [x] ✅ V4L2 webcam sink (Linux)
 - [ ] ⬜ Direct USB fallback (the mirror goes through the ADB server)
 
 ## 6. Files & apps
