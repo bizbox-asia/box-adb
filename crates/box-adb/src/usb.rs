@@ -4,6 +4,10 @@
 //! (`class=0xFF, subclass=0x42, protocol=0x01`) directly over USB without talking to the
 //! Platform Tools ADB server (`127.0.0.1:5037`), and implements the 24-byte ADB USB packet layer.
 
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+
 use crate::AdbError;
 
 pub const ADB_USB_CLASS: u8 = 0xFF;
@@ -129,13 +133,22 @@ pub enum HandshakeOutcome {
     AuthorizationRequired,
 }
 
-/// Bidirectional ADB USB packet endpoint (the bulk endpoints of the ADB interface).
-pub trait AdbUsbTransport {
+/// Sends ADB USB packets (the OUT bulk endpoint).
+pub trait AdbUsbSender {
     /// Send one 24-byte ADB USB header followed by its payload.
     fn send_packet(&mut self, header: &AdbUsbHeader, payload: &[u8]) -> Result<(), AdbError>;
+}
+
+/// Receives ADB USB packets (the IN bulk endpoint).
+pub trait AdbUsbReceiver {
     /// Receive one ADB USB packet (header + payload).
     fn recv_packet(&mut self) -> Result<(AdbUsbHeader, Vec<u8>), AdbError>;
 }
+
+/// Bidirectional ADB USB packet endpoint (the bulk endpoints of the ADB interface).
+pub trait AdbUsbTransport: AdbUsbSender + AdbUsbReceiver {}
+
+impl<T: AdbUsbSender + AdbUsbReceiver> AdbUsbTransport for T {}
 
 /// Signs the ADB `AUTH` tokens with the host private key.
 pub trait AdbTokenSigner {
@@ -258,11 +271,13 @@ impl AdbTokenSigner for RsaAdbKeySigner {
     }
 }
 
-impl<T: AdbUsbTransport> AdbUsbTransport for &mut T {
+impl<T: AdbUsbSender + ?Sized> AdbUsbSender for &mut T {
     fn send_packet(&mut self, header: &AdbUsbHeader, payload: &[u8]) -> Result<(), AdbError> {
         (**self).send_packet(header, payload)
     }
+}
 
+impl<T: AdbUsbReceiver + ?Sized> AdbUsbReceiver for &mut T {
     fn recv_packet(&mut self) -> Result<(AdbUsbHeader, Vec<u8>), AdbError> {
         (**self).recv_packet()
     }
@@ -615,6 +630,375 @@ impl ShellV2Parser {
     }
 }
 
+/// State of one stream in a [`UsbAdbConnection`].
+#[derive(Debug, Default)]
+struct SharedStreamState {
+    remote_id: Option<u32>,
+    pending_acks: usize,
+    incoming: VecDeque<u8>,
+    closed: bool,
+    error: Option<String>,
+}
+
+/// Streams and their wake-ups shared between the reader thread and the handles.
+#[derive(Default)]
+struct UsbSharedState {
+    streams: Mutex<BTreeMap<u32, SharedStreamState>>,
+    ready: Condvar,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// One open stream of a [`UsbAdbConnection`].
+pub struct UsbStream<S: AdbUsbSender> {
+    id: u32,
+    max_payload: usize,
+    sender: Arc<Mutex<S>>,
+    shared: Arc<UsbSharedState>,
+}
+
+impl<S: AdbUsbSender> Clone for UsbStream<S> {
+    fn clone(&self) -> Self {
+        Self {
+            id: self.id,
+            max_payload: self.max_payload,
+            sender: Arc::clone(&self.sender),
+            shared: Arc::clone(&self.shared),
+        }
+    }
+}
+
+impl<S: AdbUsbSender> UsbStream<S> {
+    /// Block until data arrives, or return `None` once the stream is closed and drained.
+    pub fn read(&self) -> Result<Option<Vec<u8>>, AdbError> {
+        let mut streams = lock(&self.shared.streams);
+        loop {
+            let Some(state) = streams.get_mut(&self.id) else {
+                return Ok(None);
+            };
+            if !state.incoming.is_empty() {
+                return Ok(Some(state.incoming.drain(..).collect()));
+            }
+            if let Some(error) = &state.error {
+                return Err(AdbError::DeviceFail(error.clone()));
+            }
+            if state.closed {
+                return Ok(None);
+            }
+            streams = self
+                .shared
+                .ready
+                .wait(streams)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
+    /// Write data in max-payload chunks, waiting for the device acknowledgement of each.
+    pub fn write(&self, mut data: &[u8]) -> Result<(), AdbError> {
+        while !data.is_empty() {
+            let len = data.len().min(self.max_payload);
+            let (chunk, rest) = data.split_at(len);
+            data = rest;
+            let remote_id = {
+                let mut streams = lock(&self.shared.streams);
+                loop {
+                    let Some(state) = streams.get_mut(&self.id) else {
+                        return Err(AdbError::BadStatus(format!("stream {} is closed", self.id)));
+                    };
+                    if let Some(error) = &state.error {
+                        return Err(AdbError::DeviceFail(error.clone()));
+                    }
+                    if state.closed {
+                        return Err(AdbError::BadStatus(format!(
+                            "stream {} is closed",
+                            self.id
+                        )));
+                    }
+                    let remote_id = state.remote_id.ok_or_else(|| {
+                        AdbError::BadStatus(format!("stream {} is not open", self.id))
+                    })?;
+                    if state.pending_acks == 0 {
+                        state.pending_acks += 1;
+                        break remote_id;
+                    }
+                    streams = self
+                        .shared
+                        .ready
+                        .wait(streams)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                }
+            };
+            let header = AdbUsbHeader::new(CMD_WRTE, self.id, remote_id, chunk);
+            lock(&self.sender).send_packet(&header, chunk)?;
+        }
+        self.wait_acks()
+    }
+
+    fn wait_acks(&self) -> Result<(), AdbError> {
+        let mut streams = lock(&self.shared.streams);
+        loop {
+            let Some(state) = streams.get(&self.id) else {
+                return Ok(());
+            };
+            if let Some(error) = &state.error {
+                return Err(AdbError::DeviceFail(error.clone()));
+            }
+            if state.pending_acks == 0 {
+                return Ok(());
+            }
+            if state.closed {
+                return Err(AdbError::BadStatus(format!(
+                    "stream {} was closed while writing",
+                    self.id
+                )));
+            }
+            streams = self
+                .shared
+                .ready
+                .wait(streams)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
+    /// Close the stream, telling the device when its end is known.
+    pub fn close(&self) -> Result<(), AdbError> {
+        let state = lock(&self.shared.streams).remove(&self.id);
+        self.shared.ready.notify_all();
+        let Some(state) = state else {
+            return Ok(());
+        };
+        if let Some(remote_id) = state.remote_id
+            && !state.closed
+        {
+            let header = AdbUsbHeader::new(CMD_CLSE, self.id, remote_id, &[]);
+            lock(&self.sender).send_packet(&header, &[])?;
+        }
+        Ok(())
+    }
+}
+
+/// A local TCP port bridged to `localabstract` streams on the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsbForward {
+    /// Bound local TCP port on `127.0.0.1`.
+    pub port: u16,
+}
+
+/// Concurrent ADB USB connection: a reader thread dispatches packets to
+/// per-stream queues while a shared writer sends host packets.
+pub struct UsbAdbConnection<S: AdbUsbSender + Send + 'static> {
+    sender: Arc<Mutex<S>>,
+    shared: Arc<UsbSharedState>,
+    next_local_id: AtomicU32,
+    max_payload: usize,
+}
+
+impl<S: AdbUsbSender + Send + 'static> UsbAdbConnection<S> {
+    /// Start the reader thread on `receiver`; `sender` is shared by every stream.
+    pub fn spawn(
+        sender: S,
+        receiver: impl AdbUsbReceiver + Send + 'static,
+        max_payload: u32,
+    ) -> Self {
+        let sender = Arc::new(Mutex::new(sender));
+        let shared = Arc::new(UsbSharedState::default());
+        {
+            let sender = Arc::clone(&sender);
+            let shared = Arc::clone(&shared);
+            let _ = std::thread::Builder::new()
+                .name("box-adb-usb-reader".into())
+                .spawn(move || usb_reader_loop(receiver, sender, shared));
+        }
+        Self {
+            sender,
+            shared,
+            next_local_id: AtomicU32::new(0),
+            max_payload: (max_payload as usize).max(1),
+        }
+    }
+
+    /// Open a service (e.g. `shell,v2,raw:cmd`, `localabstract:name`, `sync:`).
+    pub fn open(&self, service: &str) -> Result<UsbStream<S>, AdbError> {
+        let id = self.next_local_id.fetch_add(1, Ordering::Relaxed);
+        lock(&self.shared.streams).insert(id, SharedStreamState::default());
+        let mut payload = service.as_bytes().to_vec();
+        payload.push(0);
+        let header = AdbUsbHeader::new(CMD_OPEN, id, 0, &payload);
+        if let Err(error) = lock(&self.sender).send_packet(&header, &payload) {
+            lock(&self.shared.streams).remove(&id);
+            return Err(error);
+        }
+        let stream = UsbStream {
+            id,
+            max_payload: self.max_payload,
+            sender: Arc::clone(&self.sender),
+            shared: Arc::clone(&self.shared),
+        };
+        stream.wait_open()?;
+        Ok(stream)
+    }
+
+    /// Bind a local TCP port that bridges each connection to `localabstract:<name>`.
+    pub fn forward(self: &Arc<Self>, name: &str) -> Result<UsbForward, AdbError> {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let port = listener.local_addr()?.port();
+        let connection = Arc::clone(self);
+        let service = format!("localabstract:{name}");
+        let _ = std::thread::Builder::new()
+            .name("box-adb-usb-forward".into())
+            .spawn(move || {
+                for client in listener.incoming().flatten() {
+                    let connection = Arc::clone(&connection);
+                    let service = service.clone();
+                    let _ = std::thread::Builder::new()
+                        .name("box-adb-usb-bridge".into())
+                        .spawn(move || bridge_usb_stream(&connection, &service, client));
+                }
+            });
+        Ok(UsbForward { port })
+    }
+}
+
+impl<S: AdbUsbSender> UsbStream<S> {
+    fn wait_open(&self) -> Result<(), AdbError> {
+        let mut streams = lock(&self.shared.streams);
+        loop {
+            let Some(state) = streams.get(&self.id) else {
+                return Err(AdbError::BadStatus(format!(
+                    "stream {} was closed",
+                    self.id
+                )));
+            };
+            if state.remote_id.is_some() {
+                return Ok(());
+            }
+            if let Some(error) = &state.error {
+                return Err(AdbError::DeviceFail(error.clone()));
+            }
+            if state.closed {
+                return Err(AdbError::BadStatus(format!(
+                    "stream {} was closed while opening",
+                    self.id
+                )));
+            }
+            streams = self
+                .shared
+                .ready
+                .wait(streams)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+}
+
+/// Dispatch incoming USB packets to their streams until the device goes away.
+fn usb_reader_loop<S: AdbUsbSender>(
+    mut receiver: impl AdbUsbReceiver,
+    sender: Arc<Mutex<S>>,
+    shared: Arc<UsbSharedState>,
+) {
+    loop {
+        let (header, payload) = match receiver.recv_packet() {
+            Ok(packet) => packet,
+            Err(error) => {
+                let mut streams = lock(&shared.streams);
+                for state in streams.values_mut() {
+                    state.closed = true;
+                    state.error = Some(format!("USB connection lost: {error}"));
+                }
+                drop(streams);
+                shared.ready.notify_all();
+                return;
+            }
+        };
+        let mut reply = None;
+        {
+            let mut streams = lock(&shared.streams);
+            let local_id = header.arg1;
+            match header.command {
+                CMD_OKAY => {
+                    if let Some(state) = streams.get_mut(&local_id) {
+                        state.remote_id.get_or_insert(header.arg0);
+                        state.pending_acks = state.pending_acks.saturating_sub(1);
+                    }
+                }
+                CMD_WRTE => {
+                    if let Some(state) = streams.get_mut(&local_id) {
+                        state.remote_id.get_or_insert(header.arg0);
+                        state.incoming.extend(payload);
+                        reply = Some(AdbUsbHeader::new(CMD_OKAY, local_id, header.arg0, &[]));
+                    }
+                }
+                CMD_CLSE => {
+                    if let Some(state) = streams.get_mut(&local_id) {
+                        state.closed = true;
+                    }
+                }
+                CMD_OPEN => {
+                    // Host-side connection never accepts device-initiated streams.
+                    reply = Some(AdbUsbHeader::new(CMD_CLSE, header.arg1, header.arg0, &[]));
+                }
+                _ => {}
+            }
+        }
+        shared.ready.notify_all();
+        if let Some(header) = reply {
+            let _ = lock(&sender).send_packet(&header, &[]);
+        }
+    }
+}
+
+/// Pump one TCP client to/from its `localabstract` stream until either side closes.
+fn bridge_usb_stream<S: AdbUsbSender + Send + 'static>(
+    connection: &UsbAdbConnection<S>,
+    service: &str,
+    client: std::net::TcpStream,
+) {
+    use std::io::{Read, Write};
+
+    let Ok(stream) = connection.open(service) else {
+        return;
+    };
+    let Ok(mut tcp_read) = client.try_clone() else {
+        let _ = stream.close();
+        return;
+    };
+    let Ok(mut tcp_write) = client.try_clone() else {
+        let _ = stream.close();
+        return;
+    };
+    let device_stream = stream.clone();
+    let upstream = std::thread::spawn(move || {
+        loop {
+            match device_stream.read() {
+                Ok(Some(data)) => {
+                    if tcp_write.write_all(&data).is_err() {
+                        break;
+                    }
+                }
+                Ok(None) | Err(_) => break,
+            }
+        }
+        let _ = tcp_write.shutdown(std::net::Shutdown::Both);
+    });
+
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        match tcp_read.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if stream.write(&buf[..n]).is_err() {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = stream.close();
+    let _ = upstream.join();
+}
+
 /// USB bulk transfer buffer size used by [`NusbAdbTransport`].
 #[cfg(feature = "direct-usb")]
 const USB_TRANSFER_SIZE: usize = 64 * 1024;
@@ -731,33 +1115,92 @@ impl NusbAdbTransport {
             writer,
         })
     }
+
+    /// Split into the OUT half (keeps the interface claimed) and the IN half.
+    pub fn split(self) -> (NusbAdbSender, NusbAdbReceiver) {
+        (
+            NusbAdbSender {
+                _interface: self._interface,
+                writer: self.writer,
+            },
+            NusbAdbReceiver {
+                reader: self.reader,
+            },
+        )
+    }
 }
 
 #[cfg(feature = "direct-usb")]
-impl AdbUsbTransport for NusbAdbTransport {
+impl AdbUsbSender for NusbAdbTransport {
     fn send_packet(&mut self, header: &AdbUsbHeader, payload: &[u8]) -> Result<(), AdbError> {
-        use std::io::Write;
-
-        let mut packet = Vec::with_capacity(USB_HEADER_LEN + payload.len());
-        packet.extend_from_slice(&header.encode());
-        packet.extend_from_slice(payload);
-        self.writer.write_all(&packet)?;
-        self.writer.flush()?;
-        Ok(())
+        write_packet(&mut self.writer, header, payload)
     }
+}
 
+#[cfg(feature = "direct-usb")]
+impl AdbUsbReceiver for NusbAdbTransport {
     fn recv_packet(&mut self) -> Result<(AdbUsbHeader, Vec<u8>), AdbError> {
-        use std::io::Read;
-
-        let mut raw = [0u8; USB_HEADER_LEN];
-        self.reader.read_exact(&mut raw)?;
-        let header = AdbUsbHeader::decode(&raw)?;
-        let mut payload = vec![0u8; header.data_length as usize];
-        if !payload.is_empty() {
-            self.reader.read_exact(&mut payload)?;
-        }
-        Ok((header, payload))
+        read_packet(&mut self.reader)
     }
+}
+
+/// OUT half of [`NusbAdbTransport`]; keeps the ADB interface claimed.
+#[cfg(feature = "direct-usb")]
+pub struct NusbAdbSender {
+    _interface: nusb::Interface,
+    writer: nusb::io::EndpointWrite<nusb::transfer::Bulk>,
+}
+
+#[cfg(feature = "direct-usb")]
+impl AdbUsbSender for NusbAdbSender {
+    fn send_packet(&mut self, header: &AdbUsbHeader, payload: &[u8]) -> Result<(), AdbError> {
+        write_packet(&mut self.writer, header, payload)
+    }
+}
+
+/// IN half of [`NusbAdbTransport`].
+#[cfg(feature = "direct-usb")]
+pub struct NusbAdbReceiver {
+    reader: nusb::io::EndpointRead<nusb::transfer::Bulk>,
+}
+
+#[cfg(feature = "direct-usb")]
+impl AdbUsbReceiver for NusbAdbReceiver {
+    fn recv_packet(&mut self) -> Result<(AdbUsbHeader, Vec<u8>), AdbError> {
+        read_packet(&mut self.reader)
+    }
+}
+
+#[cfg(feature = "direct-usb")]
+fn write_packet(
+    writer: &mut nusb::io::EndpointWrite<nusb::transfer::Bulk>,
+    header: &AdbUsbHeader,
+    payload: &[u8],
+) -> Result<(), AdbError> {
+    use std::io::Write;
+
+    let mut packet = Vec::with_capacity(USB_HEADER_LEN + payload.len());
+    packet.extend_from_slice(&header.encode());
+    packet.extend_from_slice(payload);
+    writer.write_all(&packet)?;
+    writer.flush()?;
+    Ok(())
+}
+
+#[cfg(feature = "direct-usb")]
+fn read_packet(
+    reader: &mut nusb::io::EndpointRead<nusb::transfer::Bulk>,
+) -> Result<(AdbUsbHeader, Vec<u8>), AdbError> {
+    use std::io::Read;
+
+    let mut raw = [0u8; USB_HEADER_LEN];
+    reader.read_exact(&mut raw)?;
+    let header = AdbUsbHeader::decode(&raw)?;
+    let mut payload = vec![0u8; header.data_length as usize];
+    if !payload.is_empty() {
+        reader.read_exact(&mut payload)?;
+    }
+    Ok((header, payload))
 }
 
 /// Enumerate directly attached Android ADB devices over USB (bypassing ADB server `5037`).
@@ -824,6 +1267,7 @@ mod tests {
     }
 
     use std::collections::VecDeque;
+    use std::thread;
 
     #[derive(Default)]
     struct MockTransport {
@@ -840,12 +1284,14 @@ mod tests {
         }
     }
 
-    impl AdbUsbTransport for MockTransport {
+    impl AdbUsbSender for MockTransport {
         fn send_packet(&mut self, header: &AdbUsbHeader, payload: &[u8]) -> Result<(), AdbError> {
             self.sent.push((header.clone(), payload.to_vec()));
             Ok(())
         }
+    }
 
+    impl AdbUsbReceiver for MockTransport {
         fn recv_packet(&mut self) -> Result<(AdbUsbHeader, Vec<u8>), AdbError> {
             self.incoming
                 .pop_front()
@@ -1200,5 +1646,110 @@ cjjxjGcYa5z28PJjvXWWPnrq3fuP8wibxWoPDv+Pj3l8X2GOp/mKXirf9UfiZkF5\n\
             .sync_send("/data/local/tmp/x.dex", 0o644, 0, b"payload")
             .unwrap_err();
         assert!(error.to_string().contains("error"), "{error}");
+    }
+
+    use std::sync::mpsc;
+
+    /// Sender half backed by a channel: packets written by the host.
+    struct ChannelSender {
+        sent: mpsc::Sender<(AdbUsbHeader, Vec<u8>)>,
+    }
+
+    impl AdbUsbSender for ChannelSender {
+        fn send_packet(&mut self, header: &AdbUsbHeader, payload: &[u8]) -> Result<(), AdbError> {
+            self.sent
+                .send((header.clone(), payload.to_vec()))
+                .map_err(|_| AdbError::BadStatus("sent channel closed".to_owned()))
+        }
+    }
+
+    /// Receiver half backed by a channel: packets "from the device".
+    struct ChannelReceiver {
+        incoming: mpsc::Receiver<(AdbUsbHeader, Vec<u8>)>,
+    }
+
+    impl AdbUsbReceiver for ChannelReceiver {
+        fn recv_packet(&mut self) -> Result<(AdbUsbHeader, Vec<u8>), AdbError> {
+            self.incoming
+                .recv()
+                .map_err(|_| AdbError::BadStatus("incoming channel closed".to_owned()))
+        }
+    }
+
+    #[test]
+    fn usb_connection_forwards_tcp_to_localabstract() {
+        use std::io::{Read, Write};
+        use std::net::TcpStream;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let (to_host, to_host_rx) = mpsc::channel();
+        let (from_host, from_host_rx) = mpsc::channel();
+        let connection = UsbAdbConnection::spawn(
+            ChannelSender { sent: from_host },
+            ChannelReceiver { incoming: to_host_rx },
+            ADB_MAX_PAYLOAD,
+        );
+        let forward = Arc::new(connection).forward("box_adb_test").unwrap();
+
+        let device = thread::spawn(move || {
+            let timeout = Duration::from_secs(10);
+            // Accept the bridged stream.
+            let (open, payload) = from_host_rx.recv_timeout(timeout).unwrap();
+            assert_eq!((open.command, open.arg0, open.arg1), (CMD_OPEN, 0, 0));
+            assert_eq!(payload, b"localabstract:box_adb_test\0");
+            to_host.send(packet(CMD_OKAY, 100, 0, &[])).unwrap();
+
+            // Device data reaches the TCP client.
+            to_host.send(packet(CMD_WRTE, 100, 0, b"hello")).unwrap();
+            let (ack, _) = from_host_rx.recv_timeout(timeout).unwrap();
+            assert_eq!((ack.command, ack.arg0, ack.arg1), (CMD_OKAY, 0, 100));
+
+            // TCP data reaches the device as WRTE, then it is acknowledged.
+            let (write, payload) = from_host_rx.recv_timeout(timeout).unwrap();
+            assert_eq!((write.command, write.arg0, write.arg1), (CMD_WRTE, 0, 100));
+            assert_eq!(payload, b"ping");
+            to_host.send(packet(CMD_OKAY, 100, 0, &[])).unwrap();
+
+            // Closing the TCP client closes the stream.
+            let (close, _) = from_host_rx.recv_timeout(timeout).unwrap();
+            assert_eq!((close.command, close.arg0), (CMD_CLSE, 0));
+        });
+
+        let mut client = TcpStream::connect(("127.0.0.1", forward.port)).unwrap();
+        let mut hello = [0u8; 5];
+        client.read_exact(&mut hello).unwrap();
+        assert_eq!(&hello, b"hello");
+        client.write_all(b"ping").unwrap();
+        drop(client);
+        device.join().unwrap();
+    }
+
+    #[test]
+    fn usb_connection_reports_disconnects_to_open_streams() {
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let (to_host, to_host_rx) = mpsc::channel();
+        let (from_host, from_host_rx) = mpsc::channel();
+        let connection = Arc::new(UsbAdbConnection::spawn(
+            ChannelSender { sent: from_host },
+            ChannelReceiver { incoming: to_host_rx },
+            ADB_MAX_PAYLOAD,
+        ));
+
+        let opener = {
+            let connection = Arc::clone(&connection);
+            thread::spawn(move || connection.open("localabstract:box_adb_test"))
+        };
+        let (open, _) = from_host_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(open.command, CMD_OPEN);
+        to_host.send(packet(CMD_OKAY, 100, 0, &[])).unwrap();
+        let stream = opener.join().unwrap().unwrap();
+
+        // Losing the USB device wakes readers with an error.
+        drop(to_host);
+        let error = stream.read().unwrap_err();
+        assert!(error.to_string().contains("connection lost"), "{error}");
     }
 }
