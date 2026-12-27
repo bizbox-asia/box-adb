@@ -250,6 +250,333 @@ impl AdbTokenSigner for RsaAdbKeySigner {
     }
 }
 
+impl<T: AdbUsbTransport> AdbUsbTransport for &mut T {
+    fn send_packet(&mut self, header: &AdbUsbHeader, payload: &[u8]) -> Result<(), AdbError> {
+        (**self).send_packet(header, payload)
+    }
+
+    fn recv_packet(&mut self) -> Result<(AdbUsbHeader, Vec<u8>), AdbError> {
+        (**self).recv_packet()
+    }
+}
+
+/// State of one stream inside [`AdbUsbMux`].
+#[derive(Debug, Default)]
+struct UsbStreamState {
+    remote_id: Option<u32>,
+    pending_acks: usize,
+    incoming: std::collections::VecDeque<u8>,
+    closed: bool,
+}
+
+/// Multiplexed ADB USB connection: `OPEN`/`OKAY`/`WRTE`/`CLSE` streams over one transport.
+///
+/// This is the host side of the ADB stream protocol: it opens services such as
+/// `shell,v2,raw:<cmd>`, `localabstract:<name>` or `sync:`, and routes packets
+/// to the right stream by local id.
+pub struct AdbUsbMux<T: AdbUsbTransport> {
+    transport: T,
+    max_payload: usize,
+    next_local_id: u32,
+    streams: std::collections::BTreeMap<u32, UsbStreamState>,
+}
+
+impl<T: AdbUsbTransport> AdbUsbMux<T> {
+    /// Wrap a connected transport (after [`perform_handshake`]). `max_payload` is
+    /// the device's `CNXN` max payload.
+    pub fn new(transport: T, max_payload: u32) -> Self {
+        Self {
+            transport,
+            max_payload: (max_payload as usize).max(1),
+            next_local_id: 0,
+            streams: std::collections::BTreeMap::new(),
+        }
+    }
+
+    pub fn transport(&self) -> &T {
+        &self.transport
+    }
+
+    /// Open a service and return its stream id once the device accepts it.
+    pub fn open(&mut self, service: &str) -> Result<u32, AdbError> {
+        let local_id = self.next_local_id;
+        self.next_local_id += 1;
+        self.streams.insert(local_id, UsbStreamState::default());
+        let mut payload = service.as_bytes().to_vec();
+        payload.push(0);
+        self.send(CMD_OPEN, local_id, 0, &payload)?;
+        loop {
+            let state = &self.streams[&local_id];
+            if state.remote_id.is_some() {
+                return Ok(local_id);
+            }
+            if state.closed {
+                return Err(AdbError::BadStatus(format!(
+                    "stream closed while opening service {service:?}"
+                )));
+            }
+            self.pump()?;
+        }
+    }
+
+    /// Send data, waiting for the device acknowledgement after each packet.
+    pub fn write(&mut self, stream_id: u32, mut data: &[u8]) -> Result<(), AdbError> {
+        while !data.is_empty() {
+            let len = data.len().min(self.max_payload);
+            let (chunk, rest) = data.split_at(len);
+            data = rest;
+            let remote_id = self.remote_id(stream_id)?;
+            {
+                let state = self.streams.get_mut(&stream_id).unwrap();
+                if state.closed {
+                    return Err(AdbError::BadStatus(format!(
+                        "stream {stream_id} is closed"
+                    )));
+                }
+                state.pending_acks += 1;
+            }
+            self.send(CMD_WRTE, stream_id, remote_id, chunk)?;
+            while self.streams[&stream_id].pending_acks > 0 {
+                if self.streams[&stream_id].closed {
+                    return Err(AdbError::BadStatus(format!(
+                        "stream {stream_id} was closed while writing"
+                    )));
+                }
+                self.pump()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Read available data from a stream; `None` once it is closed and drained.
+    pub fn read(&mut self, stream_id: u32) -> Result<Option<Vec<u8>>, AdbError> {
+        loop {
+            {
+                let state = self
+                    .streams
+                    .get_mut(&stream_id)
+                    .ok_or_else(|| AdbError::BadStatus(format!("unknown stream {stream_id}")))?;
+                if !state.incoming.is_empty() {
+                    return Ok(Some(state.incoming.drain(..).collect()));
+                }
+                if state.closed {
+                    return Ok(None);
+                }
+            }
+            self.pump()?;
+        }
+    }
+
+    /// Close a stream, telling the device when its end is known.
+    pub fn close(&mut self, stream_id: u32) -> Result<(), AdbError> {
+        let state = self
+            .streams
+            .remove(&stream_id)
+            .ok_or_else(|| AdbError::BadStatus(format!("unknown stream {stream_id}")))?;
+        if let Some(remote_id) = state.remote_id
+            && !state.closed
+        {
+            self.send(CMD_CLSE, stream_id, remote_id, &[])?;
+        }
+        Ok(())
+    }
+
+    fn remote_id(&self, stream_id: u32) -> Result<u32, AdbError> {
+        self.streams
+            .get(&stream_id)
+            .and_then(|state| state.remote_id)
+            .ok_or_else(|| AdbError::BadStatus(format!("stream {stream_id} is not open")))
+    }
+
+    fn send(&mut self, command: u32, arg0: u32, arg1: u32, payload: &[u8]) -> Result<(), AdbError> {
+        let header = AdbUsbHeader::new(command, arg0, arg1, payload);
+        self.transport.send_packet(&header, payload)
+    }
+
+    /// Read and dispatch one packet from the device.
+    pub fn pump(&mut self) -> Result<(), AdbError> {
+        let (header, payload) = self.transport.recv_packet()?;
+        let local_id = header.arg1;
+        match header.command {
+            CMD_OKAY => {
+                if let Some(state) = self.streams.get_mut(&local_id) {
+                    state.remote_id.get_or_insert(header.arg0);
+                    state.pending_acks = state.pending_acks.saturating_sub(1);
+                }
+            }
+            CMD_WRTE => {
+                if let Some(state) = self.streams.get_mut(&local_id) {
+                    state.remote_id.get_or_insert(header.arg0);
+                    state.incoming.extend(payload);
+                    let ack = AdbUsbHeader::new(CMD_OKAY, local_id, header.arg0, &[]);
+                    self.transport.send_packet(&ack, &[])?;
+                }
+            }
+            CMD_CLSE => {
+                if let Some(state) = self.streams.get_mut(&local_id) {
+                    state.closed = true;
+                }
+            }
+            CMD_OPEN => {
+                // Host-side mux never accepts device-initiated streams.
+                let close = AdbUsbHeader::new(CMD_CLSE, header.arg1, header.arg0, &[]);
+                self.transport.send_packet(&close, &[])?;
+            }
+            other => {
+                return Err(AdbError::BadStatus(format!(
+                    "unexpected ADB USB stream command {other:#010x}"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// USB bulk transfer buffer size used by [`NusbAdbTransport`].
+#[cfg(feature = "direct-usb")]
+const USB_TRANSFER_SIZE: usize = 64 * 1024;
+
+/// ADB interface found on a USB device.
+#[cfg(feature = "direct-usb")]
+fn find_adb_interface(info: &nusb::DeviceInfo) -> Option<u8> {
+    info.interfaces()
+        .find(|interface| {
+            interface.class() == ADB_USB_CLASS
+                && interface.subclass() == ADB_USB_SUBCLASS
+                && interface.protocol() == ADB_USB_PROTOCOL
+        })
+        .map(|interface| interface.interface_number())
+}
+
+/// nusb-backed [`AdbUsbTransport`]: claims the ADB interface and uses its bulk endpoints.
+///
+/// Stop the ADB server first: it holds the ADB USB interface exclusively.
+#[cfg(feature = "direct-usb")]
+pub struct NusbAdbTransport {
+    /// Keeps the interface claimed for the lifetime of the transport.
+    _interface: nusb::Interface,
+    reader: nusb::io::EndpointRead<nusb::transfer::Bulk>,
+    writer: nusb::io::EndpointWrite<nusb::transfer::Bulk>,
+}
+
+#[cfg(feature = "direct-usb")]
+impl NusbAdbTransport {
+    /// Open the ADB USB interface of the selected device (or the only attached one).
+    pub fn open(serial: Option<&str>) -> Result<Self, AdbError> {
+        use nusb::MaybeFuture;
+
+        let infos = nusb::list_devices()
+            .wait()
+            .map_err(|error| AdbError::BadStatus(format!("nusb list_devices failed: {error}")))?;
+        let mut candidates = Vec::new();
+        for info in infos {
+            if let Some(serial) = serial
+                && info.serial_number() != Some(serial)
+            {
+                continue;
+            }
+            if let Some(interface) = find_adb_interface(&info) {
+                candidates.push((info, interface));
+            }
+        }
+        let (info, interface) = match candidates.len() {
+            0 => {
+                return Err(AdbError::DeviceFail(
+                    "no USB ADB device found (is USB debugging enabled?)".to_owned(),
+                ));
+            }
+            1 => candidates.pop().unwrap(),
+            count => {
+                let serials: Vec<String> = candidates
+                    .iter()
+                    .filter_map(|(info, _)| info.serial_number().map(str::to_owned))
+                    .collect();
+                return Err(AdbError::DeviceFail(format!(
+                    "multiple ({count}) USB ADB devices found: {}; select one with -s (--serial)",
+                    serials.join(", ")
+                )));
+            }
+        };
+        let device = info
+            .open()
+            .wait()
+            .map_err(|error| AdbError::DeviceFail(format!("open USB device: {error}")))?;
+        let claimed = match device.claim_interface(interface).wait() {
+            Ok(claimed) => claimed,
+            Err(_) => device
+                .detach_and_claim_interface(interface)
+                .wait()
+                .map_err(|error| {
+                    AdbError::DeviceFail(format!("claim ADB USB interface: {error}"))
+                })?,
+        };
+        let (ep_in, ep_out) = {
+            use nusb::descriptors::TransferType;
+            use nusb::transfer::Direction;
+
+            let descriptor = claimed.descriptor().ok_or_else(|| {
+                AdbError::DeviceFail("ADB interface descriptor unavailable".to_owned())
+            })?;
+            let mut ep_in = None;
+            let mut ep_out = None;
+            for endpoint in descriptor.endpoints() {
+                if endpoint.transfer_type() != TransferType::Bulk {
+                    continue;
+                }
+                match endpoint.direction() {
+                    Direction::In => ep_in = Some(endpoint.address()),
+                    Direction::Out => ep_out = Some(endpoint.address()),
+                }
+            }
+            ep_in.zip(ep_out).ok_or_else(|| {
+                AdbError::DeviceFail("ADB USB interface has no bulk IN/OUT endpoints".to_owned())
+            })?
+        };
+        let ep_in = claimed
+            .endpoint::<nusb::transfer::Bulk, nusb::transfer::In>(ep_in)
+            .map_err(|error| AdbError::DeviceFail(format!("ADB bulk IN endpoint: {error}")))?;
+        let ep_out = claimed
+            .endpoint::<nusb::transfer::Bulk, nusb::transfer::Out>(ep_out)
+            .map_err(|error| AdbError::DeviceFail(format!("ADB bulk OUT endpoint: {error}")))?;
+        let reader = nusb::io::EndpointRead::new(ep_in, USB_TRANSFER_SIZE)
+            .with_read_timeout(std::time::Duration::from_secs(15));
+        let writer = nusb::io::EndpointWrite::new(ep_out, USB_TRANSFER_SIZE)
+            .with_write_timeout(std::time::Duration::from_secs(15));
+        Ok(Self {
+            _interface: claimed,
+            reader,
+            writer,
+        })
+    }
+}
+
+#[cfg(feature = "direct-usb")]
+impl AdbUsbTransport for NusbAdbTransport {
+    fn send_packet(&mut self, header: &AdbUsbHeader, payload: &[u8]) -> Result<(), AdbError> {
+        use std::io::Write;
+
+        let mut packet = Vec::with_capacity(USB_HEADER_LEN + payload.len());
+        packet.extend_from_slice(&header.encode());
+        packet.extend_from_slice(payload);
+        self.writer.write_all(&packet)?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    fn recv_packet(&mut self) -> Result<(AdbUsbHeader, Vec<u8>), AdbError> {
+        use std::io::Read;
+
+        let mut raw = [0u8; USB_HEADER_LEN];
+        self.reader.read_exact(&mut raw)?;
+        let header = AdbUsbHeader::decode(&raw)?;
+        let mut payload = vec![0u8; header.data_length as usize];
+        if !payload.is_empty() {
+            self.reader.read_exact(&mut payload)?;
+        }
+        Ok((header, payload))
+    }
+}
+
 /// Enumerate directly attached Android ADB devices over USB (bypassing ADB server `5037`).
 #[cfg(feature = "direct-usb")]
 pub fn list_usb_adb_devices() -> Result<Vec<UsbAdbDeviceInfo>, AdbError> {
@@ -360,6 +687,13 @@ mod tests {
     fn auth_packet(kind: u32, payload: &[u8]) -> (AdbUsbHeader, Vec<u8>) {
         (
             AdbUsbHeader::new(CMD_AUTH, kind, 0, payload),
+            payload.to_vec(),
+        )
+    }
+
+    fn packet(command: u32, arg0: u32, arg1: u32, payload: &[u8]) -> (AdbUsbHeader, Vec<u8>) {
+        (
+            AdbUsbHeader::new(command, arg0, arg1, payload),
             payload.to_vec(),
         )
     }
@@ -494,5 +828,67 @@ cjjxjGcYa5z28PJjvXWWPnrq3fuP8wibxWoPDv+Pj3l8X2GOp/mKXirf9UfiZkF5\n\
         let verifying = VerifyingKey::<Sha1>::new(private.to_public_key());
         let signature = Signature::try_from(signature.as_slice()).unwrap();
         verifying.verify(&token, &signature).unwrap();
+    }
+
+    #[test]
+    fn usb_mux_opens_a_stream_exchanges_data_and_closes() {
+        let mut transport = MockTransport::with_incoming(vec![
+            packet(CMD_OKAY, 100, 0, &[]),
+            packet(CMD_WRTE, 100, 0, b"hello"),
+            packet(CMD_OKAY, 100, 0, &[]),
+        ]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        let stream = mux.open("shell,v2,raw:echo hi").unwrap();
+        assert_eq!(stream, 0);
+        assert_eq!(mux.read(stream).unwrap(), Some(b"hello".to_vec()));
+        mux.write(stream, b"world").unwrap();
+        mux.close(stream).unwrap();
+
+        assert_eq!(
+            mux.transport().sent,
+            vec![
+                packet(CMD_OPEN, 0, 0, b"shell,v2,raw:echo hi\0"),
+                packet(CMD_OKAY, 0, 100, &[]),
+                packet(CMD_WRTE, 0, 100, b"world"),
+                packet(CMD_CLSE, 0, 100, &[]),
+            ]
+        );
+    }
+
+    #[test]
+    fn usb_mux_chunks_writes_to_the_max_payload() {
+        let mut transport = MockTransport::with_incoming(vec![
+            packet(CMD_OKAY, 7, 0, &[]),
+            packet(CMD_OKAY, 7, 0, &[]),
+            packet(CMD_OKAY, 7, 0, &[]),
+        ]);
+        let mut mux = AdbUsbMux::new(&mut transport, 3);
+        let stream = mux.open("shell:true").unwrap();
+        mux.write(stream, b"abcdef").unwrap();
+
+        let writes: Vec<Vec<u8>> = mux
+            .transport()
+            .sent
+            .iter()
+            .filter(|(header, _)| header.command == CMD_WRTE)
+            .map(|(_, payload)| payload.clone())
+            .collect();
+        assert_eq!(writes, vec![b"abc".to_vec(), b"def".to_vec()]);
+    }
+
+    #[test]
+    fn usb_mux_refuses_device_initiated_streams() {
+        let mut transport = MockTransport::with_incoming(vec![packet(CMD_OPEN, 5, 0, b"shell:x\0")]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        mux.pump().unwrap();
+        assert_eq!(mux.transport().sent, vec![packet(CMD_CLSE, 0, 5, &[])]);
+    }
+
+    #[test]
+    fn usb_mux_reports_closed_streams_while_opening() {
+        let mut transport = MockTransport::with_incoming(vec![packet(CMD_CLSE, 0, 0, &[])]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        let error = mux.open("shell,v2,raw:false").unwrap_err();
+        assert!(error.to_string().contains("closed"), "{error}");
     }
 }
