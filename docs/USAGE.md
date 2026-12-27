@@ -627,6 +627,8 @@ box-adb mirror -s pixel5 --audio-source=mic
 box-adb mirror -s pixel5 --no-video --audio
 box-adb mirror -s pixel5 --start-app=com.android.chrome
 box-adb mirror -s pixel5 --start-app=?chrome
+box-adb mirror -s pixel5 --keep-active
+box-adb mirror -s pixel5 --pause-on-exit=if-error
 
 # Direct box-mirror binary (same functionality)
 box-mirror -s pixel5 -m 1024
@@ -650,6 +652,10 @@ box-mirror -s pixel5 -m 1024
 | `--audio-source mic\|output` | Select the audio capture source; `mic` forwards the device microphone (also enables audio), `output`/`playback` is not supported yet | `mic` |
 | `--no-video` | Audio-only session: no video stream, small control window (requires `--audio`) | off |
 | `--start-app <name>` | Start an app when the session opens: a package name, or `?name` to match the app name; `+` prefix force-stops it first | — |
+| `--pause-on-exit[=true\|false\|if-error]` | Wait for Enter after the session ends (bare flag = `true`) | `false` |
+| `--power-off-on-close` | Turn the device screen off when the window closes | off |
+| `--no-cleanup` | Do not restore device settings (stay-awake, show-touches, screen power) on exit | off |
+| `--keep-active` | Simulate user activity every 4 s so the screen does not time out (requires the embedded agent) | off |
 | `--no-audio`, `--no-audio-playback` | Keep audio off (overrides an earlier `--audio`) | off |
 | `-m`, `--max-size <px>` | Maximum video dimension | `1280` |
 | `--max-fps <fps>` | FPS limit | — |
@@ -674,6 +680,8 @@ OTG mode (`--otg`) skips adb and video entirely: it opens the selected USB devic
 Audio (`--audio`) forwards 48 kHz stereo PCM from the device. `--audio-source=mic` captures the device microphone (the only source the device agent implements); `--audio-source=output`/`playback` (whole-device playback capture) is rejected because it needs a `MediaProjection` the agent does not have. `--no-video --audio` runs an audio-only session with a small control window (quick bar + shortcuts, no video stream); video-only options (`--record`, display/camera flags) are rejected in that mode.
 
 `--start-app` launches an app once the mirror session is up (on the primary display): pass a package name (`com.android.chrome`), or `?name` to match an installed app by name prefix, case-insensitive (`?chrome`; requires the embedded box-adb agent). A `+` prefix force-stops the app first (`+?chrome`). It cannot be combined with `--otg`.
+
+`--pause-on-exit` waits for Enter when the window closes (useful from a terminal that would close immediately); `--pause-on-exit=if-error` only pauses when the session failed. `--power-off-on-close` turns the device screen off at exit, `--no-cleanup` skips restoring device settings (stay-awake, show-touches, screen power), and `--keep-active` signals user activity on the device every 4 s so the screen does not time out while mirroring.
 
 Recognized but **not yet supported** `scrcpy` flags (warning printed and ignored): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (and their `--flag=value` forms).
 

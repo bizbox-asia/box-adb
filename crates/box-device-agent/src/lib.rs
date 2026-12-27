@@ -74,6 +74,10 @@ pub trait ControlHandler {
     fn resolve_app(&mut self, _name: &str) -> Result<String, String> {
         Err("app resolution is not supported by this agent".to_owned())
     }
+    /// Signal user activity so the device screen does not time out.
+    fn keep_active(&mut self) -> Result<(), String> {
+        Err("keep-active is not supported by this agent".to_owned())
+    }
     fn find_ui_node(&mut self, query: &str) -> Result<String, String>;
     /// Act on the first node matching a selector; returns `(performed, node JSON)`.
     fn perform_ui_node(&mut self, _query: &str, _action: u32, _text: &str) -> Result<(bool, String), String> {
@@ -375,6 +379,10 @@ pub fn dispatch_control_msg(
             let package = handler.resolve_app(&name)?;
             Ok((Some(ControlMsg::AppResolved { package }), false))
         }
+        ControlMsg::KeepActive => {
+            let _ = handler.keep_active();
+            Ok((None, false))
+        }
         ControlMsg::UiTreeData(_)
         | ControlMsg::UiTreeBin(_)
         | ControlMsg::UiSnapshot(_)
@@ -437,6 +445,7 @@ fn needs_reply(msg: &ControlMsg) -> bool {
             | ControlMsg::ShellOutput { .. }
             | ControlMsg::FrameData { .. }
             | ControlMsg::AppResolved { .. }
+            | ControlMsg::KeepActive
             | ControlMsg::DeviceClipboard { .. }
     )
 }
@@ -1876,6 +1885,33 @@ mod android_bridge {
                 .map_err(|error| format!("Server.resolveAppName text: {error}"))
         }
 
+        fn keep_active(&mut self) -> Result<(), String> {
+            let class = self
+                .env
+                .find_class("com/bizbox/boxagent/Server")
+                .map_err(|error| format!("Server class: {error}"))?;
+            let method = self
+                .env
+                .get_static_method_id(&class, "keepActive", "(I)Z")
+                .map_err(|error| format!("Server.keepActive lookup: {error}"))?;
+            let active = unsafe {
+                self.env.call_static_method_unchecked(
+                    &class,
+                    method,
+                    ReturnType::Primitive(Primitive::Boolean),
+                    &[JValue::Int(crate::jni_input::target_display_id()).as_jni()],
+                )
+            }
+            .map_err(|error| format!("Server.keepActive: {error}"))?
+            .z()
+            .map_err(|error| format!("Server.keepActive value: {error}"))?;
+            if active {
+                Ok(())
+            } else {
+                Err("could not signal user activity on this device".to_owned())
+            }
+        }
+
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             // Rust owns the warm reader, the scaling and the JPEG/PNG encode.
             ensure_warm_frame_reader(&mut self.env)
@@ -2804,6 +2840,8 @@ mod tests {
         fail_audio_config: bool,
         resolved_apps: Vec<String>,
         fail_resolve_app: bool,
+        keep_active_count: usize,
+        fail_keep_active: bool,
     }
 
     impl ControlHandler for MockHandler {
@@ -2917,6 +2955,13 @@ mod tests {
             }
             self.resolved_apps.push(name.to_owned());
             Ok(format!("mock:{name}"))
+        }
+        fn keep_active(&mut self) -> Result<(), String> {
+            if self.fail_keep_active {
+                return Err("mock keep active failure".to_owned());
+            }
+            self.keep_active_count += 1;
+            Ok(())
         }
     }
 
@@ -3266,5 +3311,27 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error, "mock resolve app failure");
+    }
+
+    #[test]
+    fn dispatches_keep_active_without_a_reply() {
+        let mut handler = MockHandler::default();
+        let (reply, shutdown) =
+            dispatch_control_msg(ControlMsg::KeepActive, &mut handler).unwrap();
+        assert_eq!(reply, None);
+        assert!(!shutdown);
+        assert_eq!(handler.keep_active_count, 1);
+        assert!(!needs_reply(&ControlMsg::KeepActive));
+
+        // Fire-and-forget: handler errors are swallowed.
+        let mut failing = MockHandler {
+            fail_keep_active: true,
+            ..Default::default()
+        };
+        let (reply, shutdown) =
+            dispatch_control_msg(ControlMsg::KeepActive, &mut failing).unwrap();
+        assert_eq!(reply, None);
+        assert!(!shutdown);
+        assert_eq!(failing.keep_active_count, 0);
     }
 }

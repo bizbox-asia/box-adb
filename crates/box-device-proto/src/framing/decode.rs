@@ -361,6 +361,7 @@ impl ControlMsg {
                     .map_err(|_| ProtoError::InvalidUtf8)?
                     .to_owned(),
             }),
+            0x28 => Ok(Self::KeepActive),
             0xFF => Ok(Self::Shutdown),
             other => Err(ProtoError::UnknownTag(other)),
         }

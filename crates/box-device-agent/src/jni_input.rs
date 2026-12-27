@@ -23,6 +23,11 @@ pub fn set_target_display_id(display_id: i32) {
     TARGET_DISPLAY_ID.store(display_id.max(0), Ordering::Relaxed);
 }
 
+/// Display currently targeted by injected input (0 = default display).
+pub fn target_display_id() -> i32 {
+    TARGET_DISPLAY_ID.load(Ordering::Relaxed)
+}
+
 const ACTION_DOWN: i32 = 0;
 const ACTION_UP: i32 = 1;
 const ACTION_MOVE: i32 = 2;

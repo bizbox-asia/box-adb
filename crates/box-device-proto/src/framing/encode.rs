@@ -284,6 +284,9 @@ impl ControlMsg {
                 body.push(0x27);
                 push_str(body, package)?;
             }
+            Self::KeepActive => {
+                body.push(0x28);
+            }
             Self::Shutdown => {
                 body.push(0xFF);
             }

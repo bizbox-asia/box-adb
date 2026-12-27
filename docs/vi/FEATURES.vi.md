@@ -90,7 +90,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`)
 - [x] ✅ Nguồn audio (`--audio-source=mic`, `--no-video`, chỉ audio)
 - [x] ✅ `--start-app`
-- [ ] ⬜ Tuỳ chọn vòng đời (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
+- [x] ✅ Tuỳ chọn vòng đời (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
 - [ ] ⬜ Tuỳ chọn clipboard autosync (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
 - [ ] ⬜ `--print-fps`
 - [ ] ⬜ Headless / `--no-window`
@@ -141,8 +141,7 @@ Xếp theo giá trị với dự án này, không theo độ phổ biến upstre
 
 `root` / `unroot` / `remount` / `disable-verity` (mạnh nhưng rủi ro; chỉ userdebug),
 `adb sideload`, `bugreport`, `jdwp`, `emu`, `keygen`, `attach`/`detach` USB,
-`install-multiple`, `ppp`, `sync`, `server-status`,
-các tuỳ chọn vòng đời mirror (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`).
+`install-multiple`, `ppp`, `sync`, `server-status`.
 
 ## Cách cập nhật
 

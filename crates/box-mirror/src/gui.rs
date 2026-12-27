@@ -20,6 +20,23 @@ use crate::legacy::start_legacy;
 use crate::ui::draw_quick_bar;
 
 
+/// Display power to apply when the mirror window closes.
+///
+/// `--power-off-on-close` always turns the screen off; otherwise a screen turned
+/// off by `--screen-off` is restored unless `--no-cleanup` was requested.
+pub(crate) fn exit_display_power(
+    opts: &MirrorArgs,
+    screen_was_off: bool,
+) -> Option<DisplayPowerMode> {
+    if opts.power_off_on_close {
+        Some(DisplayPowerMode::Off)
+    } else if screen_was_off && !opts.no_cleanup {
+        Some(DisplayPowerMode::On)
+    } else {
+        None
+    }
+}
+
 pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     if opts.otg {
         return crate::otg::run_otg(&opts);
@@ -55,6 +72,7 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         stop_flag: Arc::clone(&stop_flag),
         video_join: None,
         kill_legacy_server: false,
+        no_cleanup: opts.no_cleanup,
     };
 
     if opts.stay_awake {
@@ -83,6 +101,9 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let uhid_devices = opts.input.uhid_devices();
     if !uhid_devices.is_empty() && embedded.is_none() {
         return Err("UHID input requires the embedded box-adb agent".to_owned());
+    }
+    if opts.keep_active && embedded.is_none() {
+        eprintln!("box-mirror: warning: --keep-active requires the embedded box-adb agent");
     }
     if opts.start_app.as_ref().is_some_and(|start| start.by_name) && embedded.is_none() {
         return Err("--start-app=?name requires the embedded box-adb agent".to_owned());
@@ -235,7 +256,22 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let mut last_screen_off = state.is_screen_off;
     let mut render_buf: Vec<u32> = vec![0u32; 720 * (1560 + BAR_HEIGHT)];
     let mut cur_vid_size = (720usize, 1560usize);
+    let mut last_keep_active = std::time::Instant::now();
     while window.is_open() {
+        // --keep-active: signal user activity on the device every few seconds
+        // so the screen does not time out (matches scrcpy's 4 s interval).
+        if opts.keep_active
+            && embedded.is_some()
+            && last_keep_active.elapsed() >= Duration::from_secs(4)
+        {
+            if ctrl
+                .send_pipelined(&box_proto::ControlMsg::KeepActive)
+                .is_ok()
+            {
+                let _ = ctrl.flush();
+            }
+            last_keep_active = std::time::Instant::now();
+        }
         if opts.no_video {
             let (frame, video_h) =
                 crate::ui::audio_only_frame(crate::ui::AUDIO_WINDOW_WIDTH, state.is_screen_off);
@@ -312,8 +348,8 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         }
         let _ = ctrl.flush();
     }
-    if state.is_screen_off {
-        let _ = ctrl.set_display_power(DisplayPowerMode::On);
+    if let Some(mode) = exit_display_power(&opts, state.is_screen_off) {
+        let _ = ctrl.set_display_power(mode);
     }
     for kind in &uhid_devices {
         let _ = ctrl.destroy_uhid(*kind);

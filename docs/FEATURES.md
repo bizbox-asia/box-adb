@@ -90,7 +90,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Camera mirroring (`--video-source=camera`, `--camera-facing`, `--camera-size`)
 - [x] ✅ Audio sources (`--audio-source=mic`, `--no-video`, audio-only)
 - [x] ✅ `--start-app`
-- [ ] ⬜ Lifecycle options (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
+- [x] ✅ Lifecycle options (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
 - [ ] ⬜ Clipboard autosync options (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
 - [ ] ⬜ `--print-fps`
 - [ ] ⬜ Headless / `--no-window`
@@ -141,8 +141,7 @@ Ranked by value for this project, not by upstream popularity. Priority:
 
 `root` / `unroot` / `remount` / `disable-verity` (powerful but risky; only userdebug),
 `adb sideload`, `bugreport`, `jdwp`, `emu`, `keygen`, `attach`/`detach` USB,
-`install-multiple`, `ppp`, `sync`, `server-status`,
-mirror lifecycle options (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`).
+`install-multiple`, `ppp`, `sync`, `server-status`.
 
 ## How to update
 

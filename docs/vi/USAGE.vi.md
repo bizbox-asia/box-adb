@@ -627,6 +627,8 @@ box-adb mirror -s pixel5 --audio-source=mic
 box-adb mirror -s pixel5 --no-video --audio
 box-adb mirror -s pixel5 --start-app=com.android.chrome
 box-adb mirror -s pixel5 --start-app=?chrome
+box-adb mirror -s pixel5 --keep-active
+box-adb mirror -s pixel5 --pause-on-exit=if-error
 
 # Gọi trực tiếp binary box-mirror (cùng chức năng)
 box-mirror -s pixel5 -m 1024
@@ -650,6 +652,10 @@ box-mirror -s pixel5 -m 1024
 | `--audio-source mic\|output` | Chọn nguồn thu audio; `mic` thu micro thiết bị (đồng thời bật audio), `output`/`playback` chưa hỗ trợ | `mic` |
 | `--no-video` | Phiên chỉ audio: không có luồng video, cửa sổ điều khiển nhỏ (cần `--audio`) | tắt |
 | `--start-app <name>` | Mở app khi phiên bắt đầu: tên package, hoặc `?name` để khớp tên app; tiền tố `+` force-stop app trước | — |
+| `--pause-on-exit[=true\|false\|if-error]` | Chờ Enter sau khi phiên kết thúc (cờ trần = `true`) | `false` |
+| `--power-off-on-close` | Tắt màn hình thiết bị khi đóng cửa sổ | tắt |
+| `--no-cleanup` | Không khôi phục cài đặt thiết bị (stay-awake, show-touches, trạng thái màn hình) khi thoát | tắt |
+| `--keep-active` | Giả lập thao tác người dùng mỗi 4 giây để màn hình không tự tắt (cần embedded agent) | tắt |
 | `--no-audio`, `--no-audio-playback` | Giữ tắt audio (ghi đè `--audio` trước đó) | tắt |
 | `-m`, `--max-size <px>` | Kích thước cạnh dài tối đa của video | `1280` |
 | `--max-fps <fps>` | Giới hạn FPS | — |
@@ -674,6 +680,8 @@ Chế độ OTG (`--otg`) bỏ hẳn adb và video: mở thiết bị USB đư�
 Audio (`--audio`) truyền PCM stereo 48 kHz từ thiết bị. `--audio-source=mic` thu micro thiết bị (nguồn duy nhất agent hỗ trợ); `--audio-source=output`/`playback` (thu toàn bộ audio phát ra) bị từ chối vì cần `MediaProjection` mà agent không có. `--no-video --audio` chạy phiên chỉ audio với cửa sổ điều khiển nhỏ (quick bar + phím tắt, không có luồng video); các tuỳ chọn chỉ dành cho video (`--record`, cờ display/camera) bị từ chối trong chế độ này.
 
 `--start-app` mở app khi phiên mirror đã sẵn sàng (trên màn hình chính): truyền tên package (`com.android.chrome`), hoặc `?name` để khớp tên app đã cài theo tiền tố, không phân biệt hoa thường (`?chrome`; cần embedded agent của box-adb). Tiền tố `+` force-stop app trước (`+?chrome`). Không dùng được cùng `--otg`.
+
+`--pause-on-exit` chờ Enter khi cửa sổ đóng (hữu ích khi chạy từ terminal hay bị đóng ngay); `--pause-on-exit=if-error` chỉ dừng khi phiên lỗi. `--power-off-on-close` tắt màn hình thiết bị khi thoát, `--no-cleanup` bỏ qua việc khôi phục cài đặt thiết bị (stay-awake, show-touches, trạng thái màn hình), và `--keep-active` báo thao tác người dùng trên thiết bị mỗi 4 giây để màn hình không tự tắt trong lúc mirror.
 
 Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (và dạng `--flag=value`).
 

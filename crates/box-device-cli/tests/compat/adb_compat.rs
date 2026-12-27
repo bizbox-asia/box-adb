@@ -209,6 +209,10 @@ fn mirror_help_documents_display_and_camera_flags() {
         "--audio-source",
         "--no-video",
         "--start-app",
+        "--pause-on-exit",
+        "--power-off-on-close",
+        "--no-cleanup",
+        "--keep-active",
     ] {
         assert!(
             stdout.contains(flag),
@@ -231,6 +235,8 @@ fn mirror_rejects_invalid_input_modes_before_connecting() {
         (&["--no-video"][..], "requires audio"),
         (&["--start-app"][..], "missing value"),
         (&["--otg", "--start-app=com.android.chrome"][..], "--start-app"),
+        (&["--pause-on-exit=bogus"][..], "--pause-on-exit"),
+        (&["--otg", "--keep-active"][..], "--keep-active"),
     ] {
         let output = Command::new(BOX)
             .args(["mirror"])

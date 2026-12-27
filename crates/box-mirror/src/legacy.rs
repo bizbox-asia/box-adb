@@ -67,8 +67,19 @@ pub(crate) fn start_legacy(
 }
 
 pub fn run_legacy() {
-    if let Err(error) = run_with_prog("box-mirror", &env::args().skip(1).collect::<Vec<_>>()) {
+    let args: Vec<String> = env::args().skip(1).collect();
+    // Peek at the raw arguments so --pause-on-exit also works after a parse error.
+    let pause = crate::args::requested_pause_on_exit(&args);
+    let result = run_with_prog("box-mirror", &args);
+    if let Err(error) = &result {
         eprintln!("Error: {error}");
+    }
+    if pause.should_pause(result.is_err()) {
+        eprintln!("Press Enter to exit...");
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+    }
+    if result.is_err() {
         process::exit(1);
     }
 }

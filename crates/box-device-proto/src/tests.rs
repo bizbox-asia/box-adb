@@ -548,3 +548,10 @@ fn issue_13_resolve_app_messages_roundtrip() {
         assert_eq!(ControlMsg::decode_frame(&frame).unwrap(), msg);
     }
 }
+
+#[test]
+fn issue_14_keep_active_roundtrip() {
+    let msg = ControlMsg::KeepActive;
+    let frame = msg.encode_frame().unwrap();
+    assert_eq!(ControlMsg::decode_frame(&frame).unwrap(), msg);
+}

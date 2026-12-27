@@ -497,3 +497,123 @@ fn issue_13_mirror_rejects_invalid_start_app() {
         assert!(parse_args_from(&owned).is_err(), "{owned:?}");
     }
 }
+
+#[test]
+fn issue_14_mirror_parses_lifecycle_options() {
+    use crate::args::PauseOnExit;
+
+    let defaults = parse_args_from(&[]).unwrap();
+    assert_eq!(defaults.pause_on_exit, PauseOnExit::False);
+    assert!(!defaults.power_off_on_close);
+    assert!(!defaults.no_cleanup);
+    assert!(!defaults.keep_active);
+
+    let bare = parse_args_from(&["--pause-on-exit".to_owned()]).unwrap();
+    assert_eq!(bare.pause_on_exit, PauseOnExit::True);
+
+    for (raw, expected) in [
+        ("true", PauseOnExit::True),
+        ("false", PauseOnExit::False),
+        ("if-error", PauseOnExit::IfError),
+    ] {
+        let parsed = parse_args_from(&[format!("--pause-on-exit={raw}")]).unwrap();
+        assert_eq!(parsed.pause_on_exit, expected, "{raw}");
+    }
+    let spaced =
+        parse_args_from(&["--pause-on-exit".to_owned(), "if-error".to_owned()]).unwrap();
+    assert_eq!(spaced.pause_on_exit, PauseOnExit::IfError);
+
+    let all = parse_args_from(&[
+        "--power-off-on-close".to_owned(),
+        "--no-cleanup".to_owned(),
+        "--keep-active".to_owned(),
+    ])
+    .unwrap();
+    assert!(all.power_off_on_close);
+    assert!(all.no_cleanup);
+    assert!(all.keep_active);
+}
+
+#[test]
+fn issue_14_pause_on_exit_modes_decide_when_to_pause() {
+    use crate::args::{PauseOnExit, requested_pause_on_exit};
+
+    assert!(!PauseOnExit::False.should_pause(true));
+    assert!(PauseOnExit::True.should_pause(false));
+    assert!(PauseOnExit::True.should_pause(true));
+    assert!(!PauseOnExit::IfError.should_pause(false));
+    assert!(PauseOnExit::IfError.should_pause(true));
+
+    // The binary peeks at the raw arguments so it can pause even after a parse error.
+    let args = |raw: &[&str]| raw.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+    assert_eq!(requested_pause_on_exit(&args(&[])), PauseOnExit::False);
+    assert_eq!(
+        requested_pause_on_exit(&args(&["--pause-on-exit"])),
+        PauseOnExit::True
+    );
+    assert_eq!(
+        requested_pause_on_exit(&args(&["--pause-on-exit=if-error"])),
+        PauseOnExit::IfError
+    );
+    assert_eq!(
+        requested_pause_on_exit(&args(&["--pause-on-exit", "false"])),
+        PauseOnExit::False
+    );
+}
+
+#[test]
+fn issue_14_exit_display_power_follows_lifecycle_options() {
+    use box_proto::DisplayPowerMode;
+
+    let base = parse_args_from(&[]).unwrap();
+    assert_eq!(crate::gui::exit_display_power(&base, false), None);
+    assert_eq!(
+        crate::gui::exit_display_power(&base, true),
+        Some(DisplayPowerMode::On)
+    );
+
+    let no_cleanup = parse_args_from(&["--no-cleanup".to_owned()]).unwrap();
+    assert_eq!(crate::gui::exit_display_power(&no_cleanup, true), None);
+
+    let power_off = parse_args_from(&["--power-off-on-close".to_owned()]).unwrap();
+    assert_eq!(
+        crate::gui::exit_display_power(&power_off, false),
+        Some(DisplayPowerMode::Off)
+    );
+    assert_eq!(
+        crate::gui::exit_display_power(&power_off, true),
+        Some(DisplayPowerMode::Off)
+    );
+
+    let both = parse_args_from(&[
+        "--no-cleanup".to_owned(),
+        "--power-off-on-close".to_owned(),
+    ])
+    .unwrap();
+    assert_eq!(
+        crate::gui::exit_display_power(&both, true),
+        Some(DisplayPowerMode::Off)
+    );
+}
+
+#[test]
+fn issue_14_mirror_rejects_lifecycle_conflicts() {
+    for args in [
+        vec!["--pause-on-exit=bogus"],
+        vec!["--otg", "--keep-active"],
+        vec!["--otg", "--power-off-on-close"],
+    ] {
+        let owned: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        assert!(parse_args_from(&owned).is_err(), "{owned:?}");
+    }
+
+    // --pause-on-exit and --no-cleanup are meaningful with OTG too.
+    let otg = parse_args_from(&[
+        "--otg".to_owned(),
+        "--pause-on-exit".to_owned(),
+        "--no-cleanup".to_owned(),
+    ])
+    .unwrap();
+    assert!(otg.otg && otg.no_cleanup);
+    assert_eq!(otg.pause_on_exit, crate::args::PauseOnExit::True);
+}

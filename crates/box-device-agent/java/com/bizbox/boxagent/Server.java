@@ -613,6 +613,36 @@ public final class Server {
         }
     }
 
+    /** Signal user activity on a display so it does not time out (--keep-active). */
+    public static boolean keepActive(int displayId) {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    getFakeContext().getSystemService(Context.POWER_SERVICE);
+            if (pm == null) {
+                return false;
+            }
+            long time = android.os.SystemClock.uptimeMillis();
+            Class<?> cls = android.os.PowerManager.class;
+            try {
+                Method m = cls.getMethod("userActivity", int.class, long.class, int.class, int.class);
+                m.invoke(pm, displayId, time, 0, 0);
+                return true;
+            } catch (NoSuchMethodException ignored) {
+            }
+            try {
+                Method m = cls.getMethod("userActivity", long.class, int.class, int.class);
+                m.invoke(pm, time, 0, 0);
+                return true;
+            } catch (NoSuchMethodException ignored) {
+            }
+            Method m = cls.getMethod("userActivity", long.class, boolean.class);
+            m.invoke(pm, time, false);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** #2: Warm frame GetFrame (Rust AImageReader for 720p, UiAutomation.takeScreenshot otherwise). */
     public static byte[] getFrame(int maxSize, int format, int quality) {        if (maxSize < 0) return new byte[0];
         boolean wantWarmScaled = maxSize > 0 && maxSize <= 720;

@@ -118,6 +118,59 @@ impl AudioSource {
     }
 }
 
+/// When to wait for Enter after a mirror session ends (`--pause-on-exit`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum PauseOnExit {
+    #[default]
+    False,
+    True,
+    IfError,
+}
+
+impl PauseOnExit {
+    pub(crate) fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim() {
+            "true" => Ok(Self::True),
+            "false" => Ok(Self::False),
+            "if-error" => Ok(Self::IfError),
+            other => Err(format!(
+                "unsupported --pause-on-exit mode {other:?} (expected true, false or if-error)"
+            )),
+        }
+    }
+
+    pub(crate) fn should_pause(self, failed: bool) -> bool {
+        match self {
+            Self::False => false,
+            Self::True => true,
+            Self::IfError => failed,
+        }
+    }
+}
+
+/// Pause-on-exit mode requested on the command line (the last occurrence wins).
+/// The binary uses this to pause even when argument parsing fails.
+pub(crate) fn requested_pause_on_exit(args: &[String]) -> PauseOnExit {
+    let mut mode = PauseOnExit::False;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--pause-on-exit" {
+            match args.get(i + 1).filter(|value| !value.starts_with('-')) {
+                Some(value) => {
+                    mode = PauseOnExit::parse(value).unwrap_or(PauseOnExit::True);
+                    i += 1;
+                }
+                None => mode = PauseOnExit::True,
+            }
+        } else if let Some(value) = arg.strip_prefix("--pause-on-exit=") {
+            mode = PauseOnExit::parse(value).unwrap_or(PauseOnExit::True);
+        }
+        i += 1;
+    }
+    mode
+}
+
 /// App to start once the mirror session is up (`--start-app`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StartApp {
@@ -173,6 +226,10 @@ pub(crate) struct MirrorArgs {
     pub(crate) otg: bool,
     pub(crate) input: MirrorInputConfig,
     pub(crate) start_app: Option<StartApp>,
+    pub(crate) pause_on_exit: PauseOnExit,
+    pub(crate) power_off_on_close: bool,
+    pub(crate) no_cleanup: bool,
+    pub(crate) keep_active: bool,
 }
 
 fn parse_display_id(raw: &str) -> Result<i32, String> {
@@ -273,6 +330,12 @@ fn validate_input_modes(out: &MirrorArgs) -> Result<(), String> {
         if out.start_app.is_some() {
             return Err("--otg cannot be used with --start-app".to_owned());
         }
+        if out.keep_active {
+            return Err("--otg cannot be used with --keep-active".to_owned());
+        }
+        if out.power_off_on_close {
+            return Err("--otg cannot be used with --power-off-on-close".to_owned());
+        }
     } else {
         for (flag, mode) in [
             ("--keyboard", out.input.keyboard),
@@ -303,6 +366,8 @@ pub(crate) struct MirrorCleanupGuard {
     pub(crate) stop_flag: Arc<AtomicBool>,
     pub(crate) video_join: Option<thread::JoinHandle<()>>,
     pub(crate) kill_legacy_server: bool,
+    /// `--no-cleanup`: leave the device state (settings, server) as it is.
+    pub(crate) no_cleanup: bool,
 }
 
 impl Drop for MirrorCleanupGuard {
@@ -312,6 +377,9 @@ impl Drop for MirrorCleanupGuard {
             let _ = handle.join();
         }
         let _ = fs::remove_file(box_proto::shm::shm_frame_path(&self.serial));
+        if self.no_cleanup {
+            return;
+        }
         if let Some(prev_opt) = self.restore_show_touches.take() {
             let val = prev_opt
                 .as_deref()
@@ -363,6 +431,10 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         otg: false,
         input: MirrorInputConfig::default(),
         start_app: None,
+        pause_on_exit: PauseOnExit::False,
+        power_off_on_close: false,
+        no_cleanup: false,
+        keep_active: false,
     };
     let mut keyboard: Option<InputMode> = None;
     let mut mouse: Option<InputMode> = None;
@@ -423,6 +495,16 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
                 out.start_app = Some(StartApp::parse(val)?);
                 i += 1;
             }
+            "--pause-on-exit" => match args.get(i + 1) {
+                Some(value) if !value.starts_with('-') => {
+                    out.pause_on_exit = PauseOnExit::parse(value)?;
+                    i += 1;
+                }
+                _ => out.pause_on_exit = PauseOnExit::True,
+            },
+            "--power-off-on-close" => out.power_off_on_close = true,
+            "--no-cleanup" => out.no_cleanup = true,
+            "--keep-active" => out.keep_active = true,
             "--list-displays" => out.list_displays = true,
             "--new-display" => {
                 if let Some(val) = args.get(i + 1)
@@ -585,6 +667,9 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             }
             s if s.starts_with("--start-app=") => {
                 out.start_app = Some(StartApp::parse(&s["--start-app=".len()..])?);
+            }
+            s if s.starts_with("--pause-on-exit=") => {
+                out.pause_on_exit = PauseOnExit::parse(&s["--pause-on-exit=".len()..])?;
             }
             s if s.starts_with("-m") && s.len() > 2 => {
                 let raw = &s[2..];

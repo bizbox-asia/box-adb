@@ -140,6 +140,8 @@ pub enum ControlMsg {
     ResolveApp { name: String },
     /// Reply to [`ControlMsg::ResolveApp`].
     AppResolved { package: String },
+    /// Signal user activity on the device so the screen does not time out.
+    KeepActive,
     OperationError(String),
     Shutdown,
 }
