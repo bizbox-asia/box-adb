@@ -31,6 +31,7 @@ pub(crate) struct LoopState {
     pub(crate) prev_keymap_chars: Vec<char>,
     pub(crate) hid_keyboard: crate::hid::HidKeyboard,
     pub(crate) hid_mouse: crate::hid::HidMouse,
+    pub(crate) clipboard_guard: crate::clipboard::ClipboardLoopGuard,
 }
 
 impl LoopState {
@@ -48,7 +49,29 @@ impl LoopState {
             prev_keymap_chars: Vec::new(),
             hid_keyboard: crate::hid::HidKeyboard::new(),
             hid_mouse: crate::hid::HidMouse::new(),
+            clipboard_guard: crate::clipboard::ClipboardLoopGuard::default(),
         }
+    }
+}
+
+/// What the paste shortcut does with the host clipboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PasteAction {
+    /// Push the host clipboard to the device, then inject PASTE.
+    SetClipboard,
+    /// Inject PASTE only (the device clipboard is managed elsewhere).
+    InjectPaste,
+    /// Type the text as key events (`--legacy-paste`).
+    TypeText,
+}
+
+pub(crate) fn paste_action(opts: &MirrorArgs) -> PasteAction {
+    if opts.legacy_paste {
+        PasteAction::TypeText
+    } else if opts.clipboard_autosync {
+        PasteAction::SetClipboard
+    } else {
+        PasteAction::InjectPaste
     }
 }
 
@@ -361,8 +384,22 @@ pub(crate) fn handle_input(
             let copy_mod = if cfg!(target_os = "macos") { cmd_held } else { ctrl_held };
             // Clipboard paste: Cmd+V (macOS) / Ctrl+V (Win/Linux) or Alt/Option+V
             if (copy_mod || alt_held) && k == Key::V {
-                if let Some(text) = host_clipboard_get() {
-                    let _ = ctrl.set_clipboard(&text, true);
+                match paste_action(opts) {
+                    PasteAction::SetClipboard => {
+                        if let Some(text) = host_clipboard_get() {
+                            let _ = ctrl.set_clipboard(&text, true);
+                            state.clipboard_guard.note(&text);
+                        }
+                    }
+                    PasteAction::InjectPaste => {
+                        let _ = ctrl.inject_key(279);
+                    }
+                    PasteAction::TypeText => {
+                        if let Some(text) = host_clipboard_get() {
+                            let _ = ctrl.inject_text(&text);
+                            let _ = ctrl.flush();
+                        }
+                    }
                 }
                 continue;
             }
@@ -374,11 +411,14 @@ pub(crate) fn handle_input(
                     metastate: META_CTRL_ON,
                 });
                 let _ = ctrl.flush();
-                thread::sleep(Duration::from_millis(120));
-                if let Ok(text) = ctrl.get_clipboard()
-                    && !text.is_empty()
-                {
-                    host_clipboard_set(&text);
+                if opts.clipboard_autosync {
+                    thread::sleep(Duration::from_millis(120));
+                    if let Ok(text) = ctrl.get_clipboard()
+                        && !text.is_empty()
+                    {
+                        host_clipboard_set(&text);
+                        state.clipboard_guard.note(&text);
+                    }
                 }
                 continue;
             }

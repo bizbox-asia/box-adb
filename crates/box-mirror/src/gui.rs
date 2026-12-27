@@ -13,6 +13,7 @@ use box_client::RemoteClient;
 use box_proto::DisplayPowerMode;
 
 use crate::args::{MirrorArgs, MirrorCleanupGuard};
+use crate::clipboard::{host_clipboard_set, should_sync_device_clipboard};
 use crate::device::{format_display_list, query_wm_size};
 use crate::gpu;
 use crate::input::BAR_HEIGHT;
@@ -257,6 +258,7 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let mut render_buf: Vec<u32> = vec![0u32; 720 * (1560 + BAR_HEIGHT)];
     let mut cur_vid_size = (720usize, 1560usize);
     let mut last_keep_active = std::time::Instant::now();
+    let mut last_clipboard_poll = std::time::Instant::now();
     while window.is_open() {
         // --keep-active: signal user activity on the device every few seconds
         // so the screen does not time out (matches scrcpy's 4 s interval).
@@ -271,6 +273,15 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                 let _ = ctrl.flush();
             }
             last_keep_active = std::time::Instant::now();
+        }
+        // Clipboard autosync: pull device clipboard changes to the host clipboard.
+        if opts.clipboard_autosync && last_clipboard_poll.elapsed() >= Duration::from_secs(1) {
+            if let Ok(text) = ctrl.get_clipboard()
+                && should_sync_device_clipboard(&mut state.clipboard_guard, &text)
+            {
+                host_clipboard_set(&text);
+            }
+            last_clipboard_poll = std::time::Instant::now();
         }
         if opts.no_video {
             let (frame, video_h) =

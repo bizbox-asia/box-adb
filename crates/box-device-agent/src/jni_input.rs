@@ -751,6 +751,59 @@ impl<'local> InputHandles<'local> {
         self.inject_key_meta(env, keycode, 0)
     }
 
+    /// Type text by injecting the key events the virtual keyboard character map
+    /// produces for it (`--legacy-paste`). Characters the device layout cannot
+    /// type are skipped by `KeyCharacterMap`.
+    pub fn inject_text(&mut self, env: &mut JNIEnv<'local>, text: &str) -> Result<(), String> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let kcm_class = env
+            .find_class("android/view/KeyCharacterMap")
+            .map_err(|error| error.to_string())?;
+        // KeyCharacterMap.VIRTUAL_KEYBOARD == -1
+        let kcm = env
+            .call_static_method(
+                &kcm_class,
+                "load",
+                "(I)Landroid/view/KeyCharacterMap;",
+                &[JValue::Int(-1)],
+            )
+            .map_err(|error| error.to_string())?
+            .l()
+            .map_err(|error| error.to_string())?;
+        let string = env.new_string(text).map_err(|error| error.to_string())?;
+        let chars = env
+            .call_method(&string, "toCharArray", "()[C", &[])
+            .map_err(|error| error.to_string())?
+            .l()
+            .map_err(|error| error.to_string())?;
+        let events = env
+            .call_method(
+                &kcm,
+                "getEvents",
+                "([C)[Landroid/view/KeyEvent;",
+                &[JValue::Object(&chars)],
+            )
+            .map_err(|error| error.to_string())?
+            .l()
+            .map_err(|error| error.to_string())?;
+        if events.is_null() {
+            return Err("no key events for text".to_owned());
+        }
+        let events = JObjectArray::from(events);
+        let count = env
+            .get_array_length(&events)
+            .map_err(|error| error.to_string())?;
+        for index in 0..count {
+            let event = env
+                .get_object_array_element(&events, index)
+                .map_err(|error| error.to_string())?;
+            self.inject_event(env, &event)?;
+        }
+        Ok(())
+    }
+
     pub fn inject_scroll(
         &mut self,
         env: &mut JNIEnv<'local>,

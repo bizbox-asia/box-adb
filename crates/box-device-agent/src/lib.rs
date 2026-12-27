@@ -78,6 +78,10 @@ pub trait ControlHandler {
     fn keep_active(&mut self) -> Result<(), String> {
         Err("keep-active is not supported by this agent".to_owned())
     }
+    /// Type text on the device as key events (`--legacy-paste`).
+    fn inject_text(&mut self, _text: &str) -> Result<(), String> {
+        Err("text injection is not supported by this agent".to_owned())
+    }
     fn find_ui_node(&mut self, query: &str) -> Result<String, String>;
     /// Act on the first node matching a selector; returns `(performed, node JSON)`.
     fn perform_ui_node(&mut self, _query: &str, _action: u32, _text: &str) -> Result<(bool, String), String> {
@@ -383,6 +387,10 @@ pub fn dispatch_control_msg(
             let _ = handler.keep_active();
             Ok((None, false))
         }
+        ControlMsg::InjectText { text } => {
+            let _ = handler.inject_text(&text);
+            Ok((None, false))
+        }
         ControlMsg::UiTreeData(_)
         | ControlMsg::UiTreeBin(_)
         | ControlMsg::UiSnapshot(_)
@@ -446,6 +454,7 @@ fn needs_reply(msg: &ControlMsg) -> bool {
             | ControlMsg::FrameData { .. }
             | ControlMsg::AppResolved { .. }
             | ControlMsg::KeepActive
+            | ControlMsg::InjectText { .. }
             | ControlMsg::DeviceClipboard { .. }
     )
 }
@@ -1912,6 +1921,18 @@ mod android_bridge {
             }
         }
 
+        fn inject_text(&mut self, text: &str) -> Result<(), String> {
+            let Self { env, input, .. } = self;
+            let result = input
+                .as_mut()
+                .ok_or_else(|| "input bridge unavailable".to_owned())?
+                .inject_text(env, text);
+            if result.is_err() {
+                clear_pending_exception(env);
+            }
+            result
+        }
+
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             // Rust owns the warm reader, the scaling and the JPEG/PNG encode.
             ensure_warm_frame_reader(&mut self.env)
@@ -2842,6 +2863,8 @@ mod tests {
         fail_resolve_app: bool,
         keep_active_count: usize,
         fail_keep_active: bool,
+        injected_texts: Vec<String>,
+        fail_inject_text: bool,
     }
 
     impl ControlHandler for MockHandler {
@@ -2961,6 +2984,13 @@ mod tests {
                 return Err("mock keep active failure".to_owned());
             }
             self.keep_active_count += 1;
+            Ok(())
+        }
+        fn inject_text(&mut self, text: &str) -> Result<(), String> {
+            if self.fail_inject_text {
+                return Err("mock inject text failure".to_owned());
+            }
+            self.injected_texts.push(text.to_owned());
             Ok(())
         }
     }
@@ -3333,5 +3363,39 @@ mod tests {
         assert_eq!(reply, None);
         assert!(!shutdown);
         assert_eq!(failing.keep_active_count, 0);
+    }
+
+    #[test]
+    fn dispatches_inject_text_without_a_reply() {
+        let mut handler = MockHandler::default();
+        let (reply, shutdown) = dispatch_control_msg(
+            ControlMsg::InjectText {
+                text: "héllo".to_owned(),
+            },
+            &mut handler,
+        )
+        .unwrap();
+        assert_eq!(reply, None);
+        assert!(!shutdown);
+        assert_eq!(handler.injected_texts, vec!["héllo".to_owned()]);
+        assert!(!needs_reply(&ControlMsg::InjectText {
+            text: "x".to_owned()
+        }));
+
+        // Fire-and-forget: handler errors are swallowed.
+        let mut failing = MockHandler {
+            fail_inject_text: true,
+            ..Default::default()
+        };
+        let (reply, shutdown) = dispatch_control_msg(
+            ControlMsg::InjectText {
+                text: "x".to_owned(),
+            },
+            &mut failing,
+        )
+        .unwrap();
+        assert_eq!(reply, None);
+        assert!(!shutdown);
+        assert!(failing.injected_texts.is_empty());
     }
 }

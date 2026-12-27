@@ -91,7 +91,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Nguồn audio (`--audio-source=mic`, `--no-video`, chỉ audio)
 - [x] ✅ `--start-app`
 - [x] ✅ Tuỳ chọn vòng đời (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
-- [ ] ⬜ Tuỳ chọn clipboard autosync (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
+- [x] ✅ Tuỳ chọn clipboard autosync (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
 - [ ] ⬜ `--print-fps`
 - [ ] ⬜ Headless / `--no-window`
 - [ ] ⬜ V4L2 webcam sink (Linux)

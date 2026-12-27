@@ -629,6 +629,8 @@ box-adb mirror -s pixel5 --start-app=com.android.chrome
 box-adb mirror -s pixel5 --start-app=?chrome
 box-adb mirror -s pixel5 --keep-active
 box-adb mirror -s pixel5 --pause-on-exit=if-error
+box-adb mirror -s pixel5 --no-clipboard-autosync
+box-adb mirror -s pixel5 --legacy-paste
 
 # Direct box-mirror binary (same functionality)
 box-mirror -s pixel5 -m 1024
@@ -656,6 +658,8 @@ box-mirror -s pixel5 -m 1024
 | `--power-off-on-close` | Turn the device screen off when the window closes | off |
 | `--no-cleanup` | Do not restore device settings (stay-awake, show-touches, screen power) on exit | off |
 | `--keep-active` | Simulate user activity every 4 s so the screen does not time out (requires the embedded agent) | off |
+| `--clipboard-autosync`, `--no-clipboard-autosync` | Enable/disable automatic clipboard sync (host → device before paste, device → host when it changes); last flag wins | on |
+| `--legacy-paste` | Type the host clipboard as key events on paste instead of setting the device clipboard | off |
 | `--no-audio`, `--no-audio-playback` | Keep audio off (overrides an earlier `--audio`) | off |
 | `-m`, `--max-size <px>` | Maximum video dimension | `1280` |
 | `--max-fps <fps>` | FPS limit | — |
@@ -682,6 +686,8 @@ Audio (`--audio`) forwards 48 kHz stereo PCM from the device. `--audio-source=mi
 `--start-app` launches an app once the mirror session is up (on the primary display): pass a package name (`com.android.chrome`), or `?name` to match an installed app by name prefix, case-insensitive (`?chrome`; requires the embedded box-adb agent). A `+` prefix force-stops the app first (`+?chrome`). It cannot be combined with `--otg`.
 
 `--pause-on-exit` waits for Enter when the window closes (useful from a terminal that would close immediately); `--pause-on-exit=if-error` only pauses when the session failed. `--power-off-on-close` turns the device screen off at exit, `--no-cleanup` skips restoring device settings (stay-awake, show-touches, screen power), and `--keep-active` signals user activity on the device every 4 s so the screen does not time out while mirroring.
+
+Clipboard sync is automatic by default: the host clipboard is pushed to the device before pasting, and device clipboard changes are pulled back to the host. `--no-clipboard-autosync` disables both directions (paste still sends PASTE for the device clipboard, and copy/cut no longer overwrite the host clipboard). `--legacy-paste` types the host clipboard text as key events on paste, for devices where setting the clipboard programmatically does not work.
 
 Recognized but **not yet supported** `scrcpy` flags (warning printed and ignored): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (and their `--flag=value` forms).
 

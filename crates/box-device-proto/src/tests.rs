@@ -555,3 +555,12 @@ fn issue_14_keep_active_roundtrip() {
     let frame = msg.encode_frame().unwrap();
     assert_eq!(ControlMsg::decode_frame(&frame).unwrap(), msg);
 }
+
+#[test]
+fn issue_15_inject_text_roundtrip() {
+    let msg = ControlMsg::InjectText {
+        text: "héllo wörld".to_owned(),
+    };
+    let frame = msg.encode_frame().unwrap();
+    assert_eq!(ControlMsg::decode_frame(&frame).unwrap(), msg);
+}

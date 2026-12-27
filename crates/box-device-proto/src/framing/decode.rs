@@ -362,6 +362,11 @@ impl ControlMsg {
                     .to_owned(),
             }),
             0x28 => Ok(Self::KeepActive),
+            0x29 => Ok(Self::InjectText {
+                text: std::str::from_utf8(read_prefixed_slice(body, 1)?)
+                    .map_err(|_| ProtoError::InvalidUtf8)?
+                    .to_owned(),
+            }),
             0xFF => Ok(Self::Shutdown),
             other => Err(ProtoError::UnknownTag(other)),
         }

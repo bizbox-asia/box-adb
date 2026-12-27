@@ -213,6 +213,9 @@ fn mirror_help_documents_display_and_camera_flags() {
         "--power-off-on-close",
         "--no-cleanup",
         "--keep-active",
+        "--clipboard-autosync",
+        "--no-clipboard-autosync",
+        "--legacy-paste",
     ] {
         assert!(
             stdout.contains(flag),

@@ -142,6 +142,8 @@ pub enum ControlMsg {
     AppResolved { package: String },
     /// Signal user activity on the device so the screen does not time out.
     KeepActive,
+    /// Type text on the device as key events (used by `--legacy-paste`).
+    InjectText { text: String },
     OperationError(String),
     Shutdown,
 }

@@ -617,3 +617,73 @@ fn issue_14_mirror_rejects_lifecycle_conflicts() {
     assert!(otg.otg && otg.no_cleanup);
     assert_eq!(otg.pause_on_exit, crate::args::PauseOnExit::True);
 }
+
+#[test]
+fn issue_15_mirror_parses_clipboard_options() {
+    let defaults = parse_args_from(&[]).unwrap();
+    assert!(defaults.clipboard_autosync);
+    assert!(!defaults.legacy_paste);
+
+    let no_autosync = parse_args_from(&["--no-clipboard-autosync".to_owned()]).unwrap();
+    assert!(!no_autosync.clipboard_autosync);
+    // The last flag wins, like --audio / --no-audio.
+    let reenabled = parse_args_from(&[
+        "--no-clipboard-autosync".to_owned(),
+        "--clipboard-autosync".to_owned(),
+    ])
+    .unwrap();
+    assert!(reenabled.clipboard_autosync);
+    let disabled = parse_args_from(&[
+        "--clipboard-autosync".to_owned(),
+        "--no-clipboard-autosync".to_owned(),
+    ])
+    .unwrap();
+    assert!(!disabled.clipboard_autosync);
+
+    let legacy = parse_args_from(&["--legacy-paste".to_owned()]).unwrap();
+    assert!(legacy.legacy_paste);
+}
+
+#[test]
+fn issue_15_paste_action_prefers_legacy_then_autosync() {
+    use crate::event::PasteAction;
+
+    let parse = |raw: &[&str]| {
+        parse_args_from(&raw.iter().map(|arg| arg.to_string()).collect::<Vec<_>>()).unwrap()
+    };
+    assert_eq!(crate::event::paste_action(&parse(&[])), PasteAction::SetClipboard);
+    assert_eq!(
+        crate::event::paste_action(&parse(&["--no-clipboard-autosync"])),
+        PasteAction::InjectPaste
+    );
+    assert_eq!(
+        crate::event::paste_action(&parse(&["--legacy-paste"])),
+        PasteAction::TypeText
+    );
+    assert_eq!(
+        crate::event::paste_action(&parse(&["--legacy-paste", "--no-clipboard-autosync"])),
+        PasteAction::TypeText
+    );
+    assert_eq!(
+        crate::event::paste_action(&parse(&[
+            "--no-clipboard-autosync",
+            "--clipboard-autosync"
+        ])),
+        PasteAction::SetClipboard
+    );
+}
+
+#[test]
+fn issue_15_device_clipboard_sync_skips_echoes_and_empty_text() {
+    use crate::clipboard::{ClipboardLoopGuard, should_sync_device_clipboard};
+
+    let mut guard = ClipboardLoopGuard::default();
+    assert!(should_sync_device_clipboard(&mut guard, "hello"));
+    assert!(!should_sync_device_clipboard(&mut guard, "hello"));
+    assert!(should_sync_device_clipboard(&mut guard, "world"));
+    assert!(!should_sync_device_clipboard(&mut guard, ""));
+
+    // Text we pushed to the device must not come back to the host clipboard.
+    guard.note("pushed");
+    assert!(!should_sync_device_clipboard(&mut guard, "pushed"));
+}

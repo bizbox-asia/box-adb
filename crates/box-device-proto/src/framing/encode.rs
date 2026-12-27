@@ -287,6 +287,10 @@ impl ControlMsg {
             Self::KeepActive => {
                 body.push(0x28);
             }
+            Self::InjectText { text } => {
+                body.push(0x29);
+                push_str(body, text)?;
+            }
             Self::Shutdown => {
                 body.push(0xFF);
             }

@@ -188,6 +188,13 @@ impl RemoteClient {
         }
     }
 
+    /// Type text on the device as key events (`--legacy-paste`, fire-and-forget).
+    pub fn inject_text(&mut self, text: &str) -> Result<(), RemoteError> {
+        self.send_pipelined(&ControlMsg::InjectText {
+            text: text.to_owned(),
+        })
+    }
+
     pub fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), RemoteError> {
         self.send(&ControlMsg::SetClipboard {
             text: text.to_owned(),
@@ -236,6 +243,7 @@ impl RemoteClient {
                 | ControlMsg::InjectKeyMeta { .. }
                 | ControlMsg::InjectMouse { .. }
                 | ControlMsg::UhidInput { .. }
+                | ControlMsg::InjectText { .. }
         ) {
             return Err(RemoteError::Operation(
                 "send_pipelined only supports fire-and-forget input messages".into(),

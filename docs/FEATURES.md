@@ -91,7 +91,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Audio sources (`--audio-source=mic`, `--no-video`, audio-only)
 - [x] ✅ `--start-app`
 - [x] ✅ Lifecycle options (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
-- [ ] ⬜ Clipboard autosync options (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
+- [x] ✅ Clipboard autosync options (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
 - [ ] ⬜ `--print-fps`
 - [ ] ⬜ Headless / `--no-window`
 - [ ] ⬜ V4L2 webcam sink (Linux)
