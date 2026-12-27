@@ -26,6 +26,14 @@ pub const AUTH_TOKEN: u32 = 1;
 pub const AUTH_SIGNATURE: u32 = 2;
 pub const AUTH_RSAPUBLICKEY: u32 = 3;
 
+/// ADB shell protocol v2 packet ids (`shell,v2` service).
+pub const SHELL_V2_STDIN: u8 = 0;
+pub const SHELL_V2_STDOUT: u8 = 1;
+pub const SHELL_V2_STDERR: u8 = 2;
+pub const SHELL_V2_EXIT: u8 = 3;
+pub const SHELL_V2_CLOSE_STDIN: u8 = 4;
+pub const SHELL_V2_WINDOW_SIZE_CHANGE: u8 = 5;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsbAdbDeviceInfo {
     pub serial: Option<String>,
@@ -429,6 +437,181 @@ impl<T: AdbUsbTransport> AdbUsbMux<T> {
             }
         }
         Ok(())
+    }
+
+    /// Run a command through the `shell,v2,raw:` service and collect its output.
+    pub fn shell(&mut self, command: &str) -> Result<crate::shell::ShellResult, AdbError> {
+        let stream = self.open(&format!("shell,v2,raw:{command}"))?;
+        let mut parser = ShellV2Parser::default();
+        let mut result = crate::shell::ShellResult {
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            exit_code: None,
+        };
+        loop {
+            let Some(data) = self.read(stream)? else {
+                break;
+            };
+            parser.push(&data);
+            let mut exit = false;
+            while let Some(packet) = parser.next_packet()? {
+                match packet {
+                    ShellV2Packet::Stdout(chunk) => result.stdout.extend(chunk),
+                    ShellV2Packet::Stderr(chunk) => result.stderr.extend(chunk),
+                    ShellV2Packet::Exit(code) => {
+                        result.exit_code = Some(i32::from(code));
+                        exit = true;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            if exit {
+                break;
+            }
+        }
+        self.close(stream)?;
+        if result.exit_code.is_none() {
+            return Err(AdbError::BadStatus(
+                "shell stream closed without an exit code".to_owned(),
+            ));
+        }
+        Ok(result)
+    }
+
+    /// Push bytes to `remote_path` through the `sync:` service (`SEND`/`DATA`/`DONE`).
+    pub fn sync_send(
+        &mut self,
+        remote_path: &str,
+        mode: u32,
+        mtime: u32,
+        data: &[u8],
+    ) -> Result<(), AdbError> {
+        if remote_path.is_empty() || remote_path.contains(['\0', ',']) {
+            return Err(AdbError::BadStatus(
+                "invalid remote path for sync_send".to_owned(),
+            ));
+        }
+        let stream = self.open("sync:")?;
+        let spec = format!("{remote_path},{}", mode & 0o777);
+        let mut header = Vec::with_capacity(8 + spec.len());
+        header.extend_from_slice(b"SEND");
+        header.extend_from_slice(&(spec.len() as u32).to_le_bytes());
+        header.extend_from_slice(spec.as_bytes());
+        self.write(stream, &header)?;
+
+        for chunk in data.chunks(64 * 1024) {
+            let mut packet = Vec::with_capacity(8 + chunk.len());
+            packet.extend_from_slice(b"DATA");
+            packet.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
+            packet.extend_from_slice(chunk);
+            self.write(stream, &packet)?;
+        }
+
+        let mut done = [0u8; 8];
+        done[..4].copy_from_slice(b"DONE");
+        done[4..].copy_from_slice(&mtime.to_le_bytes());
+        self.write(stream, &done)?;
+
+        let response = self.read_exact(stream, 8)?;
+        let result = match &response[..4] {
+            b"OKAY" => Ok(()),
+            b"FAIL" => {
+                let len = (u32::from_le_bytes(response[4..].try_into().unwrap()) as usize)
+                    .min(64 * 1024);
+                let message = if len > 0 {
+                    self.read_exact(stream, len)?
+                } else {
+                    Vec::new()
+                };
+                Err(AdbError::DeviceFail(
+                    String::from_utf8_lossy(&message).into_owned(),
+                ))
+            }
+            other => Err(AdbError::BadStatus(
+                String::from_utf8_lossy(other).into_owned(),
+            )),
+        };
+        self.close(stream)?;
+        result
+    }
+
+    /// Read exactly `len` bytes from a stream without consuming anything beyond them.
+    fn read_exact(&mut self, stream_id: u32, len: usize) -> Result<Vec<u8>, AdbError> {
+        let mut out = Vec::with_capacity(len);
+        while out.len() < len {
+            {
+                let state = self
+                    .streams
+                    .get_mut(&stream_id)
+                    .ok_or_else(|| AdbError::BadStatus(format!("unknown stream {stream_id}")))?;
+                if !state.incoming.is_empty() {
+                    let take = (len - out.len()).min(state.incoming.len());
+                    out.extend(state.incoming.drain(..take));
+                    continue;
+                }
+                if state.closed {
+                    return Err(AdbError::BadStatus(format!(
+                        "stream {stream_id} closed after {} of {len} bytes",
+                        out.len()
+                    )));
+                }
+            }
+            self.pump()?;
+        }
+        Ok(out)
+    }
+}
+
+/// One decoded ADB shell protocol v2 packet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellV2Packet {
+    Stdin(Vec<u8>),
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+    Exit(u8),
+    CloseStdin,
+    WindowSizeChange(Vec<u8>),
+}
+
+/// Incremental decoder for shell v2 packets (`id: u8 | len: u32 LE | payload`).
+#[derive(Debug, Default)]
+pub struct ShellV2Parser {
+    buffer: Vec<u8>,
+}
+
+impl ShellV2Parser {
+    pub fn push(&mut self, data: &[u8]) {
+        self.buffer.extend_from_slice(data);
+    }
+
+    /// Decode the next complete packet, if any.
+    pub fn next_packet(&mut self) -> Result<Option<ShellV2Packet>, AdbError> {
+        const HEADER: usize = 5;
+        if self.buffer.len() < HEADER {
+            return Ok(None);
+        }
+        let id = self.buffer[0];
+        let len = u32::from_le_bytes(self.buffer[1..HEADER].try_into().unwrap()) as usize;
+        if self.buffer.len() < HEADER + len {
+            return Ok(None);
+        }
+        let payload = self.buffer[HEADER..HEADER + len].to_vec();
+        self.buffer.drain(..HEADER + len);
+        let packet = match id {
+            SHELL_V2_STDIN => ShellV2Packet::Stdin(payload),
+            SHELL_V2_STDOUT => ShellV2Packet::Stdout(payload),
+            SHELL_V2_STDERR => ShellV2Packet::Stderr(payload),
+            SHELL_V2_EXIT => ShellV2Packet::Exit(payload.first().copied().unwrap_or(0)),
+            SHELL_V2_CLOSE_STDIN => ShellV2Packet::CloseStdin,
+            SHELL_V2_WINDOW_SIZE_CHANGE => ShellV2Packet::WindowSizeChange(payload),
+            other => {
+                return Err(AdbError::BadStatus(format!(
+                    "unknown shell v2 packet id {other}"
+                )));
+            }
+        };
+        Ok(Some(packet))
     }
 }
 
@@ -890,5 +1073,132 @@ cjjxjGcYa5z28PJjvXWWPnrq3fuP8wibxWoPDv+Pj3l8X2GOp/mKXirf9UfiZkF5\n\
         let mut mux = AdbUsbMux::new(&mut transport, 4096);
         let error = mux.open("shell,v2,raw:false").unwrap_err();
         assert!(error.to_string().contains("closed"), "{error}");
+    }
+
+    fn shell_packet(id: u8, payload: &[u8]) -> Vec<u8> {
+        let mut out = vec![id];
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[test]
+    fn usb_mux_shell_parses_stdout_stderr_and_exit() {
+        let mut output = shell_packet(SHELL_V2_STDOUT, b"hi\n");
+        output.extend(shell_packet(SHELL_V2_STDERR, b"oops\n"));
+        output.extend(shell_packet(SHELL_V2_EXIT, &[3]));
+
+        let mut transport = MockTransport::with_incoming(vec![
+            packet(CMD_OKAY, 9, 0, &[]),
+            packet(CMD_WRTE, 9, 0, &output),
+        ]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        let result = mux.shell("echo hi").unwrap();
+        assert_eq!(result.stdout, b"hi\n");
+        assert_eq!(result.stderr, b"oops\n");
+        assert_eq!(result.exit_code, Some(3));
+
+        // The shell v2 raw service is requested and the stream is closed afterwards.
+        assert_eq!(
+            mux.transport().sent[0],
+            packet(CMD_OPEN, 0, 0, b"shell,v2,raw:echo hi\0")
+        );
+        assert!(
+            mux.transport()
+                .sent
+                .iter()
+                .any(|(header, _)| header.command == CMD_CLSE)
+        );
+    }
+
+    #[test]
+    fn usb_mux_shell_reassembles_split_packets() {
+        let exit = shell_packet(SHELL_V2_EXIT, &[0]);
+        let (first, second) = exit.split_at(3);
+        let mut transport = MockTransport::with_incoming(vec![
+            packet(CMD_OKAY, 4, 0, &[]),
+            packet(CMD_WRTE, 4, 0, first),
+            packet(CMD_WRTE, 4, 0, second),
+        ]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        let result = mux.shell("true").unwrap();
+        assert_eq!(result.exit_code, Some(0));
+        assert!(result.stdout.is_empty());
+        assert!(result.stderr.is_empty());
+    }
+
+    #[test]
+    fn usb_mux_shell_reports_a_stream_closed_without_exit() {
+        let mut transport = MockTransport::with_incoming(vec![
+            packet(CMD_OKAY, 3, 0, &[]),
+            packet(CMD_CLSE, 3, 0, &[]),
+        ]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        let error = mux.shell("false").unwrap_err();
+        assert!(error.to_string().contains("exit"), "{error}");
+    }
+
+    #[test]
+    fn usb_mux_shell_rejects_unknown_packet_ids() {
+        let mut transport = MockTransport::with_incoming(vec![
+            packet(CMD_OKAY, 2, 0, &[]),
+            packet(CMD_WRTE, 2, 0, &shell_packet(9, b"x")),
+        ]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        assert!(mux.shell("x").is_err());
+    }
+
+    #[test]
+    fn usb_mux_sync_push_streams_data_and_reports_okay() {
+        let mut transport = MockTransport::with_incoming(vec![
+            packet(CMD_OKAY, 11, 0, &[]),
+            packet(CMD_OKAY, 11, 0, &[]),
+            packet(CMD_OKAY, 11, 0, &[]),
+            packet(CMD_OKAY, 11, 0, &[]),
+            packet(CMD_WRTE, 11, 0, b"OKAY\0\0\0\0"),
+        ]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        mux.sync_send("/data/local/tmp/x.dex", 0o644, 1_700_000_000, b"payload")
+            .unwrap();
+
+        assert_eq!(mux.transport().sent[0], packet(CMD_OPEN, 0, 0, b"sync:\0"));
+        let writes: Vec<Vec<u8>> = mux
+            .transport()
+            .sent
+            .iter()
+            .filter(|(header, _)| header.command == CMD_WRTE)
+            .map(|(_, payload)| payload.clone())
+            .collect();
+        assert_eq!(writes.len(), 3);
+        assert_eq!(&writes[0][..4], b"SEND");
+        assert!(writes[0].ends_with(b"/data/local/tmp/x.dex,420"), "{writes:?}");
+        assert_eq!(&writes[1][..4], b"DATA");
+        assert_eq!(&writes[1][8..], b"payload");
+        assert_eq!(&writes[2][..4], b"DONE");
+        assert!(
+            mux.transport()
+                .sent
+                .iter()
+                .any(|(header, _)| header.command == CMD_CLSE)
+        );
+    }
+
+    #[test]
+    fn usb_mux_sync_push_surfaces_device_failures() {
+        let mut response = b"FAIL".to_vec();
+        response.extend_from_slice(&5u32.to_le_bytes());
+        response.extend_from_slice(b"error");
+        let mut transport = MockTransport::with_incoming(vec![
+            packet(CMD_OKAY, 12, 0, &[]),
+            packet(CMD_OKAY, 12, 0, &[]),
+            packet(CMD_OKAY, 12, 0, &[]),
+            packet(CMD_OKAY, 12, 0, &[]),
+            packet(CMD_WRTE, 12, 0, &response),
+        ]);
+        let mut mux = AdbUsbMux::new(&mut transport, 4096);
+        let error = mux
+            .sync_send("/data/local/tmp/x.dex", 0o644, 0, b"payload")
+            .unwrap_err();
+        assert!(error.to_string().contains("error"), "{error}");
     }
 }
