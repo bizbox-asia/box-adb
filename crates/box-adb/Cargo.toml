@@ -12,8 +12,10 @@ workspace = true
 
 [features]
 default = ["direct-usb"]
-direct-usb = ["dep:nusb"]
+direct-usb = ["dep:nusb", "dep:rsa", "dep:sha1"]
 legacy-cli = []
 
 [dependencies]
 nusb = { workspace = true, optional = true }
+rsa = { workspace = true, optional = true }
+sha1 = { workspace = true, features = ["oid"], optional = true }
