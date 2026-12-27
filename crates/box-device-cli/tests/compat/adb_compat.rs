@@ -206,6 +206,8 @@ fn mirror_help_documents_display_and_camera_flags() {
         "--keyboard",
         "--mouse",
         "--gamepad",
+        "--audio-source",
+        "--no-video",
     ] {
         assert!(
             stdout.contains(flag),
@@ -223,6 +225,9 @@ fn mirror_rejects_invalid_input_modes_before_connecting() {
         (&["--otg", "--keyboard=uhid"][..], "OTG"),
         (&["--otg", "--mouse=sdk"][..], "OTG"),
         (&["--keyboard=aoa"][..], "--otg"),
+        (&["--audio-source=bogus"][..], "--audio-source"),
+        (&["--audio-source=output"][..], "mic"),
+        (&["--no-video"][..], "requires audio"),
     ] {
         let output = Command::new(BOX)
             .args(["mirror"])

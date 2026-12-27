@@ -623,6 +623,8 @@ box-adb mirror -s pixel5 --video-source=camera --camera-facing=back --camera-siz
 box-adb mirror -s pixel5 --keyboard=uhid --mouse=uhid
 box-adb mirror -s pixel5 --otg
 box-adb mirror -s pixel5 --otg --gamepad=aoa
+box-adb mirror -s pixel5 --audio-source=mic
+box-adb mirror -s pixel5 --no-video --audio
 
 # Gọi trực tiếp binary box-mirror (cùng chức năng)
 box-mirror -s pixel5 -m 1024
@@ -643,6 +645,8 @@ box-mirror -s pixel5 -m 1024
 | `--always-on-top` | Cửa sổ luôn nổi trên cùng | tắt |
 | `--window-title <title>` | Tiêu đề cửa sổ | — |
 | `--audio` | Bật thu âm thanh | tắt (audio **off** mặc định) |
+| `--audio-source mic\|output` | Chọn nguồn thu audio; `mic` thu micro thiết bị (đồng thời bật audio), `output`/`playback` chưa hỗ trợ | `mic` |
+| `--no-video` | Phiên chỉ audio: không có luồng video, cửa sổ điều khiển nhỏ (cần `--audio`) | tắt |
 | `--no-audio`, `--no-audio-playback` | Giữ tắt audio (ghi đè `--audio` trước đó) | tắt |
 | `-m`, `--max-size <px>` | Kích thước cạnh dài tối đa của video | `1280` |
 | `--max-fps <fps>` | Giới hạn FPS | — |
@@ -664,7 +668,9 @@ Có thể ghép cờ ngắn: `-Swt` = `-S -w -t`; `-s<target>`, `-m1280`, `-rout
 
 Chế độ OTG (`--otg`) bỏ hẳn adb và video: mở thiết bị USB được chọn, chuyển sang Android Open Accessory (AOA v2), đăng ký các HID device cần thiết (bàn phím, chuột, gamepad) và chuyển input từ một cửa sổ capture nhỏ. Ở chế độ OTG chỉ nhận mode `aoa` và `disabled`, đồng thời từ chối `--audio`, `--record`, `--list-displays`, tuỳ chọn display/camera và các cờ màn hình. Mode `aoa` ngoài `--otg` cũng bị từ chối. `--keyboard`/`--mouse`/`--gamepad` phải truyền giá trị tách rời hoặc dạng `=`.
 
-Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation`, `--audio-source` (và dạng `--flag=value`).
+Audio (`--audio`) truyền PCM stereo 48 kHz từ thiết bị. `--audio-source=mic` thu micro thiết bị (nguồn duy nhất agent hỗ trợ); `--audio-source=output`/`playback` (thu toàn bộ audio phát ra) bị từ chối vì cần `MediaProjection` mà agent không có. `--no-video --audio` chạy phiên chỉ audio với cửa sổ điều khiển nhỏ (quick bar + phím tắt, không có luồng video); các tuỳ chọn chỉ dành cho video (`--record`, cờ display/camera) bị từ chối trong chế độ này.
+
+Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (và dạng `--flag=value`).
 
 ### 9.3. Ghi màn hình
 - `-r <path>` ghi **raw Annex-B H.264 stream** (không phải MP4); nếu đặt đuôi khác `.h264` sẽ có cảnh báo.

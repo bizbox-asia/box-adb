@@ -159,6 +159,25 @@ impl RemoteClient {
         })
     }
 
+    /// Select the device audio capture source; send it before the audio socket connects.
+    pub fn set_audio_config(
+        &mut self,
+        direction: box_proto::AudioDirection,
+        codec: box_proto::AudioCodec,
+        sample_rate: u32,
+        channels: u8,
+    ) -> Result<(), RemoteError> {
+        match self.send(&ControlMsg::AudioConfig {
+            direction,
+            codec,
+            sample_rate,
+            channels,
+        })? {
+            ControlMsg::Pong(_) => Ok(()),
+            _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
+        }
+    }
+
     pub fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), RemoteError> {
         self.send(&ControlMsg::SetClipboard {
             text: text.to_owned(),

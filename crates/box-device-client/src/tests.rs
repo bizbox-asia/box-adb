@@ -139,3 +139,42 @@ fn issue_9_uhid_create_input_destroy_roundtrip() {
         ]
     );
 }
+
+#[test]
+fn issue_12_audio_config_roundtrip() {
+    use box_proto::{AudioCodec, AudioDirection};
+
+    fn read_msg(sock: &mut std::net::TcpStream) -> ControlMsg {
+        let mut hdr = [0u8; 8];
+        sock.read_exact(&mut hdr).unwrap();
+        let len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+        let mut frame = hdr.to_vec();
+        frame.resize(8 + len, 0);
+        sock.read_exact(&mut frame[8..]).unwrap();
+        ControlMsg::decode_frame(&frame).unwrap()
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let request = read_msg(&mut sock);
+        sock.write_all(&ControlMsg::Pong(0).encode_frame().unwrap())
+            .unwrap();
+        request
+    });
+
+    let mut client = RemoteClient::connect(addr).unwrap();
+    client
+        .set_audio_config(AudioDirection::Uplink, AudioCodec::Pcm16, 48_000, 2)
+        .unwrap();
+    assert_eq!(
+        srv.join().unwrap(),
+        ControlMsg::AudioConfig {
+            direction: AudioDirection::Uplink,
+            codec: AudioCodec::Pcm16,
+            sample_rate: 48_000,
+            channels: 2,
+        }
+    );
+}

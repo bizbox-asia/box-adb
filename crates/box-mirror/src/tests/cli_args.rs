@@ -1,6 +1,6 @@
 //! CLI argument and shortcut tests.
 
-use crate::args::{InputMode, parse_args_from};
+use crate::args::{AudioSource, InputMode, parse_args_from};
 use crate::input::{
     META_CTRL_ON, META_SHIFT_ON, compute_key_metastate, is_window_close_shortcut,
     map_minifb_key, match_shortcut, should_repeat_key,
@@ -364,4 +364,82 @@ fn issue_9_mirror_rejects_invalid_or_conflicting_input_modes() {
         let owned: Vec<String> = args.into_iter().map(str::to_owned).collect();
         assert!(parse_args_from(&owned).is_err(), "{owned:?}");
     }
+}
+
+#[test]
+fn issue_12_mirror_parses_audio_source_and_no_video() {
+    use box_proto::AudioDirection;
+
+    // Defaults: audio off, microphone source, video on.
+    let defaults = parse_args_from(&[]).unwrap();
+    assert!(defaults.no_audio);
+    assert_eq!(defaults.audio_source, AudioSource::Mic);
+    assert_eq!(defaults.audio_source.direction(), AudioDirection::Uplink);
+    assert!(!defaults.no_video);
+
+    // --audio-source=mic enables audio and keeps the mic capture path.
+    for args in [
+        vec!["--audio-source=mic"],
+        vec!["--audio-source", "mic"],
+    ] {
+        let owned: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        let parsed = parse_args_from(&owned).unwrap();
+        assert!(!parsed.no_audio, "{owned:?} should enable audio");
+        assert_eq!(parsed.audio_source, AudioSource::Mic, "{owned:?}");
+    }
+
+    // A later --no-audio still wins, like --audio.
+    let muted = parse_args_from(&[
+        "--audio-source=mic".to_owned(),
+        "--no-audio".to_owned(),
+    ])
+    .unwrap();
+    assert!(muted.no_audio);
+
+    // Audio-only mirror: no video stream, audio from the mic.
+    let audio_only =
+        parse_args_from(&["--no-video".to_owned(), "--audio".to_owned()]).unwrap();
+    assert!(audio_only.no_video);
+    assert!(!audio_only.no_audio);
+    let audio_only_mic = parse_args_from(&[
+        "--no-video".to_owned(),
+        "--audio-source=mic".to_owned(),
+    ])
+    .unwrap();
+    assert!(audio_only_mic.no_video);
+
+    // OTG never has a video stream: --no-video is redundant but accepted.
+    let otg = parse_args_from(&["--otg".to_owned(), "--no-video".to_owned()]).unwrap();
+    assert!(otg.otg && otg.no_video);
+}
+
+#[test]
+fn issue_12_mirror_rejects_unsupported_audio_sources_and_no_video_conflicts() {
+    let invalid_source =
+        parse_args_from(&["--audio-source=bogus".to_owned()]).unwrap_err();
+    assert!(invalid_source.contains("--audio-source"), "{invalid_source}");
+
+    // Playback capture needs MediaProjection, which the agent does not have.
+    for unsupported in ["--audio-source=output", "--audio-source=playback"] {
+        let error = parse_args_from(&[unsupported.to_owned()]).unwrap_err();
+        assert!(error.contains("mic"), "{unsupported}: {error}");
+    }
+
+    for args in [
+        vec!["--audio-source"],
+        // Audio-only needs something to forward.
+        vec!["--no-video"],
+        // Video-only options cannot be combined with --no-video.
+        vec!["--no-video", "--audio", "--record", "out.h264"],
+        vec!["--no-video", "--audio", "--display-id=1"],
+        vec!["--no-video", "--audio", "--new-display"],
+        vec!["--no-video", "--audio", "--video-source=camera"],
+        vec!["--no-video", "--audio", "--camera-facing=back"],
+    ] {
+        let owned: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        assert!(parse_args_from(&owned).is_err(), "{owned:?}");
+    }
+
+    let no_video_only = parse_args_from(&["--no-video".to_owned()]).unwrap_err();
+    assert!(no_video_only.contains("--no-video"), "{no_video_only}");
 }

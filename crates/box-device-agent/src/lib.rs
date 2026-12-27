@@ -60,6 +60,16 @@ pub trait ControlHandler {
     ) -> Result<(), String> {
         Err("UHID input is not supported by this agent".to_owned())
     }
+    /// Select the audio capture source (microphone or playback) before the audio socket connects.
+    fn set_audio_config(
+        &mut self,
+        _direction: box_proto::AudioDirection,
+        _codec: box_proto::AudioCodec,
+        _sample_rate: u32,
+        _channels: u8,
+    ) -> Result<(), String> {
+        Err("audio configuration is not supported by this agent".to_owned())
+    }
     fn find_ui_node(&mut self, query: &str) -> Result<String, String>;
     /// Act on the first node matching a selector; returns `(performed, node JSON)`.
     fn perform_ui_node(&mut self, _query: &str, _action: u32, _text: &str) -> Result<(bool, String), String> {
@@ -348,6 +358,15 @@ pub fn dispatch_control_msg(
             let _ = handler.uhid_input(kind, &report);
             Ok((None, false))
         }
+        ControlMsg::AudioConfig {
+            direction,
+            codec,
+            sample_rate,
+            channels,
+        } => {
+            handler.set_audio_config(direction, codec, sample_rate, channels)?;
+            Ok((Some(ControlMsg::Pong(0)), false))
+        }
         ControlMsg::UiTreeData(_)
         | ControlMsg::UiTreeBin(_)
         | ControlMsg::UiSnapshot(_)
@@ -358,7 +377,6 @@ pub fn dispatch_control_msg(
         | ControlMsg::OperationError(_)
         | ControlMsg::ShellOutput { .. }
         | ControlMsg::FrameData { .. }
-        | ControlMsg::AudioConfig { .. }
         | ControlMsg::DeviceClipboard { .. } => Ok((None, false)),
         ControlMsg::Shutdown => Ok((Some(ControlMsg::Pong(u64::MAX)), true)),
     }
@@ -409,7 +427,6 @@ fn needs_reply(msg: &ControlMsg) -> bool {
             | ControlMsg::OperationError(_)
             | ControlMsg::ShellOutput { .. }
             | ControlMsg::FrameData { .. }
-            | ControlMsg::AudioConfig { .. }
             | ControlMsg::DeviceClipboard { .. }
     )
 }
@@ -516,6 +533,9 @@ mod android_bridge {
 
     static VIDEO_STREAM: Mutex<Option<UnixStream>> = Mutex::new(None);
     static AUDIO_STREAM: Mutex<Option<UnixStream>> = Mutex::new(None);
+    /// Selected audio capture direction (`AudioDirection as u8`); mic (uplink) by default.
+    static AUDIO_DIRECTION: std::sync::atomic::AtomicU8 =
+        std::sync::atomic::AtomicU8::new(box_proto::AudioDirection::Uplink as u8);
 
     #[repr(C)]
     struct ANativeWindow {
@@ -1783,6 +1803,31 @@ mod android_bridge {
                 .input(kind, report)
         }
 
+        fn set_audio_config(
+            &mut self,
+            direction: box_proto::AudioDirection,
+            codec: box_proto::AudioCodec,
+            sample_rate: u32,
+            channels: u8,
+        ) -> Result<(), String> {
+            if codec != box_proto::AudioCodec::Pcm16 {
+                return Err(format!("unsupported audio codec {codec:?} (only pcm16)"));
+            }
+            if sample_rate != 48_000 || channels != 2 {
+                return Err(format!(
+                    "unsupported audio format {sample_rate} Hz / {channels} ch (expected 48000 Hz / 2 ch)"
+                ));
+            }
+            if direction == box_proto::AudioDirection::Downlink {
+                return Err(
+                    "audio output (playback) capture is not supported by this agent; use --audio-source=mic"
+                        .to_owned(),
+                );
+            }
+            AUDIO_DIRECTION.store(direction as u8, std::sync::atomic::Ordering::Release);
+            Ok(())
+        }
+
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             // Rust owns the warm reader, the scaling and the JPEG/PNG encode.
             ensure_warm_frame_reader(&mut self.env)
@@ -2544,6 +2589,12 @@ mod android_bridge {
 
     /// Capture the microphone with AAudio and stream PCM16 to the audio client.
     fn capture_audio() {
+        // Playback (downlink) capture is served by the Java audio path, not the mic.
+        if AUDIO_DIRECTION.load(std::sync::atomic::Ordering::Acquire)
+            != box_proto::AudioDirection::Uplink as u8
+        {
+            return;
+        }
         // SAFETY: handles are checked and released on every path.
         unsafe {
             let mut builder: *mut AAudioStreamBuilder = std::ptr::null_mut();
@@ -2701,6 +2752,8 @@ mod tests {
         uhid_events: Vec<(String, box_proto::HidDeviceKind, Vec<u8>)>,
         fail_uhid_create: bool,
         fail_uhid_input: bool,
+        audio_configs: Vec<(box_proto::AudioDirection, box_proto::AudioCodec, u32, u8)>,
+        fail_audio_config: bool,
     }
 
     impl ControlHandler for MockHandler {
@@ -2792,6 +2845,20 @@ mod tests {
             }
             self.uhid_events
                 .push(("input".to_owned(), kind, report.to_vec()));
+            Ok(())
+        }
+        fn set_audio_config(
+            &mut self,
+            direction: box_proto::AudioDirection,
+            codec: box_proto::AudioCodec,
+            sample_rate: u32,
+            channels: u8,
+        ) -> Result<(), String> {
+            if self.fail_audio_config {
+                return Err("mock audio config failure".to_owned());
+            }
+            self.audio_configs
+                .push((direction, codec, sample_rate, channels));
             Ok(())
         }
     }
@@ -3050,5 +3117,55 @@ mod tests {
         .unwrap();
         assert_eq!(reply, None);
         assert!(!shutdown);
+    }
+
+    #[test]
+    fn dispatches_audio_config_and_replies_pong() {
+        use box_proto::{AudioCodec, AudioDirection};
+
+        let mut handler = MockHandler::default();
+        let (reply, shutdown) = dispatch_control_msg(
+            ControlMsg::AudioConfig {
+                direction: AudioDirection::Uplink,
+                codec: AudioCodec::Pcm16,
+                sample_rate: 48_000,
+                channels: 2,
+            },
+            &mut handler,
+        )
+        .unwrap();
+        assert_eq!(reply, Some(ControlMsg::Pong(0)));
+        assert!(!shutdown);
+        assert_eq!(
+            handler.audio_configs,
+            vec![(AudioDirection::Uplink, AudioCodec::Pcm16, 48_000, 2)]
+        );
+        assert!(needs_reply(&ControlMsg::AudioConfig {
+            direction: AudioDirection::Uplink,
+            codec: AudioCodec::Pcm16,
+            sample_rate: 48_000,
+            channels: 2,
+        }));
+    }
+
+    #[test]
+    fn audio_config_errors_propagate() {
+        use box_proto::{AudioCodec, AudioDirection};
+
+        let mut handler = MockHandler {
+            fail_audio_config: true,
+            ..Default::default()
+        };
+        let error = dispatch_control_msg(
+            ControlMsg::AudioConfig {
+                direction: AudioDirection::Uplink,
+                codec: AudioCodec::Pcm16,
+                sample_rate: 48_000,
+                channels: 2,
+            },
+            &mut handler,
+        )
+        .unwrap_err();
+        assert_eq!(error, "mock audio config failure");
     }
 }

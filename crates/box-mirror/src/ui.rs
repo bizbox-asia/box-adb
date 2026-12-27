@@ -60,6 +60,46 @@ pub(crate) fn create_otg_window(opts: &MirrorArgs) -> Result<minifb::Window, Str
     Ok(window)
 }
 
+/// Height of the status area above the quick bar in audio-only mode.
+pub(crate) const AUDIO_STATUS_HEIGHT: usize = 80;
+
+/// Width of the audio-only control window.
+pub(crate) const AUDIO_WINDOW_WIDTH: usize = 450;
+
+/// Render one audio-only frame: a dark status area with the quick bar below it.
+/// Returns the pixels and the height of the status area (`video_h` for hit testing).
+pub(crate) fn audio_only_frame(width: usize, screen_is_off: bool) -> (Vec<u32>, usize) {
+    let mut buf = vec![0x0018_1C22u32; width * (AUDIO_STATUS_HEIGHT + BAR_HEIGHT)];
+    draw_quick_bar(&mut buf, width, AUDIO_STATUS_HEIGHT, screen_is_off);
+    (buf, AUDIO_STATUS_HEIGHT)
+}
+
+/// Create the small control window used when mirroring audio only (`--no-video`).
+pub(crate) fn create_audio_window(
+    opts: &MirrorArgs,
+    serial: &str,
+) -> Result<minifb::Window, String> {
+    let title = opts
+        .window_title
+        .clone()
+        .unwrap_or_else(|| {
+            format!("{serial} (box-mirror: audio only | Back | Home | Screen-Off | Shot)")
+        });
+    let mut window = Window::new(
+        &title,
+        AUDIO_WINDOW_WIDTH,
+        AUDIO_STATUS_HEIGHT + BAR_HEIGHT,
+        WindowOptions {
+            resize: false,
+            topmost: opts.always_on_top,
+            ..WindowOptions::default()
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    window.set_target_fps(opts.max_fps.unwrap_or(30).max(1));
+    Ok(window)
+}
+
 /// Create the mirror window with the configured title, size and FPS.
 pub(crate) fn create_window(opts: &MirrorArgs, serial: &str) -> Result<minifb::Window, String> {
     let title = opts

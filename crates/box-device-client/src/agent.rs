@@ -265,20 +265,29 @@ impl AgentBundle {
         &self,
         adb: &AdbClient,
         serial: &str,
+        video: bool,
         audio: bool,
         max_size: u32,
         video_config: &box_proto::MirrorVideoConfig,
     ) -> Result<MirrorSession, String> {
         let prefix = format!("box_adb_m_{}", next_suffix());
         let control = format!("{prefix}_c");
-        let video = format!("{prefix}_v");
+        let video_name = if video {
+            format!("{prefix}_v")
+        } else {
+            String::new()
+        };
         let audio_name = if audio {
             format!("{prefix}_a")
         } else {
             String::new()
         };
         let control_forward = forward(adb, serial, &control)?;
-        let video_forward = forward(adb, serial, &video)?;
+        let video_forward = if video {
+            Some(forward(adb, serial, &video_name)?)
+        } else {
+            None
+        };
         let audio_forward = if audio {
             Some(forward(adb, serial, &audio_name)?)
         } else {
@@ -290,7 +299,7 @@ impl AgentBundle {
             serial,
             &dex,
             &native,
-            [&control, &video, &audio_name],
+            [&control, &video_name, &audio_name],
             max_size,
             &video_config.encode(),
         )?;
@@ -400,7 +409,7 @@ pub struct MirrorSession {
     control: String,
     pid: u32,
     pub control_forward: ForwardLease,
-    pub video_forward: ForwardLease,
+    pub video_forward: Option<ForwardLease>,
     pub audio_forward: Option<ForwardLease>,
 }
 
@@ -544,5 +553,19 @@ app_process / unrelated.Server /data/local/tmp/libbox_agent.so other_ctrl 1280\n
             "'/data/local/tmp/libbox_agent.so' 'ctrl' 'vid' 'aud' 1280 </dev/null"
         ));
         assert!(!default.contains("''"));
+    }
+
+    #[test]
+    fn launch_command_passes_empty_sockets_when_streams_are_disabled() {
+        let command = super::launch_command(
+            "classes.dex",
+            "/data/local/tmp/libbox_agent.so",
+            ["ctrl", "", ""],
+            1280,
+            "",
+        );
+        assert!(command.contains(
+            "'/data/local/tmp/libbox_agent.so' 'ctrl' '' '' 1280 </dev/null"
+        ));
     }
 }

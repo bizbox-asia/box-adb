@@ -7,7 +7,8 @@ use std::thread;
 
 use box_adb::AdbClient;
 use box_proto::{
-    CameraFacing, HidDeviceKind, MirrorVideoConfig, NewDisplay, VideoSource, parse_video_size,
+    AudioDirection, CameraFacing, HidDeviceKind, MirrorVideoConfig, NewDisplay, VideoSource,
+    parse_video_size,
 };
 
 /// How keyboard, mouse and gamepad input reaches the device.
@@ -80,6 +81,44 @@ impl MirrorInputConfig {
     }
 }
 
+/// Where the forwarded device audio comes from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum AudioSource {
+    /// Microphone capture (the only source the device agent implements today).
+    #[default]
+    Mic,
+    /// Whole-device playback capture (needs MediaProjection on the device).
+    Output,
+}
+
+impl AudioSource {
+    pub(crate) fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim() {
+            "mic" => Ok(Self::Mic),
+            "output" | "playback" => Ok(Self::Output),
+            other => Err(format!(
+                "unsupported audio source {other:?} (expected mic, output or playback)"
+            )),
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Mic => "mic",
+            Self::Output => "output",
+        }
+    }
+
+    /// Direction sent to the device agent in [`box_proto::ControlMsg::AudioConfig`].
+    pub(crate) fn direction(self) -> AudioDirection {
+        match self {
+            Self::Mic => AudioDirection::Uplink,
+            Self::Output => AudioDirection::Downlink,
+        }
+    }
+}
+
+#[derive(Debug)]
 pub(crate) struct MirrorArgs {
     pub(crate) serial: Option<String>,
     pub(crate) screen_off: bool,
@@ -89,6 +128,8 @@ pub(crate) struct MirrorArgs {
     pub(crate) select_usb: bool,
     pub(crate) select_tcpip: bool,
     pub(crate) no_audio: bool,
+    pub(crate) audio_source: AudioSource,
+    pub(crate) no_video: bool,
     pub(crate) max_size: u16,
     pub(crate) max_fps: Option<usize>,
     pub(crate) window_title: Option<String>,
@@ -129,6 +170,32 @@ fn parse_new_display(raw: &str) -> Result<NewDisplay, String> {
 
 fn parse_input_mode(flag: &str, raw: &str) -> Result<InputMode, String> {
     InputMode::parse(raw).map_err(|error| format!("invalid value for {flag}: {raw} ({error})"))
+}
+
+fn parse_audio_source(raw: &str) -> Result<AudioSource, String> {
+    AudioSource::parse(raw).map_err(|error| format!("invalid value for --audio-source: {raw} ({error})"))
+}
+
+fn validate_audio_and_video(out: &MirrorArgs) -> Result<(), String> {
+    if out.audio_source == AudioSource::Output {
+        return Err(format!(
+            "--audio-source={} is not supported yet: box-mirror only captures the device microphone (use --audio-source=mic)",
+            out.audio_source.as_str()
+        ));
+    }
+    // OTG mode never opens a video stream, so --no-video is redundant there.
+    if out.no_video && !out.otg {
+        if out.no_audio {
+            return Err("--no-video requires audio (pass --audio or --audio-source=mic)".to_owned());
+        }
+        if out.record_path.is_some() {
+            return Err("--no-video cannot be used with --record".to_owned());
+        }
+        if out.video != MirrorVideoConfig::default() {
+            return Err("--no-video cannot be used with display or camera options".to_owned());
+        }
+    }
+    Ok(())
 }
 
 fn validate_input_modes(out: &MirrorArgs) -> Result<(), String> {
@@ -247,6 +314,8 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         select_usb: false,
         select_tcpip: false,
         no_audio: true,
+        audio_source: AudioSource::Mic,
+        no_video: false,
         max_size: 1280,
         max_fps: None,
         window_title: None,
@@ -300,6 +369,15 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             "--select-tcpip" | "-e" => out.select_tcpip = true,
             "--audio" => out.no_audio = false,
             "--no-audio" | "--no-audio-playback" => out.no_audio = true,
+            "--audio-source" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.audio_source = parse_audio_source(val)?;
+                out.no_audio = false;
+                i += 1;
+            }
+            "--no-video" => out.no_video = true,
             "--list-displays" => out.list_displays = true,
             "--new-display" => {
                 if let Some(val) = args.get(i + 1)
@@ -391,7 +469,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             }
             // Known scrcpy flags that take a value argument: consume their value so it cannot hijack `serial`.
             flag @ ("-b" | "--video-bit-rate" | "--bit-rate" | "--port" | "--tcpip" | "--crop"
-            | "--orientation" | "--audio-source") => {
+            | "--orientation") => {
                 eprintln!("box-mirror: warning: {flag} is not yet supported");
                 if i + 1 < args.len() && !args[i + 1].starts_with('-') {
                     i += 1;
@@ -402,8 +480,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
                 || s.starts_with("--port=")
                 || s.starts_with("--tcpip=")
                 || s.starts_with("--crop=")
-                || s.starts_with("--orientation=")
-                || s.starts_with("--audio-source=") =>
+                || s.starts_with("--orientation=") =>
             {
                 let flag = s.split('=').next().unwrap_or(s);
                 eprintln!("box-mirror: warning: {flag} is not yet supported");
@@ -456,6 +533,10 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
                     "--gamepad",
                     &s["--gamepad=".len()..],
                 )?);
+            }
+            s if s.starts_with("--audio-source=") => {
+                out.audio_source = parse_audio_source(&s["--audio-source=".len()..])?;
+                out.no_audio = false;
             }
             s if s.starts_with("-m") && s.len() > 2 => {
                 let raw = &s[2..];
@@ -533,6 +614,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             .unwrap_or(InputMode::Disabled),
     };
     validate_input_modes(&out)?;
+    validate_audio_and_video(&out)?;
     out.video.validate()?;
     Ok(out)
 }

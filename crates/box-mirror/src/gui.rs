@@ -73,6 +73,7 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             agent.start_mirror(
                 &adb,
                 &serial,
+                !opts.no_video,
                 !opts.no_audio,
                 u32::from(opts.max_size),
                 &opts.video,
@@ -97,10 +98,14 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let (ctrl_port, vid_port, aud_port) = match (&embedded, &legacy) {
         (Some(session), _) => (
             session.control_forward.port,
-            session.video_forward.port,
+            session.video_forward.as_ref().map(|lease| lease.port),
             session.audio_forward.as_ref().map(|lease| lease.port),
         ),
-        (_, Some((ctrl, video, audio))) => (ctrl.port, video.port, audio.as_ref().map(|lease| lease.port)),
+        (_, Some((ctrl, video, audio))) => (
+            ctrl.port,
+            (!opts.no_video).then_some(video.port),
+            audio.as_ref().map(|lease| lease.port),
+        ),
         _ => unreachable!("mirror startup selected a session"),
     };
 
@@ -121,20 +126,35 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             .map_err(|error| format!("create UHID {} device: {error}", kind.as_str()))?;
     }
 
+    // Tell the agent which audio source to capture before the audio socket connects.
+    if !opts.no_audio && embedded.is_some() {
+        ctrl.set_audio_config(
+            opts.audio_source.direction(),
+            box_proto::AudioCodec::Pcm16,
+            48_000,
+            2,
+        )
+        .map_err(|error| format!("configure device audio capture: {error}"))?;
+    }
+
     if opts.screen_off {
         let _ = ctrl.set_display_power(DisplayPowerMode::Off);
     }
 
     let mut vid_sock = None;
-    for _ in 0..30 {
-        if let Ok(s) = TcpStream::connect(("127.0.0.1", vid_port)) {
-            let _ = s.set_nodelay(true);
-            vid_sock = Some(s);
-            break;
+    if let Some(vid_port) = vid_port {
+        for _ in 0..30 {
+            if let Ok(s) = TcpStream::connect(("127.0.0.1", vid_port)) {
+                let _ = s.set_nodelay(true);
+                vid_sock = Some(s);
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
         }
-        thread::sleep(Duration::from_millis(100));
+        if vid_sock.is_none() {
+            return Err("timed out waiting for device-server video socket".to_owned());
+        }
     }
-    let vid_sock = vid_sock.ok_or_else(|| "timed out waiting for device-server video socket".to_owned())?;
 
     if let Some(aport) = aud_port {
         crate::audio::spawn_audio_thread(aport);
@@ -153,15 +173,17 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     };
 
     let mailbox = Arc::new(gpu::LatestFrameMailbox::new());
-    let _ = vid_sock.set_read_timeout(Some(Duration::from_secs(2)));
-    cleanup.video_join = Some(crate::stream::spawn_video_reader(
-        vid_port,
-        vid_sock,
-        Arc::clone(&mailbox),
-        box_proto::shm::shm_frame_path(&serial),
-        Arc::clone(&stop_flag),
-        record_file,
-    ));
+    if let (Some(vid_port), Some(vid_sock)) = (vid_port, vid_sock) {
+        let _ = vid_sock.set_read_timeout(Some(Duration::from_secs(2)));
+        cleanup.video_join = Some(crate::stream::spawn_video_reader(
+            vid_port,
+            vid_sock,
+            Arc::clone(&mailbox),
+            box_proto::shm::shm_frame_path(&serial),
+            Arc::clone(&stop_flag),
+            record_file,
+        ));
+    }
 
     let (phys_w, phys_h) = if let Some((width, height)) = opts
         .video
@@ -173,7 +195,11 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     } else {
         query_wm_size(&adb, &serial, opts.video.display_id)
     };
-    let mut window = crate::ui::create_window(&opts, &serial)?;
+    let mut window = if opts.no_video {
+        crate::ui::create_audio_window(&opts, &serial)?
+    } else {
+        crate::ui::create_window(&opts, &serial)?
+    };
 
     let mut keymap_state = crate::keymap::load_keymap(opts.keymap_path.as_deref())?;
     let mut state = crate::event::LoopState::new(opts.screen_off);
@@ -182,33 +208,54 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let mut render_buf: Vec<u32> = vec![0u32; 720 * (1560 + BAR_HEIGHT)];
     let mut cur_vid_size = (720usize, 1560usize);
     while window.is_open() {
-        let cur_gen = mailbox.generation();
-        if cur_gen != last_gen || state.is_screen_off != last_screen_off {
-            let mut updated = state.is_screen_off != last_screen_off && !render_buf.is_empty();
-            if let Some((gen_id, gpu::FrameSurface::CpuArgb { width: w, height: h, mut pixels })) =
-                mailbox.take_latest()
-                && pixels.len() == w * h
-            {
-                cur_vid_size = (w, h);
-                pixels.resize(w * (h + BAR_HEIGHT), 0);
-                render_buf = pixels;
-                last_gen = gen_id;
-                updated = true;
-            }
-            if updated {
-                let (w, h) = cur_vid_size;
-                draw_quick_bar(&mut render_buf, w, h, state.is_screen_off);
-                let _ = window.update_with_buffer(&render_buf, w, h + BAR_HEIGHT);
-                last_screen_off = state.is_screen_off;
+        if opts.no_video {
+            let (frame, video_h) =
+                crate::ui::audio_only_frame(crate::ui::AUDIO_WINDOW_WIDTH, state.is_screen_off);
+            let _ = window.update_with_buffer(
+                &frame,
+                crate::ui::AUDIO_WINDOW_WIDTH,
+                video_h + BAR_HEIGHT,
+            );
+        } else {
+            let cur_gen = mailbox.generation();
+            if cur_gen != last_gen || state.is_screen_off != last_screen_off {
+                let mut updated = state.is_screen_off != last_screen_off && !render_buf.is_empty();
+                if let Some((gen_id, gpu::FrameSurface::CpuArgb { width: w, height: h, mut pixels })) =
+                    mailbox.take_latest()
+                    && pixels.len() == w * h
+                {
+                    cur_vid_size = (w, h);
+                    pixels.resize(w * (h + BAR_HEIGHT), 0);
+                    render_buf = pixels;
+                    last_gen = gen_id;
+                    updated = true;
+                }
+                if updated {
+                    let (w, h) = cur_vid_size;
+                    draw_quick_bar(&mut render_buf, w, h, state.is_screen_off);
+                    let _ = window.update_with_buffer(&render_buf, w, h + BAR_HEIGHT);
+                    last_screen_off = state.is_screen_off;
+                } else {
+                    window.update();
+                }
             } else {
                 window.update();
             }
-        } else {
-            window.update();
         }
         let (cur_vid_w, cur_vid_h) = cur_vid_size;
-        let video_frac = cur_vid_h as f32 / (cur_vid_h + BAR_HEIGHT).max(1) as f32;
-        let (eff_w, eff_h) = if cur_vid_w > cur_vid_h && phys_w < phys_h {
+        let (video_h, video_frac) = if opts.no_video {
+            let total = crate::ui::AUDIO_STATUS_HEIGHT + BAR_HEIGHT;
+            (
+                crate::ui::AUDIO_STATUS_HEIGHT,
+                crate::ui::AUDIO_STATUS_HEIGHT as f32 / total.max(1) as f32,
+            )
+        } else {
+            (
+                cur_vid_h,
+                cur_vid_h as f32 / (cur_vid_h + BAR_HEIGHT).max(1) as f32,
+            )
+        };
+        let (eff_w, eff_h) = if !opts.no_video && cur_vid_w > cur_vid_h && phys_w < phys_h {
             (phys_h, phys_w)
         } else {
             (phys_w, phys_h)
@@ -224,7 +271,7 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             eff_w,
             eff_h,
             video_frac,
-            cur_vid_h,
+            video_h,
             &mut state,
         ) {
             break;

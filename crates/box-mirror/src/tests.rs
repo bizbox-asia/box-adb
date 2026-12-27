@@ -346,3 +346,23 @@ fn t13_09_and_t13_10_avcc_empty_boundary_and_recovery() {
     // Decoder remains usable after empty input error
     assert_eq!(dec.decode(&no_sc), Err(-3));
 }
+
+#[test]
+fn issue_12_audio_only_frame_draws_the_quick_bar() {
+    use crate::input::BAR_HEIGHT;
+    use crate::ui::{AUDIO_STATUS_HEIGHT, audio_only_frame};
+
+    let width = 450;
+    let (buf, video_h) = audio_only_frame(width, false);
+    assert_eq!(video_h, AUDIO_STATUS_HEIGHT);
+    assert_eq!(buf.len(), width * (AUDIO_STATUS_HEIGHT + BAR_HEIGHT));
+
+    // The status area stays dark, the quick bar is drawn below it.
+    assert_eq!(buf[0], 0x0018_1C22);
+    assert_eq!(buf[AUDIO_STATUS_HEIGHT * width], 0x004C_566A);
+
+    // Hits in the bar reach the quick actions, hits above it do not.
+    let total = AUDIO_STATUS_HEIGHT + BAR_HEIGHT;
+    assert_eq!(quick_bar_hit_test(0.10, 0.99, total), Some(QuickAction::Back));
+    assert_eq!(quick_bar_hit_test(0.10, 0.10, total), None);
+}

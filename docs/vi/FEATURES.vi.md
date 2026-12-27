@@ -88,7 +88,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Chế độ OTG và input UHID (`--otg`, `--keyboard=uhid`, `--mouse=uhid`, `--gamepad`)
 - [x] ✅ Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`)
 - [x] ✅ Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`)
-- [ ] ⬜ Nguồn audio (`--audio-source=mic`, `--no-video`, chỉ audio)
+- [x] ✅ Nguồn audio (`--audio-source=mic`, `--no-video`, chỉ audio)
 - [ ] ⬜ `--start-app`
 - [ ] ⬜ Tuỳ chọn vòng đời (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
 - [ ] ⬜ Tuỳ chọn clipboard autosync (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
@@ -133,7 +133,7 @@ Xếp theo giá trị với dự án này, không theo độ phổ biến upstre
 | 5 | `--otg` + input UHID (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Điều khiển không cần adb/debugging; dùng được trên máy bị khoá | ✅ | **P2** | M | Thấp |
 | 6 | Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Rất hợp cho Fold/tablet và tự động hoá headless | ✅ | **P2** | M | Trung bình |
 | 7 | Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`) | scrcpy | Thu nội dung cho creator; tái dùng pipeline GetFrame | ✅ | **P2** | M | Thấp |
-| 8 | Nguồn audio (`--audio-source=mic`, `--no-video`) | scrcpy | Thu giọng nói và phiên chỉ audio | ⬜ | **P3** | M | Thấp |
+| 8 | Nguồn audio (`--audio-source=mic`, `--no-video`) | scrcpy | Thu giọng nói và phiên chỉ audio | ✅ | **P3** | M | Thấp |
 | 9 | `--start-app` + vòng đời (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`) | scrcpy | Làm phiên mirror tất định khi chạy script | ⬜ | **P3** | S | Thấp |
 | 10 | Headless / streaming: `--no-window`, `--print-fps`, `--v4l2-sink` (Linux), tuỳ chọn codec/bitrate | scrcpy | Ghi hình và dùng webcam không cần GUI | ⬜ | **P3** | M | Thấp |
 
