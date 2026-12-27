@@ -533,3 +533,18 @@ fn issue_9_uhid_control_messages_roundtrip() {
         Err(ProtoError::Truncated)
     );
 }
+
+#[test]
+fn issue_13_resolve_app_messages_roundtrip() {
+    for msg in [
+        ControlMsg::ResolveApp {
+            name: "?firefox".to_owned(),
+        },
+        ControlMsg::AppResolved {
+            package: "org.mozilla.firefox".to_owned(),
+        },
+    ] {
+        let frame = msg.encode_frame().unwrap();
+        assert_eq!(ControlMsg::decode_frame(&frame).unwrap(), msg);
+    }
+}

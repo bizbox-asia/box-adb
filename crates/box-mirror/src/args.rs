@@ -118,6 +118,39 @@ impl AudioSource {
     }
 }
 
+/// App to start once the mirror session is up (`--start-app`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StartApp {
+    /// Package name, or app-name prefix when `by_name`.
+    pub(crate) name: String,
+    /// `+` prefix: force-stop the app before starting it.
+    pub(crate) force_stop: bool,
+    /// `?` prefix: match the name against installed app labels.
+    pub(crate) by_name: bool,
+}
+
+impl StartApp {
+    pub(crate) fn parse(raw: &str) -> Result<Self, String> {
+        let mut rest = raw.trim();
+        let force_stop = rest.starts_with('+');
+        if force_stop {
+            rest = &rest[1..];
+        }
+        let by_name = rest.starts_with('?');
+        if by_name {
+            rest = &rest[1..];
+        }
+        if rest.is_empty() {
+            return Err("--start-app requires a package name or '?app-name'".to_owned());
+        }
+        Ok(Self {
+            name: rest.to_owned(),
+            force_stop,
+            by_name,
+        })
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct MirrorArgs {
     pub(crate) serial: Option<String>,
@@ -139,6 +172,7 @@ pub(crate) struct MirrorArgs {
     pub(crate) video: MirrorVideoConfig,
     pub(crate) otg: bool,
     pub(crate) input: MirrorInputConfig,
+    pub(crate) start_app: Option<StartApp>,
 }
 
 fn parse_display_id(raw: &str) -> Result<i32, String> {
@@ -236,6 +270,9 @@ fn validate_input_modes(out: &MirrorArgs) -> Result<(), String> {
                     .to_owned(),
             );
         }
+        if out.start_app.is_some() {
+            return Err("--otg cannot be used with --start-app".to_owned());
+        }
     } else {
         for (flag, mode) in [
             ("--keyboard", out.input.keyboard),
@@ -325,6 +362,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         video: MirrorVideoConfig::default(),
         otg: false,
         input: MirrorInputConfig::default(),
+        start_app: None,
     };
     let mut keyboard: Option<InputMode> = None;
     let mut mouse: Option<InputMode> = None;
@@ -378,6 +416,13 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
                 i += 1;
             }
             "--no-video" => out.no_video = true,
+            "--start-app" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {cur}"))?;
+                out.start_app = Some(StartApp::parse(val)?);
+                i += 1;
+            }
             "--list-displays" => out.list_displays = true,
             "--new-display" => {
                 if let Some(val) = args.get(i + 1)
@@ -537,6 +582,9 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             s if s.starts_with("--audio-source=") => {
                 out.audio_source = parse_audio_source(&s["--audio-source=".len()..])?;
                 out.no_audio = false;
+            }
+            s if s.starts_with("--start-app=") => {
+                out.start_app = Some(StartApp::parse(&s["--start-app=".len()..])?);
             }
             s if s.starts_with("-m") && s.len() > 2 => {
                 let raw = &s[2..];

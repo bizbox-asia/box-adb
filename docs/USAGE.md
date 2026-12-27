@@ -625,6 +625,8 @@ box-adb mirror -s pixel5 --otg
 box-adb mirror -s pixel5 --otg --gamepad=aoa
 box-adb mirror -s pixel5 --audio-source=mic
 box-adb mirror -s pixel5 --no-video --audio
+box-adb mirror -s pixel5 --start-app=com.android.chrome
+box-adb mirror -s pixel5 --start-app=?chrome
 
 # Direct box-mirror binary (same functionality)
 box-mirror -s pixel5 -m 1024
@@ -647,6 +649,7 @@ box-mirror -s pixel5 -m 1024
 | `--audio` | Enable audio capture | off (audio is **off** by default) |
 | `--audio-source mic\|output` | Select the audio capture source; `mic` forwards the device microphone (also enables audio), `output`/`playback` is not supported yet | `mic` |
 | `--no-video` | Audio-only session: no video stream, small control window (requires `--audio`) | off |
+| `--start-app <name>` | Start an app when the session opens: a package name, or `?name` to match the app name; `+` prefix force-stops it first | — |
 | `--no-audio`, `--no-audio-playback` | Keep audio off (overrides an earlier `--audio`) | off |
 | `-m`, `--max-size <px>` | Maximum video dimension | `1280` |
 | `--max-fps <fps>` | FPS limit | — |
@@ -669,6 +672,8 @@ Short flags can be combined: `-Swt` = `-S -w -t`; `-s<target>`, `-m1280`, `-rout
 OTG mode (`--otg`) skips adb and video entirely: it opens the selected USB device, switches it to Android Open Accessory (AOA v2), registers the requested HID devices (keyboard, mouse, gamepad) and forwards input from a small capture window. In OTG mode only `aoa` and `disabled` input modes are accepted, and `--audio`, `--record`, `--list-displays`, display/camera options and screen flags are rejected. AOA input modes outside `--otg` are rejected too. `--keyboard`/`--mouse`/`--gamepad` must be passed as a separate value or with `=`.
 
 Audio (`--audio`) forwards 48 kHz stereo PCM from the device. `--audio-source=mic` captures the device microphone (the only source the device agent implements); `--audio-source=output`/`playback` (whole-device playback capture) is rejected because it needs a `MediaProjection` the agent does not have. `--no-video --audio` runs an audio-only session with a small control window (quick bar + shortcuts, no video stream); video-only options (`--record`, display/camera flags) are rejected in that mode.
+
+`--start-app` launches an app once the mirror session is up (on the primary display): pass a package name (`com.android.chrome`), or `?name` to match an installed app by name prefix, case-insensitive (`?chrome`; requires the embedded box-adb agent). A `+` prefix force-stops the app first (`+?chrome`). It cannot be combined with `--otg`.
 
 Recognized but **not yet supported** `scrcpy` flags (warning printed and ignored): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (and their `--flag=value` forms).
 

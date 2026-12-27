@@ -443,3 +443,57 @@ fn issue_12_mirror_rejects_unsupported_audio_sources_and_no_video_conflicts() {
     let no_video_only = parse_args_from(&["--no-video".to_owned()]).unwrap_err();
     assert!(no_video_only.contains("--no-video"), "{no_video_only}");
 }
+
+#[test]
+fn issue_13_mirror_parses_start_app_package_and_name() {
+    use crate::args::StartApp;
+
+    let plain = parse_args_from(&["--start-app=com.android.chrome".to_owned()]).unwrap();
+    assert_eq!(
+        plain.start_app,
+        Some(StartApp {
+            name: "com.android.chrome".to_owned(),
+            force_stop: false,
+            by_name: false,
+        })
+    );
+
+    let spaced =
+        parse_args_from(&["--start-app".to_owned(), "com.android.chrome".to_owned()]).unwrap();
+    assert_eq!(
+        spaced.start_app.as_ref().map(|app| app.name.as_str()),
+        Some("com.android.chrome")
+    );
+
+    let force = parse_args_from(&["--start-app=+com.android.chrome".to_owned()]).unwrap();
+    let spec = force.start_app.unwrap();
+    assert!(spec.force_stop && !spec.by_name);
+    assert_eq!(spec.name, "com.android.chrome");
+
+    let by_name = parse_args_from(&["--start-app=?chrome".to_owned()]).unwrap();
+    let spec = by_name.start_app.unwrap();
+    assert!(spec.by_name && !spec.force_stop);
+    assert_eq!(spec.name, "chrome");
+
+    let both = parse_args_from(&["--start-app=+?chrome".to_owned()]).unwrap();
+    let spec = both.start_app.unwrap();
+    assert!(spec.by_name && spec.force_stop);
+    assert_eq!(spec.name, "chrome");
+
+    assert_eq!(parse_args_from(&[]).unwrap().start_app, None);
+}
+
+#[test]
+fn issue_13_mirror_rejects_invalid_start_app() {
+    for args in [
+        vec!["--start-app"],
+        vec!["--start-app="],
+        vec!["--start-app=+"],
+        vec!["--start-app=?"],
+        vec!["--start-app=+?"],
+        vec!["--otg", "--start-app=com.android.chrome"],
+    ] {
+        let owned: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        assert!(parse_args_from(&owned).is_err(), "{owned:?}");
+    }
+}

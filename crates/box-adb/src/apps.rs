@@ -156,4 +156,10 @@ impl AdbClient {
             &format!("monkey -p {package} -c android.intent.category.LAUNCHER 1"),
         )
     }
+
+    /// Force-stop an app by package name (`am force-stop`).
+    pub fn force_stop_app(&self, serial: &str, package: &str) -> Result<String, AdbError> {
+        validate_android_package(package)?;
+        self.shell(serial, &format!("am force-stop {package}"))
+    }
 }

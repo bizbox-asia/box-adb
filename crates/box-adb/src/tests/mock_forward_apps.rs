@@ -34,6 +34,7 @@ fn t16_21_fresh_forward_owns_only_the_adb_allocated_port() {
 fn high_fix_validates_package_logcat_filter_and_reverse() {
     let client = AdbClient::new("127.0.0.1:1").unwrap();
     assert!(client.launch_app("SER", "com.foo;id").is_err());
+    assert!(client.force_stop_app("SER", "com.foo;id").is_err());
     assert!(client.uninstall_app("SER", "com.foo;id", false, true).is_err());
     assert!(client.reverse("SER", "tcp:8080;evil", "tcp:8080").is_err());
     assert!(sanitize_logcat_filter("*:E;rm -rf /").is_err());

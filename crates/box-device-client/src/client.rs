@@ -178,6 +178,16 @@ impl RemoteClient {
         }
     }
 
+    /// Resolve an installed app to its package name (`?` prefix matches the app name).
+    pub fn resolve_app(&mut self, name: &str) -> Result<String, RemoteError> {
+        match self.send(&ControlMsg::ResolveApp {
+            name: name.to_owned(),
+        })? {
+            ControlMsg::AppResolved { package } => Ok(package),
+            _ => Err(RemoteError::Proto(ProtoError::UnknownTag(0))),
+        }
+    }
+
     pub fn set_clipboard(&mut self, text: &str, paste: bool) -> Result<(), RemoteError> {
         self.send(&ControlMsg::SetClipboard {
             text: text.to_owned(),

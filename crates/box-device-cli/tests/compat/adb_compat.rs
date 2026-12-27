@@ -208,6 +208,7 @@ fn mirror_help_documents_display_and_camera_flags() {
         "--gamepad",
         "--audio-source",
         "--no-video",
+        "--start-app",
     ] {
         assert!(
             stdout.contains(flag),
@@ -228,6 +229,8 @@ fn mirror_rejects_invalid_input_modes_before_connecting() {
         (&["--audio-source=bogus"][..], "--audio-source"),
         (&["--audio-source=output"][..], "mic"),
         (&["--no-video"][..], "requires audio"),
+        (&["--start-app"][..], "missing value"),
+        (&["--otg", "--start-app=com.android.chrome"][..], "--start-app"),
     ] {
         let output = Command::new(BOX)
             .args(["mirror"])

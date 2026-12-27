@@ -276,6 +276,14 @@ impl ControlMsg {
                 body.extend_from_slice(&len.to_be_bytes());
                 body.extend_from_slice(report);
             }
+            Self::ResolveApp { name } => {
+                body.push(0x26);
+                push_str(body, name)?;
+            }
+            Self::AppResolved { package } => {
+                body.push(0x27);
+                push_str(body, package)?;
+            }
             Self::Shutdown => {
                 body.push(0xFF);
             }
@@ -288,4 +296,13 @@ impl ControlMsg {
         frame[4..8].copy_from_slice(&(body_len as u32).to_be_bytes());
         Ok(frame)
     }
+}
+
+/// Append a length-prefixed UTF-8 string to a frame body.
+fn push_str(body: &mut Vec<u8>, value: &str) -> Result<(), ProtoError> {
+    let bytes = value.as_bytes();
+    let len = u32::try_from(bytes.len()).map_err(|_| ProtoError::Oversized(bytes.len()))?;
+    body.extend_from_slice(&len.to_be_bytes());
+    body.extend_from_slice(bytes);
+    Ok(())
 }

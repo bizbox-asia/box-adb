@@ -70,6 +70,10 @@ pub trait ControlHandler {
     ) -> Result<(), String> {
         Err("audio configuration is not supported by this agent".to_owned())
     }
+    /// Resolve an installed app to its package name (`?` prefix matches the app name).
+    fn resolve_app(&mut self, _name: &str) -> Result<String, String> {
+        Err("app resolution is not supported by this agent".to_owned())
+    }
     fn find_ui_node(&mut self, query: &str) -> Result<String, String>;
     /// Act on the first node matching a selector; returns `(performed, node JSON)`.
     fn perform_ui_node(&mut self, _query: &str, _action: u32, _text: &str) -> Result<(bool, String), String> {
@@ -367,6 +371,10 @@ pub fn dispatch_control_msg(
             handler.set_audio_config(direction, codec, sample_rate, channels)?;
             Ok((Some(ControlMsg::Pong(0)), false))
         }
+        ControlMsg::ResolveApp { name } => {
+            let package = handler.resolve_app(&name)?;
+            Ok((Some(ControlMsg::AppResolved { package }), false))
+        }
         ControlMsg::UiTreeData(_)
         | ControlMsg::UiTreeBin(_)
         | ControlMsg::UiSnapshot(_)
@@ -377,6 +385,7 @@ pub fn dispatch_control_msg(
         | ControlMsg::OperationError(_)
         | ControlMsg::ShellOutput { .. }
         | ControlMsg::FrameData { .. }
+        | ControlMsg::AppResolved { .. }
         | ControlMsg::DeviceClipboard { .. } => Ok((None, false)),
         ControlMsg::Shutdown => Ok((Some(ControlMsg::Pong(u64::MAX)), true)),
     }
@@ -427,6 +436,7 @@ fn needs_reply(msg: &ControlMsg) -> bool {
             | ControlMsg::OperationError(_)
             | ControlMsg::ShellOutput { .. }
             | ControlMsg::FrameData { .. }
+            | ControlMsg::AppResolved { .. }
             | ControlMsg::DeviceClipboard { .. }
     )
 }
@@ -1828,6 +1838,44 @@ mod android_bridge {
             Ok(())
         }
 
+        fn resolve_app(&mut self, name: &str) -> Result<String, String> {
+            let class = self
+                .env
+                .find_class("com/bizbox/boxagent/Server")
+                .map_err(|error| format!("Server class: {error}"))?;
+            let method = self
+                .env
+                .get_static_method_id(
+                    &class,
+                    "resolveAppName",
+                    "(Ljava/lang/String;)Ljava/lang/String;",
+                )
+                .map_err(|error| format!("Server.resolveAppName lookup: {error}"))?;
+            let jname = self
+                .env
+                .new_string(name)
+                .map_err(|error| format!("resolveAppName argument: {error}"))?;
+            let value = unsafe {
+                self.env.call_static_method_unchecked(
+                    &class,
+                    method,
+                    ReturnType::Object,
+                    &[JValue::Object(&jname).as_jni()],
+                )
+            }
+            .map_err(|error| format!("Server.resolveAppName: {error}"))?
+            .l()
+            .map_err(|error| format!("Server.resolveAppName value: {error}"))?;
+            if value.is_null() {
+                return Err(format!("no installed app matches '{name}'"));
+            }
+            let value = JString::from(value);
+            self.env
+                .get_string(&value)
+                .map(|text| text.into())
+                .map_err(|error| format!("Server.resolveAppName text: {error}"))
+        }
+
         fn get_frame(&mut self, max_size: u16, format: FrameFormat, quality: u8) -> Result<(u16, u16, Vec<u8>), String> {
             // Rust owns the warm reader, the scaling and the JPEG/PNG encode.
             ensure_warm_frame_reader(&mut self.env)
@@ -2754,6 +2802,8 @@ mod tests {
         fail_uhid_input: bool,
         audio_configs: Vec<(box_proto::AudioDirection, box_proto::AudioCodec, u32, u8)>,
         fail_audio_config: bool,
+        resolved_apps: Vec<String>,
+        fail_resolve_app: bool,
     }
 
     impl ControlHandler for MockHandler {
@@ -2860,6 +2910,13 @@ mod tests {
             self.audio_configs
                 .push((direction, codec, sample_rate, channels));
             Ok(())
+        }
+        fn resolve_app(&mut self, name: &str) -> Result<String, String> {
+            if self.fail_resolve_app {
+                return Err("mock resolve app failure".to_owned());
+            }
+            self.resolved_apps.push(name.to_owned());
+            Ok(format!("mock:{name}"))
         }
     }
 
@@ -3167,5 +3224,47 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error, "mock audio config failure");
+    }
+
+    #[test]
+    fn dispatches_resolve_app_and_replies_with_package() {
+        let mut handler = MockHandler::default();
+        let (reply, shutdown) = dispatch_control_msg(
+            ControlMsg::ResolveApp {
+                name: "?firefox".to_owned(),
+            },
+            &mut handler,
+        )
+        .unwrap();
+        assert_eq!(
+            reply,
+            Some(ControlMsg::AppResolved {
+                package: "mock:?firefox".to_owned()
+            })
+        );
+        assert!(!shutdown);
+        assert_eq!(handler.resolved_apps, vec!["?firefox".to_owned()]);
+        assert!(needs_reply(&ControlMsg::ResolveApp {
+            name: "?firefox".to_owned()
+        }));
+        assert!(!needs_reply(&ControlMsg::AppResolved {
+            package: "p".to_owned()
+        }));
+    }
+
+    #[test]
+    fn resolve_app_errors_propagate() {
+        let mut handler = MockHandler {
+            fail_resolve_app: true,
+            ..Default::default()
+        };
+        let error = dispatch_control_msg(
+            ControlMsg::ResolveApp {
+                name: "?nope".to_owned(),
+            },
+            &mut handler,
+        )
+        .unwrap_err();
+        assert_eq!(error, "mock resolve app failure");
     }
 }

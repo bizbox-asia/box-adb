@@ -351,6 +351,16 @@ impl ControlMsg {
                 let report = read_prefixed_slice(body, 2)?.to_vec();
                 Ok(Self::UhidInput { kind, report })
             }
+            0x26 => Ok(Self::ResolveApp {
+                name: std::str::from_utf8(read_prefixed_slice(body, 1)?)
+                    .map_err(|_| ProtoError::InvalidUtf8)?
+                    .to_owned(),
+            }),
+            0x27 => Ok(Self::AppResolved {
+                package: std::str::from_utf8(read_prefixed_slice(body, 1)?)
+                    .map_err(|_| ProtoError::InvalidUtf8)?
+                    .to_owned(),
+            }),
             0xFF => Ok(Self::Shutdown),
             other => Err(ProtoError::UnknownTag(other)),
         }

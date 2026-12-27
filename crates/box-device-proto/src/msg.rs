@@ -136,6 +136,10 @@ pub enum ControlMsg {
     UhidDestroy { kind: HidDeviceKind },
     /// Fire-and-forget HID input report for a virtual HID device.
     UhidInput { kind: HidDeviceKind, report: Vec<u8> },
+    /// Resolve an installed app to its package name (`?` prefix matches the app name).
+    ResolveApp { name: String },
+    /// Reply to [`ControlMsg::ResolveApp`].
+    AppResolved { package: String },
     OperationError(String),
     Shutdown,
 }

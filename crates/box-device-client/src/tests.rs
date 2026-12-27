@@ -178,3 +178,37 @@ fn issue_12_audio_config_roundtrip() {
         }
     );
 }
+
+#[test]
+fn issue_13_resolve_app_roundtrip() {
+    fn read_msg(sock: &mut std::net::TcpStream) -> ControlMsg {
+        let mut hdr = [0u8; 8];
+        sock.read_exact(&mut hdr).unwrap();
+        let len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+        let mut frame = hdr.to_vec();
+        frame.resize(8 + len, 0);
+        sock.read_exact(&mut frame[8..]).unwrap();
+        ControlMsg::decode_frame(&frame).unwrap()
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let request = read_msg(&mut sock);
+        let reply = ControlMsg::AppResolved {
+            package: "org.mozilla.firefox".to_owned(),
+        };
+        sock.write_all(&reply.encode_frame().unwrap()).unwrap();
+        request
+    });
+
+    let mut client = RemoteClient::connect(addr).unwrap();
+    assert_eq!(client.resolve_app("?firefox").unwrap(), "org.mozilla.firefox");
+    assert_eq!(
+        srv.join().unwrap(),
+        ControlMsg::ResolveApp {
+            name: "?firefox".to_owned()
+        }
+    );
+}

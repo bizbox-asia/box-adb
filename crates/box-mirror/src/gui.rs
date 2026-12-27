@@ -84,6 +84,9 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     if !uhid_devices.is_empty() && embedded.is_none() {
         return Err("UHID input requires the embedded box-adb agent".to_owned());
     }
+    if opts.start_app.as_ref().is_some_and(|start| start.by_name) && embedded.is_none() {
+        return Err("--start-app=?name requires the embedded box-adb agent".to_owned());
+    }
     let legacy = if embedded.is_none() {
         if opts.video != box_proto::MirrorVideoConfig::default() {
             return Err(
@@ -135,6 +138,31 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
             2,
         )
         .map_err(|error| format!("configure device audio capture: {error}"))?;
+    }
+
+    if let Some(start) = &opts.start_app {
+        let package = if start.by_name {
+            ctrl.resolve_app(&start.name).map_err(|error| {
+                format!(
+                    "resolve app name '{}' (name lookup requires the embedded box-adb agent): {error}",
+                    start.name
+                )
+            })?
+        } else {
+            start.name.clone()
+        };
+        if start.force_stop {
+            adb.force_stop_app(&serial, &package)
+                .map_err(|error| format!("force-stop {package}: {error}"))?;
+        }
+        let output = adb
+            .launch_app(&serial, &package)
+            .map_err(|error| format!("start app {package}: {error}"))?;
+        let output = output.trim();
+        if output.contains("No activities found") || output.contains("monkey aborted") {
+            return Err(format!("start app {package}: {output}"));
+        }
+        eprintln!("box-mirror: started {package}");
     }
 
     if opts.screen_off {

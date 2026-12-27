@@ -625,6 +625,8 @@ box-adb mirror -s pixel5 --otg
 box-adb mirror -s pixel5 --otg --gamepad=aoa
 box-adb mirror -s pixel5 --audio-source=mic
 box-adb mirror -s pixel5 --no-video --audio
+box-adb mirror -s pixel5 --start-app=com.android.chrome
+box-adb mirror -s pixel5 --start-app=?chrome
 
 # Gọi trực tiếp binary box-mirror (cùng chức năng)
 box-mirror -s pixel5 -m 1024
@@ -647,6 +649,7 @@ box-mirror -s pixel5 -m 1024
 | `--audio` | Bật thu âm thanh | tắt (audio **off** mặc định) |
 | `--audio-source mic\|output` | Chọn nguồn thu audio; `mic` thu micro thiết bị (đồng thời bật audio), `output`/`playback` chưa hỗ trợ | `mic` |
 | `--no-video` | Phiên chỉ audio: không có luồng video, cửa sổ điều khiển nhỏ (cần `--audio`) | tắt |
+| `--start-app <name>` | Mở app khi phiên bắt đầu: tên package, hoặc `?name` để khớp tên app; tiền tố `+` force-stop app trước | — |
 | `--no-audio`, `--no-audio-playback` | Giữ tắt audio (ghi đè `--audio` trước đó) | tắt |
 | `-m`, `--max-size <px>` | Kích thước cạnh dài tối đa của video | `1280` |
 | `--max-fps <fps>` | Giới hạn FPS | — |
@@ -669,6 +672,8 @@ Có thể ghép cờ ngắn: `-Swt` = `-S -w -t`; `-s<target>`, `-m1280`, `-rout
 Chế độ OTG (`--otg`) bỏ hẳn adb và video: mở thiết bị USB được chọn, chuyển sang Android Open Accessory (AOA v2), đăng ký các HID device cần thiết (bàn phím, chuột, gamepad) và chuyển input từ một cửa sổ capture nhỏ. Ở chế độ OTG chỉ nhận mode `aoa` và `disabled`, đồng thời từ chối `--audio`, `--record`, `--list-displays`, tuỳ chọn display/camera và các cờ màn hình. Mode `aoa` ngoài `--otg` cũng bị từ chối. `--keyboard`/`--mouse`/`--gamepad` phải truyền giá trị tách rời hoặc dạng `=`.
 
 Audio (`--audio`) truyền PCM stereo 48 kHz từ thiết bị. `--audio-source=mic` thu micro thiết bị (nguồn duy nhất agent hỗ trợ); `--audio-source=output`/`playback` (thu toàn bộ audio phát ra) bị từ chối vì cần `MediaProjection` mà agent không có. `--no-video --audio` chạy phiên chỉ audio với cửa sổ điều khiển nhỏ (quick bar + phím tắt, không có luồng video); các tuỳ chọn chỉ dành cho video (`--record`, cờ display/camera) bị từ chối trong chế độ này.
+
+`--start-app` mở app khi phiên mirror đã sẵn sàng (trên màn hình chính): truyền tên package (`com.android.chrome`), hoặc `?name` để khớp tên app đã cài theo tiền tố, không phân biệt hoa thường (`?chrome`; cần embedded agent của box-adb). Tiền tố `+` force-stop app trước (`+?chrome`). Không dùng được cùng `--otg`.
 
 Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (và dạng `--flag=value`).
 

@@ -3,6 +3,9 @@ package com.bizbox.boxagent;
 import android.app.UiAutomation;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.hardware.camera2.CameraAccessException;
@@ -31,6 +34,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -573,9 +577,44 @@ public final class Server {
         }
     }
 
+    /** Resolve an exact package name or a '?' app-name prefix to a package, or null. */
+    public static String resolveAppName(String name) {
+        try {
+            PackageManager pm = getFakeContext().getPackageManager();
+            if (!name.startsWith("?")) {
+                pm.getPackageInfo(name, 0);
+                return name;
+            }
+            String prefix = name.substring(1).toLowerCase(Locale.ROOT);
+            if (prefix.isEmpty()) {
+                return null;
+            }
+            Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> apps = pm.queryIntentActivities(intent, 0);
+            String best = null;
+            String bestLabel = null;
+            for (ResolveInfo info : apps) {
+                CharSequence label = info.loadLabel(pm);
+                if (label == null) {
+                    continue;
+                }
+                String text = label.toString();
+                if (!text.toLowerCase(Locale.ROOT).startsWith(prefix)) {
+                    continue;
+                }
+                if (bestLabel == null || text.compareToIgnoreCase(bestLabel) < 0) {
+                    bestLabel = text;
+                    best = info.activityInfo.packageName;
+                }
+            }
+            return best;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** #2: Warm frame GetFrame (Rust AImageReader for 720p, UiAutomation.takeScreenshot otherwise). */
-    public static byte[] getFrame(int maxSize, int format, int quality) {
-        if (maxSize < 0) return new byte[0];
+    public static byte[] getFrame(int maxSize, int format, int quality) {        if (maxSize < 0) return new byte[0];
         boolean wantWarmScaled = maxSize > 0 && maxSize <= 720;
         if (wantWarmScaled) {
             try {
