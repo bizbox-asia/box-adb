@@ -233,6 +233,7 @@ pub(crate) struct MirrorArgs {
     pub(crate) clipboard_autosync: bool,
     pub(crate) legacy_paste: bool,
     pub(crate) print_fps: bool,
+    pub(crate) no_window: bool,
 }
 
 fn parse_display_id(raw: &str) -> Result<i32, String> {
@@ -339,6 +340,9 @@ fn validate_input_modes(out: &MirrorArgs) -> Result<(), String> {
         if out.power_off_on_close {
             return Err("--otg cannot be used with --power-off-on-close".to_owned());
         }
+        if out.no_window {
+            return Err("--otg cannot be used with --no-window".to_owned());
+        }
     } else {
         for (flag, mode) in [
             ("--keyboard", out.input.keyboard),
@@ -441,6 +445,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         clipboard_autosync: true,
         legacy_paste: false,
         print_fps: false,
+        no_window: false,
     };
     let mut keyboard: Option<InputMode> = None;
     let mut mouse: Option<InputMode> = None;
@@ -515,6 +520,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             "--no-clipboard-autosync" => out.clipboard_autosync = false,
             "--legacy-paste" => out.legacy_paste = true,
             "--print-fps" => out.print_fps = true,
+            "--no-window" => out.no_window = true,
             "--list-displays" => out.list_displays = true,
             "--new-display" => {
                 if let Some(val) = args.get(i + 1)

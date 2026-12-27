@@ -93,7 +93,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Lifecycle options (`--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`)
 - [x] ✅ Clipboard autosync options (`--clipboard-autosync`, `--no-clipboard-autosync`, `--legacy-paste`)
 - [x] ✅ `--print-fps`
-- [ ] ⬜ Headless / `--no-window`
+- [x] ✅ Headless / `--no-window`
 - [ ] ⬜ V4L2 webcam sink (Linux)
 - [ ] ⬜ Direct USB fallback (the mirror goes through the ADB server)
 

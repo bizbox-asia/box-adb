@@ -47,6 +47,113 @@ pub(crate) fn measured_fps(delta: u64, elapsed: std::time::Duration) -> Option<u
     })
 }
 
+/// Option-driven background actions shared by the windowed and headless loops.
+struct SessionTickers {
+    last_keep_active: std::time::Instant,
+    last_clipboard_poll: std::time::Instant,
+    last_fps_generation: u64,
+    last_fps_at: std::time::Instant,
+}
+
+impl SessionTickers {
+    fn new() -> Self {
+        Self {
+            last_keep_active: std::time::Instant::now(),
+            last_clipboard_poll: std::time::Instant::now(),
+            last_fps_generation: 0,
+            last_fps_at: std::time::Instant::now(),
+        }
+    }
+
+    fn tick(
+        &mut self,
+        opts: &MirrorArgs,
+        ctrl: &mut RemoteClient,
+        generation: u64,
+        guard: &mut crate::clipboard::ClipboardLoopGuard,
+        keep_active: bool,
+    ) {
+        // --print-fps: report the measured video frame rate once per second.
+        if opts.print_fps
+            && !opts.no_video
+            && let Some(fps) = measured_fps(
+                generation.saturating_sub(self.last_fps_generation),
+                self.last_fps_at.elapsed(),
+            )
+        {
+            eprintln!("box-mirror: {fps} fps");
+            self.last_fps_generation = generation;
+            self.last_fps_at = std::time::Instant::now();
+        }
+        // --keep-active: signal user activity on the device every few seconds
+        // so the screen does not time out (matches scrcpy's 4 s interval).
+        if keep_active && self.last_keep_active.elapsed() >= Duration::from_secs(4) {
+            if ctrl
+                .send_pipelined(&box_proto::ControlMsg::KeepActive)
+                .is_ok()
+            {
+                let _ = ctrl.flush();
+            }
+            self.last_keep_active = std::time::Instant::now();
+        }
+        // Clipboard autosync: pull device clipboard changes to the host clipboard.
+        if opts.clipboard_autosync && self.last_clipboard_poll.elapsed() >= Duration::from_secs(1) {
+            if let Ok(text) = ctrl.get_clipboard()
+                && should_sync_device_clipboard(guard, &text)
+            {
+                host_clipboard_set(&text);
+            }
+            self.last_clipboard_poll = std::time::Instant::now();
+        }
+    }
+}
+
+/// Headless session (`--no-window`): no window or input; stay alive for
+/// recording / audio while ticking keep-active, clipboard autosync and FPS
+/// reports, until the device connection goes away (or Ctrl+C).
+fn run_headless(
+    opts: &MirrorArgs,
+    ctrl: &mut RemoteClient,
+    mailbox: &gpu::LatestFrameMailbox,
+    state: &mut crate::event::LoopState,
+    keep_active: bool,
+) {
+    let mut tickers = SessionTickers::new();
+    let mut ping_seq = 1u64;
+    loop {
+        thread::sleep(Duration::from_millis(500));
+        if ctrl.ping(ping_seq).is_err() {
+            break;
+        }
+        ping_seq += 1;
+        tickers.tick(
+            opts,
+            ctrl,
+            mailbox.generation(),
+            &mut state.clipboard_guard,
+            keep_active,
+        );
+    }
+}
+
+/// Shared teardown for the windowed and headless sessions.
+fn finish_session(
+    opts: &MirrorArgs,
+    ctrl: &mut RemoteClient,
+    state: &crate::event::LoopState,
+    uhid_devices: &[box_proto::HidDeviceKind],
+    cleanup: MirrorCleanupGuard,
+) {
+    if let Some(mode) = exit_display_power(opts, state.is_screen_off) {
+        let _ = ctrl.set_display_power(mode);
+    }
+    for kind in uhid_devices {
+        let _ = ctrl.destroy_uhid(*kind);
+    }
+    let _ = ctrl.shutdown();
+    drop(cleanup);
+}
+
 pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     if opts.otg {
         return crate::otg::run_otg(&opts);
@@ -244,6 +351,14 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         ));
     }
 
+    let keep_active = opts.keep_active && embedded.is_some();
+    if opts.no_window {
+        let mut state = crate::event::LoopState::new(opts.screen_off);
+        run_headless(&opts, &mut ctrl, &mailbox, &mut state, keep_active);
+        finish_session(&opts, &mut ctrl, &state, &uhid_devices, cleanup);
+        return Ok(());
+    }
+
     let (phys_w, phys_h) = if let Some((width, height)) = opts
         .video
         .new_display
@@ -266,46 +381,16 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let mut last_screen_off = state.is_screen_off;
     let mut render_buf: Vec<u32> = vec![0u32; 720 * (1560 + BAR_HEIGHT)];
     let mut cur_vid_size = (720usize, 1560usize);
-    let mut last_keep_active = std::time::Instant::now();
-    let mut last_clipboard_poll = std::time::Instant::now();
-    let mut last_fps_generation = 0u64;
-    let mut last_fps_at = std::time::Instant::now();
+    let mut tickers = SessionTickers::new();
     while window.is_open() {
-        // --print-fps: report the measured video frame rate once per second.
-        if opts.print_fps && !opts.no_video {
-            let generation = mailbox.generation();
-            if let Some(fps) = measured_fps(
-                generation.saturating_sub(last_fps_generation),
-                last_fps_at.elapsed(),
-            ) {
-                eprintln!("box-mirror: {fps} fps");
-                last_fps_generation = generation;
-                last_fps_at = std::time::Instant::now();
-            }
-        }
-        // --keep-active: signal user activity on the device every few seconds
-        // so the screen does not time out (matches scrcpy's 4 s interval).
-        if opts.keep_active
-            && embedded.is_some()
-            && last_keep_active.elapsed() >= Duration::from_secs(4)
-        {
-            if ctrl
-                .send_pipelined(&box_proto::ControlMsg::KeepActive)
-                .is_ok()
-            {
-                let _ = ctrl.flush();
-            }
-            last_keep_active = std::time::Instant::now();
-        }
-        // Clipboard autosync: pull device clipboard changes to the host clipboard.
-        if opts.clipboard_autosync && last_clipboard_poll.elapsed() >= Duration::from_secs(1) {
-            if let Ok(text) = ctrl.get_clipboard()
-                && should_sync_device_clipboard(&mut state.clipboard_guard, &text)
-            {
-                host_clipboard_set(&text);
-            }
-            last_clipboard_poll = std::time::Instant::now();
-        }
+        let generation = mailbox.generation();
+        tickers.tick(
+            &opts,
+            &mut ctrl,
+            generation,
+            &mut state.clipboard_guard,
+            keep_active,
+        );
         if opts.no_video {
             let (frame, video_h) =
                 crate::ui::audio_only_frame(crate::ui::AUDIO_WINDOW_WIDTH, state.is_screen_off);
@@ -315,7 +400,7 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
                 video_h + BAR_HEIGHT,
             );
         } else {
-            let cur_gen = mailbox.generation();
+            let cur_gen = generation;
             if cur_gen != last_gen || state.is_screen_off != last_screen_off {
                 let mut updated = state.is_screen_off != last_screen_off && !render_buf.is_empty();
                 if let Some((gen_id, gpu::FrameSurface::CpuArgb { width: w, height: h, mut pixels })) =
@@ -382,13 +467,6 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         }
         let _ = ctrl.flush();
     }
-    if let Some(mode) = exit_display_power(&opts, state.is_screen_off) {
-        let _ = ctrl.set_display_power(mode);
-    }
-    for kind in &uhid_devices {
-        let _ = ctrl.destroy_uhid(*kind);
-    }
-    let _ = ctrl.shutdown();
-    drop(cleanup);
+    finish_session(&opts, &mut ctrl, &state, &uhid_devices, cleanup);
     Ok(())
 }

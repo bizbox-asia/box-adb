@@ -632,6 +632,7 @@ box-adb mirror -s pixel5 --pause-on-exit=if-error
 box-adb mirror -s pixel5 --no-clipboard-autosync
 box-adb mirror -s pixel5 --legacy-paste
 box-adb mirror -s pixel5 --print-fps
+box-adb mirror -s pixel5 --no-window -r out.h264
 
 # Gọi trực tiếp binary box-mirror (cùng chức năng)
 box-mirror -s pixel5 -m 1024
@@ -662,6 +663,7 @@ box-mirror -s pixel5 -m 1024
 | `--clipboard-autosync`, `--no-clipboard-autosync` | Bật/tắt đồng bộ clipboard tự động (host → thiết bị trước khi paste, thiết bị → host khi đổi); cờ sau thắng | bật |
 | `--legacy-paste` | Gõ nội dung clipboard host thành key event khi paste thay vì ghi clipboard thiết bị | tắt |
 | `--print-fps` | In fps video đo được mỗi giây một lần | tắt |
+| `--no-window` | Chạy không có cửa sổ (chỉ ghi hình / audio); kết thúc khi thiết bị mất kết nối hoặc Ctrl+C | tắt |
 | `--no-audio`, `--no-audio-playback` | Giữ tắt audio (ghi đè `--audio` trước đó) | tắt |
 | `-m`, `--max-size <px>` | Kích thước cạnh dài tối đa của video | `1280` |
 | `--max-fps <fps>` | Giới hạn FPS | — |
@@ -690,6 +692,8 @@ Audio (`--audio`) truyền PCM stereo 48 kHz từ thiết bị. `--audio-source=
 `--pause-on-exit` chờ Enter khi cửa sổ đóng (hữu ích khi chạy từ terminal hay bị đóng ngay); `--pause-on-exit=if-error` chỉ dừng khi phiên lỗi. `--power-off-on-close` tắt màn hình thiết bị khi thoát, `--no-cleanup` bỏ qua việc khôi phục cài đặt thiết bị (stay-awake, show-touches, trạng thái màn hình), và `--keep-active` báo thao tác người dùng trên thiết bị mỗi 4 giây để màn hình không tự tắt trong lúc mirror.
 
 Clipboard mặc định đồng bộ tự động: clipboard host được đẩy sang thiết bị trước khi paste, và thay đổi clipboard trên thiết bị được kéo về host. `--no-clipboard-autosync` tắt cả hai chiều (paste vẫn gửi phím PASTE cho clipboard hiện có trên thiết bị, và copy/cut không ghi đè clipboard host nữa). `--legacy-paste` gõ nội dung clipboard host thành chuỗi key event khi paste, dành cho thiết bị không nhận clipboard ghi bằng API.
+
+`--no-window` chạy phiên không có cửa sổ: hữu ích khi ghi hình bằng `-r` hoặc khi chỉ truyền audio. Phiên chạy tới khi thiết bị mất kết nối hoặc Ctrl+C; `--print-fps`, `--keep-active` và đồng bộ clipboard vẫn hoạt động.
 
 Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (và dạng `--flag=value`).
 

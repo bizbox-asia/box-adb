@@ -707,3 +707,33 @@ fn issue_16_measured_fps_needs_a_full_second_window() {
     assert_eq!(measured_fps(29, Duration::from_secs(1)), Some(29));
     assert_eq!(measured_fps(0, Duration::from_secs(2)), Some(0));
 }
+
+#[test]
+fn issue_17_mirror_parses_no_window() {
+    assert!(!parse_args_from(&[]).unwrap().no_window);
+
+    let headless = parse_args_from(&["--no-window".to_owned()]).unwrap();
+    assert!(headless.no_window);
+
+    // Recording and audio-only sessions can run headless.
+    let recording = parse_args_from(&[
+        "--no-window".to_owned(),
+        "-r".to_owned(),
+        "out.h264".to_owned(),
+    ])
+    .unwrap();
+    assert!(recording.no_window);
+    let audio = parse_args_from(&[
+        "--no-window".to_owned(),
+        "--no-video".to_owned(),
+        "--audio".to_owned(),
+    ])
+    .unwrap();
+    assert!(audio.no_window && audio.no_video && !audio.no_audio);
+}
+
+#[test]
+fn issue_17_mirror_rejects_no_window_with_otg() {
+    let owned = vec!["--otg".to_owned(), "--no-window".to_owned()];
+    assert!(parse_args_from(&owned).is_err(), "{owned:?}");
+}
