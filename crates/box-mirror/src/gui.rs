@@ -38,6 +38,15 @@ pub(crate) fn exit_display_power(
     }
 }
 
+/// Measured frames per second from a frame-generation delta over the elapsed
+/// window. Returns `None` until the window reaches one second so the first
+/// report is not skewed by a short interval.
+pub(crate) fn measured_fps(delta: u64, elapsed: std::time::Duration) -> Option<u32> {
+    (elapsed >= std::time::Duration::from_secs(1)).then(|| {
+        (delta as f64 * 1_000.0 / elapsed.as_millis().max(1) as f64).round() as u32
+    })
+}
+
 pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     if opts.otg {
         return crate::otg::run_otg(&opts);
@@ -259,7 +268,21 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
     let mut cur_vid_size = (720usize, 1560usize);
     let mut last_keep_active = std::time::Instant::now();
     let mut last_clipboard_poll = std::time::Instant::now();
+    let mut last_fps_generation = 0u64;
+    let mut last_fps_at = std::time::Instant::now();
     while window.is_open() {
+        // --print-fps: report the measured video frame rate once per second.
+        if opts.print_fps && !opts.no_video {
+            let generation = mailbox.generation();
+            if let Some(fps) = measured_fps(
+                generation.saturating_sub(last_fps_generation),
+                last_fps_at.elapsed(),
+            ) {
+                eprintln!("box-mirror: {fps} fps");
+                last_fps_generation = generation;
+                last_fps_at = std::time::Instant::now();
+            }
+        }
         // --keep-active: signal user activity on the device every few seconds
         // so the screen does not time out (matches scrcpy's 4 s interval).
         if opts.keep_active

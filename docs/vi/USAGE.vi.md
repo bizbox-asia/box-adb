@@ -631,6 +631,7 @@ box-adb mirror -s pixel5 --keep-active
 box-adb mirror -s pixel5 --pause-on-exit=if-error
 box-adb mirror -s pixel5 --no-clipboard-autosync
 box-adb mirror -s pixel5 --legacy-paste
+box-adb mirror -s pixel5 --print-fps
 
 # Gọi trực tiếp binary box-mirror (cùng chức năng)
 box-mirror -s pixel5 -m 1024
@@ -660,6 +661,7 @@ box-mirror -s pixel5 -m 1024
 | `--keep-active` | Giả lập thao tác người dùng mỗi 4 giây để màn hình không tự tắt (cần embedded agent) | tắt |
 | `--clipboard-autosync`, `--no-clipboard-autosync` | Bật/tắt đồng bộ clipboard tự động (host → thiết bị trước khi paste, thiết bị → host khi đổi); cờ sau thắng | bật |
 | `--legacy-paste` | Gõ nội dung clipboard host thành key event khi paste thay vì ghi clipboard thiết bị | tắt |
+| `--print-fps` | In fps video đo được mỗi giây một lần | tắt |
 | `--no-audio`, `--no-audio-playback` | Giữ tắt audio (ghi đè `--audio` trước đó) | tắt |
 | `-m`, `--max-size <px>` | Kích thước cạnh dài tối đa của video | `1280` |
 | `--max-fps <fps>` | Giới hạn FPS | — |

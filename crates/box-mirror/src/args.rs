@@ -232,6 +232,7 @@ pub(crate) struct MirrorArgs {
     pub(crate) keep_active: bool,
     pub(crate) clipboard_autosync: bool,
     pub(crate) legacy_paste: bool,
+    pub(crate) print_fps: bool,
 }
 
 fn parse_display_id(raw: &str) -> Result<i32, String> {
@@ -439,6 +440,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
         keep_active: false,
         clipboard_autosync: true,
         legacy_paste: false,
+        print_fps: false,
     };
     let mut keyboard: Option<InputMode> = None;
     let mut mouse: Option<InputMode> = None;
@@ -512,6 +514,7 @@ pub(crate) fn parse_args_from(args: &[String]) -> Result<MirrorArgs, String> {
             "--clipboard-autosync" => out.clipboard_autosync = true,
             "--no-clipboard-autosync" => out.clipboard_autosync = false,
             "--legacy-paste" => out.legacy_paste = true,
+            "--print-fps" => out.print_fps = true,
             "--list-displays" => out.list_displays = true,
             "--new-display" => {
                 if let Some(val) = args.get(i + 1)

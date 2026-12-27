@@ -216,6 +216,7 @@ fn mirror_help_documents_display_and_camera_flags() {
         "--clipboard-autosync",
         "--no-clipboard-autosync",
         "--legacy-paste",
+        "--print-fps",
     ] {
         assert!(
             stdout.contains(flag),

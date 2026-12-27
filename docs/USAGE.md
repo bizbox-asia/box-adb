@@ -631,6 +631,7 @@ box-adb mirror -s pixel5 --keep-active
 box-adb mirror -s pixel5 --pause-on-exit=if-error
 box-adb mirror -s pixel5 --no-clipboard-autosync
 box-adb mirror -s pixel5 --legacy-paste
+box-adb mirror -s pixel5 --print-fps
 
 # Direct box-mirror binary (same functionality)
 box-mirror -s pixel5 -m 1024
@@ -660,6 +661,7 @@ box-mirror -s pixel5 -m 1024
 | `--keep-active` | Simulate user activity every 4 s so the screen does not time out (requires the embedded agent) | off |
 | `--clipboard-autosync`, `--no-clipboard-autosync` | Enable/disable automatic clipboard sync (host → device before paste, device → host when it changes); last flag wins | on |
 | `--legacy-paste` | Type the host clipboard as key events on paste instead of setting the device clipboard | off |
+| `--print-fps` | Log the measured video frame rate once per second | off |
 | `--no-audio`, `--no-audio-playback` | Keep audio off (overrides an earlier `--audio`) | off |
 | `-m`, `--max-size <px>` | Maximum video dimension | `1280` |
 | `--max-fps <fps>` | FPS limit | — |

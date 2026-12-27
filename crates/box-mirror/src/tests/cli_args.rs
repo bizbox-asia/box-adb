@@ -687,3 +687,23 @@ fn issue_15_device_clipboard_sync_skips_echoes_and_empty_text() {
     guard.note("pushed");
     assert!(!should_sync_device_clipboard(&mut guard, "pushed"));
 }
+
+#[test]
+fn issue_16_mirror_parses_print_fps() {
+    assert!(!parse_args_from(&[]).unwrap().print_fps);
+    assert!(parse_args_from(&["--print-fps".to_owned()]).unwrap().print_fps);
+}
+
+#[test]
+fn issue_16_measured_fps_needs_a_full_second_window() {
+    use std::time::Duration;
+
+    use crate::gui::measured_fps;
+
+    assert_eq!(measured_fps(10, Duration::from_millis(500)), None);
+    assert_eq!(measured_fps(30, Duration::from_secs(1)), Some(30));
+    assert_eq!(measured_fps(45, Duration::from_millis(1500)), Some(30));
+    // Frames are counted from a generation delta; rounding is to the nearest integer.
+    assert_eq!(measured_fps(29, Duration::from_secs(1)), Some(29));
+    assert_eq!(measured_fps(0, Duration::from_secs(2)), Some(0));
+}
