@@ -666,7 +666,7 @@ box-mirror -s pixel5 -m 1024
 | `--print-fps` | Log the measured video frame rate once per second | off |
 | `--no-window` | Run without a window (recording / audio only); ends when the device disconnects or on Ctrl+C | off |
 | `--v4l2-sink <path>` | Write the mirrored screen to a V4L2 loopback device (Linux) as YUYV for video calls / streaming | — |
-| `--direct-usb` | Fall back to the physically attached USB device (direct discovery) when the ADB server list is ambiguous or misses the target | off |
+| `--direct-usb` | Talk to the device over USB directly (in-process ADB server over the USB ADB interface); falls back to the ADB server when USB is unavailable | off |
 | `--no-audio`, `--no-audio-playback` | Keep audio off (overrides an earlier `--audio`) | off |
 | `-m`, `--max-size <px>` | Maximum video dimension | `1280` |
 | `--max-fps <fps>` | FPS limit | — |
@@ -700,7 +700,7 @@ Clipboard sync is automatic by default: the host clipboard is pushed to the devi
 
 `--v4l2-sink` (Linux only) writes decoded frames as YUYV to a V4L2 loopback device (`v4l2loopback`, e.g. `/dev/video10`), so video call or streaming apps can use the phone screen as a webcam. It works with or without `--no-window`, and cannot be combined with `--no-video` or `--otg`.
 
-`--direct-usb` uses direct USB discovery (`nusb`) as a fallback for device selection: when the ADB server cannot resolve the target (several devices and no `-s`, or the requested serial is missing), box-mirror picks the single physically attached USB device. The mirror transport itself still goes through the ADB server; a full USB transport is not implemented yet.
+`--direct-usb` runs an in-process ADB server over the USB ADB interface (`nusb` + CNXN/AUTH with `~/.android/adbkey`), so mirroring can work without the Platform Tools ADB server: stop it first (`adb kill-server`) since it holds the USB interface. When the USB device cannot be opened (for example because the ADB server is still running), box-mirror warns and falls back to the ADB server.
 
 Recognized but **not yet supported** `scrcpy` flags (warning printed and ignored): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (and their `--flag=value` forms).
 

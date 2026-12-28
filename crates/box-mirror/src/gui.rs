@@ -159,7 +159,24 @@ pub(crate) fn run_gui(opts: MirrorArgs) -> Result<(), String> {
         return crate::otg::run_otg(&opts);
     }
 
-    let adb = AdbClient::connect_default().map_err(|e| e.to_string())?;
+    // --direct-usb: serve ADB in-process over USB; fall back to the ADB server.
+    let usb_server = if opts.direct_usb {
+        match box_adb::usb_server::UsbAdbServer::start(opts.serial.as_deref()) {
+            Ok(server) => Some(server),
+            Err(error) => {
+                eprintln!(
+                    "box-mirror: warning: direct USB unavailable ({error}); using the ADB server"
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let adb = match &usb_server {
+        Some(server) => AdbClient::new(server.addr()).map_err(|error| error.to_string())?,
+        None => AdbClient::connect_default().map_err(|e| e.to_string())?,
+    };
     let aliases = load_aliases_checked(&default_alias_path()).map_err(|e| e.to_string())?;
     let mut devices = adb.list_devices().map_err(|e| e.to_string())?;
     if opts.select_usb {

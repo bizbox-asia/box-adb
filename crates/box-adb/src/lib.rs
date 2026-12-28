@@ -1,6 +1,7 @@
 //! Pure-Rust ADB TCP client talking to ADB Server (`127.0.0.1:5037`) + direct USB (`nusb`) discovery.
 
 pub mod usb;
+pub mod usb_server;
 
 mod apps;
 mod atomic;

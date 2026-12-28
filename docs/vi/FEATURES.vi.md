@@ -95,7 +95,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ `--print-fps`
 - [x] ✅ Headless / `--no-window`
 - [x] ✅ V4L2 webcam sink (Linux)
-- [ ] ⬜ USB trực tiếp cho mirror (hiện đi qua ADB server)
+- [x] ✅ USB trực tiếp cho mirror (`--direct-usb`: ADB server in-process qua USB)
 
 ## 6. File & ứng dụng
 

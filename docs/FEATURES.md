@@ -95,7 +95,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ `--print-fps`
 - [x] ✅ Headless / `--no-window`
 - [x] ✅ V4L2 webcam sink (Linux)
-- [ ] ⬜ Direct USB fallback (the mirror goes through the ADB server)
+- [x] ✅ Direct USB fallback (`--direct-usb`: in-process ADB server over USB)
 
 ## 6. Files & apps
 

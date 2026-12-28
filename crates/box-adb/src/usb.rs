@@ -780,10 +780,25 @@ impl<S: AdbUsbSender> UsbStream<S> {
 }
 
 /// A local TCP port bridged to `localabstract` streams on the device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct UsbForward {
     /// Bound local TCP port on `127.0.0.1`.
     pub port: u16,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl UsbForward {
+    /// Stop accepting new bridged connections.
+    pub fn stop(&self) {
+        self.stop
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl Drop for UsbForward {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 /// Concurrent ADB USB connection: a reader thread dispatches packets to
@@ -842,22 +857,40 @@ impl<S: AdbUsbSender + Send + 'static> UsbAdbConnection<S> {
 
     /// Bind a local TCP port that bridges each connection to `localabstract:<name>`.
     pub fn forward(self: &Arc<Self>, name: &str) -> Result<UsbForward, AdbError> {
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        self.forward_on(name, 0)
+    }
+
+    /// Like [`Self::forward`] on a specific local port (`0` = allocate one).
+    pub fn forward_on(self: &Arc<Self>, name: &str, port: u16) -> Result<UsbForward, AdbError> {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
+        listener.set_nonblocking(true)?;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let connection = Arc::clone(self);
         let service = format!("localabstract:{name}");
+        let thread_stop = Arc::clone(&stop);
         let _ = std::thread::Builder::new()
             .name("box-adb-usb-forward".into())
             .spawn(move || {
-                for client in listener.incoming().flatten() {
-                    let connection = Arc::clone(&connection);
-                    let service = service.clone();
-                    let _ = std::thread::Builder::new()
-                        .name("box-adb-usb-bridge".into())
-                        .spawn(move || bridge_usb_stream(&connection, &service, client));
+                while !thread_stop.load(Ordering::Acquire) {
+                    match listener.accept() {
+                        Ok((client, _)) => {
+                            // Accepted sockets may inherit the listener's non-blocking flag (BSD).
+                            let _ = client.set_nonblocking(false);
+                            let connection = Arc::clone(&connection);
+                            let service = service.clone();
+                            let _ = std::thread::Builder::new()
+                                .name("box-adb-usb-bridge".into())
+                                .spawn(move || bridge_usb_stream(&connection, &service, client));
+                        }
+                        Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(std::time::Duration::from_millis(20));
+                        }
+                        Err(_) => break,
+                    }
                 }
             });
-        Ok(UsbForward { port })
+        Ok(UsbForward { port, stop })
     }
 }
 
@@ -957,8 +990,9 @@ fn bridge_usb_stream<S: AdbUsbSender + Send + 'static>(
 ) {
     use std::io::{Read, Write};
 
-    let Ok(stream) = connection.open(service) else {
-        return;
+    let stream = match connection.open(service) {
+        Ok(stream) => stream,
+        Err(_) => return,
     };
     let Ok(mut tcp_read) = client.try_clone() else {
         let _ = stream.close();
@@ -1024,6 +1058,7 @@ pub struct NusbAdbTransport {
     _interface: nusb::Interface,
     reader: nusb::io::EndpointRead<nusb::transfer::Bulk>,
     writer: nusb::io::EndpointWrite<nusb::transfer::Bulk>,
+    serial: String,
 }
 
 #[cfg(feature = "direct-usb")]
@@ -1113,7 +1148,16 @@ impl NusbAdbTransport {
             _interface: claimed,
             reader,
             writer,
+            serial: info
+                .serial_number()
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{:04x}{:04x}", info.vendor_id(), info.product_id())),
         })
+    }
+
+    /// Serial number reported by the device (used by the in-process ADB server).
+    pub fn serial(&self) -> &str {
+        &self.serial
     }
 
     /// Split into the OUT half (keeps the interface claimed) and the IN half.
