@@ -14,7 +14,7 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | **CLI điều khiển thiết bị nhanh** | `box-adb device <cmd>` | ✅ | ✅ | ✅ | CLI gọn nhẹ `2.7 MB`, đã nhúng sẵn agent Android ARM64 và x86_64 |
 | **Daemon nền trên máy host** | `box-adb daemon [start\|stop\|status]` | ✅ | ✅ | ✅ | Giữ phiên nóng cho từng máy và danh sách thiết bị sống trong RAM |
 | **Tích hợp shell tăng tốc** | `box-adb init <zsh\|bash\|powershell>` | ✅ | ✅ | ✅ | Chuyển thẳng lệnh `box-adb` tới daemon nền (~1-12 ms) |
-| **Tìm thiết bị USB trực tiếp** | `box-adb device --direct-usb devices` | ✅ | ✅ | ✅ | Liệt kê điện thoại Android qua USB mà không cần ADB server |
+| **Tìm & chiếu USB trực tiếp** | `box-adb device --direct-usb devices`, `box-adb mirror --direct-usb` | ✅ | ✅ | ✅ | Liệt kê USB hoặc chiếu màn hình qua USB ADB nội bộ không cần host ADB server |
 | **MCP Server (31 công cụ AI)** | `box-adb mcp` | ✅ | ✅ | ✅ | JSON-RPC qua stdio (hỗ trợ `--help`); đa thiết bị qua `serial` |
 | **Tên ngắn (Alias) thiết bị** | `box-adb device alias ...` | ✅ | ✅ | ✅ | Lưu tại `~/.config/box-adb/devices.conf` (`%USERPROFILE%` trên Windows) |
 | **Chiếu màn hình + âm thanh đa OS** | `box-adb mirror [opts]` | ✅ | ✅ | ✅ | Gọi `box-mirror` đi kèm (`BOX_ADB_MIRROR_PATH`), không cần FFmpeg ngoài |
@@ -26,8 +26,8 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 
 **Nguyên tắc nhanh:**
 - **Giữ nguyên thói quen `adb`:** `box-adb <mọi-lệnh-adb>` giữ đúng cú pháp của Platform Tools `adb`, đồng thời `box-adb -s <alias>` tự đổi tên ngắn đã lưu trong `devices.conf`.
-- **Dùng `box-adb device [-s <target>] <cmd>` để tự động hoá nhanh:** chạm/gửi phím ~`1.2 ms`, đọc cây UI `3.8-12.6 ms` (`dump-ui`, `find-text`), gõ tiếng Việt UTF-8 (`type`), chụp màn hình 720p `1.5 ms` khung sẵn (`15-68 ms` chụp trực tiếp), `clipboard` và chạy song song nhiều máy (`44.5 ms` cho trọn chuỗi 10 lệnh trên 2 máy).
-- **Dùng `box-adb mirror` trên macOS, Linux và Windows để thay `scrcpy`** (`-s`, `-d`, `-e`, `-S`, `-w`, `-t`, `-Sw`, `-m`, `--max-fps`, `--always-on-top`, `--window-title`, `--audio`, `--no-audio`, `--no-audio-playback`, `-r`, `--keymap`). Thu audio tắt mặc định; thêm `--audio` để bật.
+- **Dùng `box-adb device [-s <target>] <cmd>` để tự động hoá nhanh:** chạm/gửi phím ~`1.2 ms`, đọc/tìm/cuộn cây UI `3.8-12.6 ms` (`dump-ui`, `find-text`, `scroll-to-find`), gõ tiếng Việt UTF-8 (`type`), chụp màn hình 720p `1.5 ms` khung sẵn (`15-68 ms` chụp trực tiếp), `clipboard`, `record`/`replay` (semantic + `when`/`else`/`retries`) và chạy song song nhiều máy (`44.5 ms` cho trọn chuỗi 10 lệnh trên 2 máy).
+- **Dùng `box-adb mirror` trên macOS, Linux và Windows để thay `scrcpy`** (`-s`, `-d`, `-e`, `-S`, `-w`, `-t`, `-Sw`, `-m`, `--max-fps`, `--always-on-top`, `--window-title`, `--audio`, `--audio-source=mic`, `--no-video`, `--no-audio`, `-r`, `--keymap`, `--list-displays`, `--display-id`, `--new-display`, `--video-source=camera`, `--otg`, `-K`/`-M`/`-G` UHID, `--start-app`, `--no-window`, `--print-fps`, `--v4l2-sink`, `--direct-usb`). Thu audio tắt mặc định; thêm `--audio` để bật.
 
 - **macOS / Linux (`zsh` / `bash`):**
   ```sh
@@ -70,6 +70,7 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | Kết nối / ngắt Wi-Fi | `adb connect <ip:port>` | `scrcpy --tcpip` | `box-adb device connect <ip:port>`<br>`box-adb device disconnect <ip:port>` |
 | Chuyển chế độ không dây | `adb tcpip [port]` / `adb usb` | `scrcpy --tcpip` | `box-adb tcpip [port]`<br>`box-adb usb` (chạy native khi có ADB server TCP đang hoạt động, dùng Platform Tools để khởi động ADB server cục bộ hoặc kết nối qua socket Unix) |
 | Xem build ID / nâng cấp agent | ❌ | ❌ | `box-adb agent-info`<br>`box-adb device upgrade-agent <target>` |
+| Dò thiết bị ADB qua mDNS | `adb mdns services` / `adb mdns check` | - | `box-adb mdns services`<br>`box-adb mdns check` |
 | Chờ trạng thái thiết bị | `adb wait-for-device` / `adb wait-for-recovery` / `adb -s <ser> wait-for-usb-device` | - | `box-adb wait-for-device` / `box-adb wait-for-recovery` / `box-adb -s <target> wait-for-usb-device` (cả sideload, bootloader, rescue, disconnect) |
 | Trạng thái / serial / devpath | `adb get-state` / `get-serialno` / `get-devpath` | - | `box-adb get-state` / `get-serialno` / `get-devpath` (hỗ trợ alias, `-d` / `-e`) |
 | Output nhị phân an toàn | `adb exec-out screencap -p > out.png` | - | `box-adb -s <target> exec-out screencap -p > out.png` |
@@ -81,6 +82,8 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | :--- | :--- | :--- | :--- |
 | Đọc cây UI có cấu trúc | `adb shell uiautomator dump && cat ...` (2,185-2,418 ms) | ❌ | `box-adb -s <target> device dump-ui` (3.8-12.6 ms) |
 | Tìm nút UI theo chữ / mô tả | ❌ (tự grep XML) | ❌ | `box-adb -s <target> device find-text "<query>"` |
+| Cuộn tới khi thấy nút UI | ❌ | ❌ | `box-adb -s <target> device scroll-to-find "<selector>" [--max-swipes N] [--direction up\|down\|left\|right]` |
+| Ghi & phát lại kịch bản | ❌ | ❌ | `box-adb record start\|stop\|show`<br>`box-adb replay [--semantic\|--exact] [--dry-run]` (`when`/`else`/`retries`) |
 | Chạm theo toạ độ | `adb shell input tap <x> <y>` (97-173 ms) | Click chuột | `box-adb -s <target> device tap <x> <y>` (~1.2 ms) |
 | Nhấn giữ | `adb shell input swipe x y x y 600` | Giữ chuột | `box-adb -s <target> device long-press <x> <y> [ms]` |
 | Vuốt màn hình | `adb shell input swipe x1 y1 x2 y2 ms` | Kéo chuột | `box-adb -s <target> device swipe <x1> <y1> <x2> <y2> [ms]` |
@@ -98,7 +101,11 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | Chọn nhanh 1 máy USB / TCP | `adb -d` / `adb -e` | `scrcpy -d` / `scrcpy -e` | `box-adb mirror -d` / `box-adb mirror -e` |
 | Chiếu tắt màn + giữ sáng + hiện điểm chạm | ❌ | `scrcpy -Sw -t` | `box-adb mirror -Sw -t [target]` (`--screen-off --stay-awake --show-touches`) |
 | Chỉnh kích thước, FPS, tiêu đề, luôn nổi | ❌ | `scrcpy -m 1280 --max-fps 60 --always-on-top` | `box-adb mirror -m 1280 --max-fps 60 --always-on-top --window-title "Pixel 5"` |
-| Tuỳ chỉnh âm thanh khi chiếu | ❌ | `scrcpy --no-audio` / `--no-audio-playback` | `box-adb mirror --audio` (audio tắt mặc định; `--no-audio` / `--no-audio-playback` giữ tắt) |
+| Tuỳ chỉnh âm thanh khi chiếu | ❌ | `scrcpy --no-audio` / `--no-audio-playback` | `box-adb mirror --audio` / `--audio-source=mic` / `--no-video --audio` (audio tắt mặc định; `--no-audio` / `--no-audio-playback` giữ tắt) |
+| Màn hình ảo / phụ | ❌ | `scrcpy --list-displays` / `--display-id` / `--new-display` | `box-adb mirror --list-displays` / `--display-id <id>` / `--new-display[=WxH/DPI]` |
+| Chiếu camera | ❌ | `scrcpy --video-source=camera` | `box-adb mirror --video-source=camera --camera-facing front\|back\|external [--camera-size WxH]` |
+| Bàn phím, chuột, gamepad OTG/UHID | ❌ | `scrcpy --otg` / `--keyboard=uhid` / `--mouse=uhid` | `box-adb mirror --otg` / `--keyboard=uhid\|aoa` / `--mouse=uhid\|aoa` / `--gamepad` (hoặc `-K -M -G`) |
+| Mở app, vòng đời & stream không cửa sổ | ❌ | `scrcpy --start-app` / `--no-window` / `--v4l2-sink` | `box-adb mirror --start-app=[+?]<name>` / `--keep-active` / `--pause-on-exit` / `--power-off-on-close` / `--no-cleanup` / `--no-clipboard-autosync` / `--legacy-paste` / `--print-fps` / `--no-window` / `--v4l2-sink <path>` / `--direct-usb` |
 | Ghi luồng H.264 / keymap chơi game | ❌ | `scrcpy -r out.mp4` | `box-adb mirror -r out.h264 --keymap game.cfg` |
 
 ### D. Ứng dụng, Shell & Log

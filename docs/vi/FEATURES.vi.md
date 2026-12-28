@@ -38,7 +38,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Dò USB trực tiếp không cần ADB server
 - [x] ✅ Daemon thường trú + tích hợp shell zero-fork (`init zsh|bash|powershell`)
 - [x] ✅ `tcpip` / `usb` toggle (chuyển thiết bị USB sang TCP và ngược lại)
-- [x] ✅ `mdns services` discovery
+- [x] ✅ Dò thiết bị với `mdns services` và `mdns check`
 - [x] ✅ `wait-for-*` theo state/transport
 - [x] ✅ `get-state` / `get-serialno` / `get-devpath`
 
@@ -60,7 +60,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 
 - [x] ✅ `record start|stop|status|show|clear`
 - [x] ✅ `replay` với phân giải lại target theo ngữ nghĩa
-- [x] ✅ Guard `wait` / `expect` + số liệu replay
+- [x] ✅ Guard `wait` / `expect`, rẽ nhánh `when`/`else`, `retries` và số liệu replay
 - [x] ✅ Danh tính target tổ hợp (`id` + `text`/`desc`)
 - [x] ✅ Giữ nguyên text UTF-8 trong bản ghi
 - [x] ✅ File ghi 0600 (file mới chỉ chủ sở hữu đọc được; `record start` cũng sửa file đã có)

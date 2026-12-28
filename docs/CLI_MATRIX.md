@@ -14,7 +14,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | **Fast Device CLI** | `box-adb device <cmd>` | ✅ | ✅ | ✅ | Lightweight `2.7 MB` CLI with embedded ARM64 and x86_64 Android agent |
 | **Resident Host Daemon** | `box-adb daemon [start\|stop\|status]` | ✅ | ✅ | ✅ | Keeps warm per-device sessions and live device list in RAM |
 | **Zero-Fork Shell Integration** | `box-adb init <zsh\|bash\|powershell>` | ✅ | ✅ | ✅ | Routes `box-adb` CLI commands straight to the daemon (~1-12 ms) |
-| **Direct USB Discovery** | `box-adb device --direct-usb devices` | ✅ | ✅ | ✅ | Lists USB Android devices directly without Platform Tools ADB server |
+| **Direct USB discovery & mirror** | `box-adb device --direct-usb devices`, `box-adb mirror --direct-usb` | ✅ | ✅ | ✅ | Lists USB devices or mirrors via in-process USB ADB without host ADB server |
 | **MCP Server (31 AI tools)** | `box-adb mcp` | ✅ | ✅ | ✅ | JSON-RPC over stdio (`--help` supported); multi-device via `serial` |
 | **Device Aliases** | `box-adb device alias ...` | ✅ | ✅ | ✅ | Stored in `~/.config/box-adb/devices.conf` (`%USERPROFILE%` on Windows) |
 | **Cross-OS Screen Mirror + Audio** | `box-adb mirror [opts]` | ✅ | ✅ | ✅ | Launches sibling `box-mirror` (`BOX_ADB_MIRROR_PATH`), zero external FFmpeg |
@@ -26,8 +26,8 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 
 **Quick Summary:**
 - Keep `adb` muscle memory: `box-adb <any-adb-cmd>` passes straight through to Platform Tools `adb`, and `box-adb -s <alias>` automatically resolves aliases from `devices.conf`.
-- Use `box-adb device [-s <target>] <cmd>` for fast automation: ~`1.2 ms` tap/key, `3.8-12.6 ms` UI nodes (`dump-ui`, `find-text`), UTF-8/Vietnamese `type`, `1.5 ms` cached (`15-68 ms` live) 720p `screenshot`, `clipboard`, and parallel multi-device runs (`44.5 ms` for 10 ops across 2 phones).
-- Use `box-adb mirror` on **macOS, Linux, and Windows** as your `scrcpy` replacement (`-s`, `-d`, `-e`, `-S`, `-w`, `-t`, `-Sw`, `-m`, `--max-fps`, `--always-on-top`, `--window-title`, `--audio`, `--no-audio`, `--no-audio-playback`, `-r`, `--keymap`). Audio capture is off by default; pass `--audio` to enable it.
+- Use `box-adb device [-s <target>] <cmd>` for fast automation: ~`1.2 ms` tap/key, `3.8-12.6 ms` UI nodes (`dump-ui`, `find-text`, `scroll-to-find`), UTF-8/Vietnamese `type`, `1.5 ms` cached (`15-68 ms` live) 720p `screenshot`, `clipboard`, `record`/`replay` (semantic + `when`/`else`/`retries`), and parallel multi-device runs (`44.5 ms` for 10 ops across 2 phones).
+- Use `box-adb mirror` on **macOS, Linux, and Windows** as your `scrcpy` replacement (`-s`, `-d`, `-e`, `-S`, `-w`, `-t`, `-Sw`, `-m`, `--max-fps`, `--always-on-top`, `--window-title`, `--audio`, `--audio-source=mic`, `--no-video`, `--no-audio`, `-r`, `--keymap`, `--list-displays`, `--display-id`, `--new-display`, `--video-source=camera`, `--otg`, `-K`/`-M`/`-G` UHID, `--start-app`, `--no-window`, `--print-fps`, `--v4l2-sink`, `--direct-usb`). Audio capture is off by default; pass `--audio` to enable it.
 
 - **macOS / Linux (`zsh` / `bash`):**
   ```sh
@@ -70,6 +70,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | Wireless connect / disconnect | `adb connect <ip:port>` | `scrcpy --tcpip` | `box-adb device connect <ip:port>`<br>`box-adb device disconnect <ip:port>` |
 | Wireless mode toggle | `adb tcpip [port]` / `adb usb` | `scrcpy --tcpip` | `box-adb tcpip [port]`<br>`box-adb usb` (native with a running TCP ADB server; Platform Tools can start a local server or handle a Unix server socket) |
 | Agent build ID / upgrade | ❌ | ❌ | `box-adb agent-info`<br>`box-adb device upgrade-agent <target>` |
+| Discover mDNS ADB devices | `adb mdns services` / `adb mdns check` | - | `box-adb mdns services`<br>`box-adb mdns check` |
 | Wait for device state | `adb wait-for-device` / `adb wait-for-recovery` / `adb -s <ser> wait-for-usb-device` | - | `box-adb wait-for-device` / `box-adb wait-for-recovery` / `box-adb -s <target> wait-for-usb-device` (also sideload, bootloader, rescue, disconnect) |
 | Device state / serial / path | `adb get-state` / `get-serialno` / `get-devpath` | - | `box-adb get-state` / `get-serialno` / `get-devpath` (alias-aware, `-d` / `-e`) |
 | Binary-safe command output | `adb exec-out screencap -p > out.png` | - | `box-adb -s <target> exec-out screencap -p > out.png` |
@@ -81,6 +82,8 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | :--- | :--- | :--- | :--- |
 | Dump interactive UI nodes | `adb shell uiautomator dump && cat ...` (2,185-2,418 ms) | ❌ | `box-adb -s <target> device dump-ui` (3.8-12.6 ms) |
 | Find UI node by text/desc | ❌ (manual XML grep) | ❌ | `box-adb -s <target> device find-text "<query>"` |
+| Scroll until node appears | ❌ | ❌ | `box-adb -s <target> device scroll-to-find "<selector>" [--max-swipes N] [--direction up\|down\|left\|right]` |
+| Record & replay workflows | ❌ | ❌ | `box-adb record start\|stop\|show`<br>`box-adb replay [--semantic\|--exact] [--dry-run]` (`when`/`else`/`retries`) |
 | Tap coordinates | `adb shell input tap <x> <y>` (97-173 ms) | Mouse click | `box-adb -s <target> device tap <x> <y>` (~1.2 ms) |
 | Long-press | `adb shell input swipe x y x y 600` | Mouse hold | `box-adb -s <target> device long-press <x> <y> [ms]` |
 | Swipe | `adb shell input swipe x1 y1 x2 y2 ms` | Mouse drag | `box-adb -s <target> device swipe <x1> <y1> <x2> <y2> [ms]` |
@@ -98,7 +101,11 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | Select single USB / TCP device | `adb -d` / `adb -e` | `scrcpy -d` / `scrcpy -e` | `box-adb mirror -d` / `box-adb mirror -e` |
 | Mirror with screen off + stay awake + touches | ❌ | `scrcpy -Sw -t` | `box-adb mirror -Sw -t [target]` (`--screen-off --stay-awake --show-touches`) |
 | Mirror size, FPS, title, always-on-top | ❌ | `scrcpy -m 1280 --max-fps 60 --always-on-top` | `box-adb mirror -m 1280 --max-fps 60 --always-on-top --window-title "Pixel 5"` |
-| Mirror audio control | ❌ | `scrcpy --no-audio` / `--no-audio-playback` | `box-adb mirror --audio` (audio is off by default; `--no-audio` / `--no-audio-playback` stay disabled) |
+| Mirror audio control | ❌ | `scrcpy --no-audio` / `--no-audio-playback` | `box-adb mirror --audio` / `--audio-source=mic` / `--no-video --audio` (audio is off by default; `--no-audio` / `--no-audio-playback` stay disabled) |
+| Virtual / secondary display | ❌ | `scrcpy --list-displays` / `--display-id` / `--new-display` | `box-adb mirror --list-displays` / `--display-id <id>` / `--new-display[=WxH/DPI]` |
+| Camera mirroring | ❌ | `scrcpy --video-source=camera` | `box-adb mirror --video-source=camera --camera-facing front\|back\|external [--camera-size WxH]` |
+| OTG / UHID keyboard, mouse, gamepad | ❌ | `scrcpy --otg` / `--keyboard=uhid` / `--mouse=uhid` | `box-adb mirror --otg` / `--keyboard=uhid\|aoa` / `--mouse=uhid\|aoa` / `--gamepad` (or `-K -M -G`) |
+| Start app, lifecycle & headless stream | ❌ | `scrcpy --start-app` / `--no-window` / `--v4l2-sink` | `box-adb mirror --start-app=[+?]<name>` / `--keep-active` / `--pause-on-exit` / `--power-off-on-close` / `--no-cleanup` / `--no-clipboard-autosync` / `--legacy-paste` / `--print-fps` / `--no-window` / `--v4l2-sink <path>` / `--direct-usb` |
 | Record H.264 stream / gaming keymap | ❌ | `scrcpy -r out.mp4` | `box-adb mirror -r out.h264 --keymap game.cfg` |
 
 ### D. Apps, Shell & Logs

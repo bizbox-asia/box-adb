@@ -220,6 +220,7 @@ In [`BENCHMARK.md`](BENCHMARK.md), a cached UI tree snapshot measured `3.82 ms` 
 | `expect`: `change` \| `gone` \| `appeared` \| `package_change` | Condition to poll after acting (default `change`) |
 | `expect_text` | Text expected to appear or disappear |
 | `timeout_ms`, `poll_ms` | Maximum wait (default 1500 ms) and poll interval (default 100 ms) |
+| `retries` | Re-read UI tree (`refresh=true`) and re-act on failure (`0..=5`, default `0`) |
 | `include_snapshot` | Include the full snapshot in the reply (default false) |
 
 Example:
@@ -238,7 +239,7 @@ Example:
 }
 ```
 
-The response includes `action`, `expect`, `verified`, `polls`, `elapsed_ms`, `active_package`, `delta` (added/removed/changed nodes), `target`, and `poll_error` when polling fails.
+The response includes `action`, `expect`, `verified`, `polls`, `attempts`, `elapsed_ms`, `active_package`, `delta` (added/removed/changed nodes), `target`, and `poll_error` when polling fails.
 
 ---
 
@@ -261,6 +262,7 @@ The response includes `action`, `expect`, `verified`, `polls`, `elapsed_ms`, `ac
 | :--- | :--- | :--- |
 | Read the full UI tree | `box-adb -s <target> device dump-ui [--refresh]` | `box_ui_snapshot` (`refresh`, `delta`, `since`) |
 | Find a node | `box-adb -s <target> device find-text '<selector>'` | `box_ui_find` (`query`) |
+| Scroll until a node appears | `box-adb -s <target> device scroll-to-find '<selector>' [--max-swipes N]` | `box_swipe` + `box_ui_find` |
 | Find and tap a node's center | `box-adb -s <target> device tap-text '<selector>'` | `box_ui_act` (selector, action `tap`) or `box_ui_tap` |
 | Run an action on a node | `box-adb -s <target> device act-text '<selector>' <action> [text]` | `box_ui_act` (`action`, `duration_ms`, `expect`, ...) |
 | Tap / swipe / long-press / key / type | `tap`, `swipe`, `long-press`, `key`, `type` | `box_ui_tap`, `box_swipe`, `box_long_press`, `box_key`, `box_text` |

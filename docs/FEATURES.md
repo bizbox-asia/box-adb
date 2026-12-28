@@ -38,7 +38,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Direct USB discovery without the ADB server
 - [x] ✅ Resident daemon + zero-fork shell integration (`init zsh|bash|powershell`)
 - [x] ✅ `tcpip` / `usb` toggle (switch a USB device to TCP and back)
-- [x] ✅ `mdns services` discovery
+- [x] ✅ `mdns services` and `mdns check` discovery
 - [x] ✅ `wait-for-*` states/transports
 - [x] ✅ `get-state` / `get-serialno` / `get-devpath`
 
@@ -60,7 +60,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 
 - [x] ✅ `record start|stop|status|show|clear`
 - [x] ✅ `replay` with semantic target re-resolution
-- [x] ✅ `wait` / `expect` guards + replay metrics
+- [x] ✅ `wait` / `expect` guards, `when`/`else` branches, `retries`, and replay metrics
 - [x] ✅ Composite target identity (`id` + `text`/`desc`)
 - [x] ✅ UTF-8 text preserved in recordings
 - [x] ✅ 0600 recording files (new files are created owner-only; `record start` also fixes an existing file)

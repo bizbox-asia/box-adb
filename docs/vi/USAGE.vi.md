@@ -123,7 +123,7 @@ $ box-adb --box-version
 box-adb 0.2.3
 
 $ box-adb agent-info
-agent-id=e763c3451f7d8e2760e7015b
+agent-id=e18484ae43747890412b6e00
 
 $ box-adb device devices
 pixel5	08101FDD4000BP	Device	model=Pixel_5	device=redfin
@@ -167,8 +167,9 @@ Lưu ý: với lệnh chuyển chế độ (`tcpip` / `usb`), nếu có nhiều 
 ### 4.3. Kết nối USB trực tiếp (không qua ADB server)
 ```sh
 box-adb device --direct-usb devices
+box-adb mirror --direct-usb
 ```
-Liệt kê thiết bị USB ADB trực tiếp (vid/pid/product), không cần ADB server đang chạy.
+Liệt kê thiết bị USB ADB trực tiếp (`vid/pid/product`) không cần ADB server (`device --direct-usb` chỉ hỗ trợ `devices`; dùng `box-adb mirror --direct-usb` để chiếu màn hình trực tiếp qua USB).
 
 ### 4.4. ADB server tuỳ chọn
 Hỗ trợ `-H <host>`, `-P <port>`, `-L <socket>` ngay trước lệnh `box-adb` (hoặc env `ANDROID_ADB_SERVER_ADDRESS`, `ANDROID_ADB_SERVER_PORT`, `ADB_SERVER_SOCKET`):
@@ -176,7 +177,7 @@ Hỗ trợ `-H <host>`, `-P <port>`, `-L <socket>` ngay trước lệnh `box-adb
 box-adb -H 192.168.1.2 -P 5037 devices
 box-adb -L tcp:127.0.0.1:5038 devices
 ```
-Chọn backend bằng `--transport native|legacy-cli` hoặc `BOX_ADB_TRANSPORT`.
+Chọn backend bằng `--transport native|legacy-cli` (áp dụng cho `devices` trong `box-adb device`, hoặc `BOX_ADB_TRANSPORT`). Cờ `-d` (USB) và `-e` (TCP/IP) dùng được cho `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `shell` và `mirror`.
 
 ### 4.5. Kết nối không dây (Wi-Fi)
 ```sh
@@ -219,10 +220,10 @@ box-adb [-s <target>] device <lệnh> [tham số...] [target]
 | UI automation | `dump-ui`, `find-text`, `scroll-to-find`, `tap-text`, `act-text` |
 | Nhập liệu | `tap`, `long-press`, `swipe`, `key`, `type`, `clipboard`, `screen` |
 | Hình ảnh | `screenshot` (alias `screencap`) |
-| Ứng dụng & shell | `apps`, `launch`, `force-stop` (alias `stop`), `install`, `uninstall`, `shell`, `logcat` |
+| Ứng dụng & shell | `apps`, `launch`, `force-stop` (alias `stop`), `install`, `install-multiple`, `uninstall`, `shell`, `logcat` |
 | File & cổng | `ls`, `pull`, `push`, `forward`/`forwards`/`kill-forward`, `reverse`/`reverses`/`kill-reverse` |
 | Thiết bị & kết nối | `devices`, `status`, `alias`, `pair`, `connect`, `disconnect`, `tcpip`, `usb` |
-| Host queries | `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `exec-out`, `mdns services` |
+| Host queries | `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `exec-out`, `mdns services\|check` |
 | Agent & cache | `upgrade-agent [--rollback]`, `ui-mirror [status\|invalidate]` (daemon fast path) |
 
 ---
@@ -401,7 +402,7 @@ box-adb -s pixel5 device screenshot preview.jpg 720 # warm 720p, 332x720
 | Mở app | `box-adb -s <target> device launch <package>` | In `Launched <pkg> on <serial>` |
 | Dừng app | `box-adb -s <target> device force-stop <package>` (alias `stop`) | Validate tên package |
 | Cài APK | `box-adb -s <target> device install [-r\|-t\|-d\|-g\|-l] <apk_path>` | Mặc định `-r` (replace); `-g` cấp quyền, `-d` cho downgrade |
-| Cài split APK | `box-adb -s <target> device install-multiple [-r\|-t\|-d\|-g\|-l] <apk_path>...` | Tất cả APK vào một `pm` install session (`install-create`/`install-write`/`install-commit`); cờ giống `install` |
+| Cài split APK | `box-adb -s <target> device install-multiple [-r\|-t\|-d\|-g\|-l] <apk_path>...` | Cài nhiều APK trong một `pm` session (`install-create`/`install-write`/`install-commit`; alias `install-multi-package`; truyền target qua `-s`) |
 | Gỡ app | `box-adb -s <target> device uninstall [-k] <package> --yes` | Bắt buộc `--yes`; `-k` giữ dữ liệu |
 | Shell | `box-adb -s <target> device shell [-t\|-T\|-n] <command...>` | `-t` PTY, `-T` tắt PTY, `-n` đóng stdin |
 | Logcat | `box-adb -s <target> device logcat [filter] [-d] [-t N\|--lines N]` | Mặc định 50 dòng |
@@ -601,6 +602,7 @@ box-adb mdns services
 box-adb mdns check
 ```
 - `mdns services` in `List of discovered mdns services` rồi tới các dòng `instance\tservice_type\tip:port` từ ADB server, khớp định dạng `adb mdns services`; `mdns check` kiểm tra mDNS daemon.
+- `get-state`, `get-serialno`, `get-devpath`, `exec-out`, `mdns` và `wait-for-*` cũng chạy được dưới dạng `box-adb device <lệnh>`; `-s <target>` có thể đặt ngay trước `device` hoặc `mirror` (`box-adb -s pixel5 device status`, `box-adb -s pixel5 mirror`).
 - `wait-for-[<transport>-]<state>`: `transport` = `any`, `usb`, `local`; `state` = `device`, `recovery`, `sideload`, `bootloader`, `rescue`, `disconnect` (có thể nối thêm command phía sau để chạy khi wait xong).
 - `shell -t` (một lần chỉ xin PTY nếu stdin là terminal; hai lần `-t -t` ép PTY), `-T` tắt PTY, `-n` đóng stdin.
 - Plain `box-adb shell "<cmd>"` (không có cờ PTY) đi qua Platform Tools `adb` như bình thường. Dùng `box-adb -s <target> shell -T -n "<cmd>"` khi script cần `shell,v2` native không PTY.
@@ -702,7 +704,7 @@ Clipboard mặc định đồng bộ tự động: clipboard host được đẩ
 
 `--v4l2-sink` (chỉ Linux) ghi frame đã giải mã dạng YUYV vào V4L2 loopback device (`v4l2loopback`, ví dụ `/dev/video10`) để app video call hoặc streaming dùng màn hình điện thoại như webcam. Dùng được cùng hoặc không cùng `--no-window`, nhưng không kết hợp được với `--no-video` hay `--otg`.
 
-`--direct-usb` chạy ADB server in-process trên USB ADB interface (`nusb` + CNXN/AUTH bằng `~/.android/adbkey`), để mirror chạy được mà không cần ADB server của Platform Tools: dừng server trước (`adb kill-server`) vì nó giữ USB interface. Khi không mở được thiết bị USB (ví dụ ADB server vẫn đang chạy), box-mirror cảnh báo và fallback về ADB server.
+`--direct-usb` chạy ADB server in-process trên USB ADB interface (`nusb` + CNXN/AUTH bằng `~/.android/adbkey`), để mirror chạy được mà không cần ADB server của Platform Tools: dừng server trước (`adb kill-server`) vì nó giữ USB interface. Không thể kết hợp với `-e`/`--select-tcpip`; khi không mở được thiết bị USB (ví dụ ADB server vẫn đang chạy), box-mirror cảnh báo và fallback về ADB server.
 
 Các cờ `scrcpy` được nhận nhưng **chưa hỗ trợ** (in cảnh báo và bỏ qua): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (và dạng `--flag=value`).
 

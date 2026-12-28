@@ -123,7 +123,7 @@ $ box-adb --box-version
 box-adb 0.2.3
 
 $ box-adb agent-info
-agent-id=e763c3451f7d8e2760e7015b
+agent-id=e18484ae43747890412b6e00
 
 $ box-adb device devices
 pixel5	08101FDD4000BP	Device	model=Pixel_5	device=redfin
@@ -167,8 +167,9 @@ Note: mode-switch commands (`tcpip` / `usb`) require an explicit `-s` when more 
 ### 4.3. Direct USB discovery (no ADB server)
 ```sh
 box-adb device --direct-usb devices
+box-adb mirror --direct-usb
 ```
-Lists USB ADB devices directly (vid/pid/product) without a running ADB server.
+Lists USB ADB devices directly (`vid/pid/product`) without a running ADB server (`device --direct-usb` only applies to `devices`; use `box-adb mirror --direct-usb` for direct USB mirroring).
 
 ### 4.4. Custom ADB server
 `-H <host>`, `-P <port>`, `-L <socket>` before the `box-adb` command (or `ANDROID_ADB_SERVER_ADDRESS`, `ANDROID_ADB_SERVER_PORT`, `ADB_SERVER_SOCKET`):
@@ -176,7 +177,7 @@ Lists USB ADB devices directly (vid/pid/product) without a running ADB server.
 box-adb -H 192.168.1.2 -P 5037 devices
 box-adb -L tcp:127.0.0.1:5038 devices
 ```
-Choose the backend with `--transport native|legacy-cli` or `BOX_ADB_TRANSPORT`.
+Choose the backend with `--transport native|legacy-cli` (`devices` only on `box-adb device`, or `BOX_ADB_TRANSPORT`). Use `-d` (USB) or `-e` (TCP/IP) on `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `shell`, and `mirror`.
 
 ### 4.5. Wireless (Wi-Fi)
 ```sh
@@ -219,10 +220,10 @@ box-adb [-s <target>] device <command> [arguments...] [target]
 | UI automation | `dump-ui`, `find-text`, `scroll-to-find`, `tap-text`, `act-text` |
 | Input | `tap`, `long-press`, `swipe`, `key`, `type`, `clipboard`, `screen` |
 | Screen capture | `screenshot` (alias `screencap`) |
-| Apps & shell | `apps`, `launch`, `force-stop` (alias `stop`), `install`, `uninstall`, `shell`, `logcat` |
+| Apps & shell | `apps`, `launch`, `force-stop` (alias `stop`), `install`, `install-multiple`, `uninstall`, `shell`, `logcat` |
 | Files & ports | `ls`, `pull`, `push`, `forward`/`forwards`/`kill-forward`, `reverse`/`reverses`/`kill-reverse` |
 | Devices & connection | `devices`, `status`, `alias`, `pair`, `connect`, `disconnect`, `tcpip`, `usb` |
-| Host queries | `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `exec-out`, `mdns services` |
+| Host queries | `get-state`, `get-serialno`, `get-devpath`, `wait-for-*`, `exec-out`, `mdns services\|check` |
 | Agent & cache | `upgrade-agent [--rollback]`, `ui-mirror [status\|invalidate]` (daemon fast path) |
 
 ---
@@ -401,7 +402,7 @@ box-adb -s pixel5 device screenshot preview.jpg 720 # warm 720p, 332x720
 | Launch app | `box-adb -s <target> device launch <package>` | Prints `Launched <pkg> on <serial>` |
 | Force-stop | `box-adb -s <target> device force-stop <package>` (alias `stop`) | Validates the package name |
 | Install APK | `box-adb -s <target> device install [-r\|-t\|-d\|-g\|-l] <apk_path>` | `-r` (replace) is the default; `-g` grants permissions, `-d` allows downgrade |
-| Install split APKs | `box-adb -s <target> device install-multiple [-r\|-t\|-d\|-g\|-l] <apk_path>...` | All APKs go into one `pm` install session (`install-create`/`install-write`/`install-commit`); same flags as `install` |
+| Install split APKs | `box-adb -s <target> device install-multiple [-r\|-t\|-d\|-g\|-l] <apk_path>...` | Installs multiple APKs in one `pm` session (`install-create`/`install-write`/`install-commit`; alias `install-multi-package`; pass target via `-s`) |
 | Uninstall | `box-adb -s <target> device uninstall [-k] <package> --yes` | `--yes` is required; `-k` keeps data |
 | Shell | `box-adb -s <target> device shell [-t\|-T\|-n] <command...>` | `-t` PTY, `-T` disable PTY, `-n` close stdin |
 | Logcat | `box-adb -s <target> device logcat [filter] [-d] [-t N\|--lines N]` | Default 50 lines |
@@ -601,6 +602,7 @@ box-adb mdns services
 box-adb mdns check
 ```
 - `mdns services` prints `List of discovered mdns services` followed by `instance\tservice_type\tip:port` lines from the ADB server, matching `adb mdns services`; `mdns check` queries the mDNS daemon.
+- `get-state`, `get-serialno`, `get-devpath`, `exec-out`, `mdns`, and `wait-for-*` also work under `box-adb device ...`, and `-s <target>` can appear right before `device` or `mirror` (`box-adb -s pixel5 device status`, `box-adb -s pixel5 mirror`).
 - `wait-for-[<transport>-]<state>`: `transport` = `any`, `usb`, `local`; `state` = `device`, `recovery`, `sideload`, `bootloader`, `rescue`, `disconnect` (a trailing command can be chained to run after the wait).
 - `shell -t` (one `-t` requests a PTY only if stdin is a terminal; `-t -t` forces one), `-T` disables the PTY, `-n` closes stdin.
 - Plain `box-adb shell "<cmd>"` (no PTY flags) goes through Platform Tools `adb` as usual. Use `box-adb -s <target> shell -T -n "<cmd>"` when a script needs native `shell,v2` without a PTY.
@@ -702,7 +704,7 @@ Clipboard sync is automatic by default: the host clipboard is pushed to the devi
 
 `--v4l2-sink` (Linux only) writes decoded frames as YUYV to a V4L2 loopback device (`v4l2loopback`, e.g. `/dev/video10`), so video call or streaming apps can use the phone screen as a webcam. It works with or without `--no-window`, and cannot be combined with `--no-video` or `--otg`.
 
-`--direct-usb` runs an in-process ADB server over the USB ADB interface (`nusb` + CNXN/AUTH with `~/.android/adbkey`), so mirroring can work without the Platform Tools ADB server: stop it first (`adb kill-server`) since it holds the USB interface. When the USB device cannot be opened (for example because the ADB server is still running), box-mirror warns and falls back to the ADB server.
+`--direct-usb` runs an in-process ADB server over the USB ADB interface (`nusb` + CNXN/AUTH with `~/.android/adbkey`), so mirroring can work without the Platform Tools ADB server: stop it first (`adb kill-server`) since it holds the USB interface. Cannot be combined with `-e`/`--select-tcpip`; when the USB device cannot be opened (for example because the ADB server is still running), box-mirror warns and falls back to the ADB server.
 
 Recognized but **not yet supported** `scrcpy` flags (warning printed and ignored): `--no-playback`, `-b`/`--video-bit-rate`/`--bit-rate`, `--port`, `--tcpip`, `--crop`, `--orientation` (and their `--flag=value` forms).
 

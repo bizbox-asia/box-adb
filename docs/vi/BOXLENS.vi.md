@@ -220,6 +220,7 @@ Trong [`BENCHMARK.vi.md`](BENCHMARK.vi.md), đọc cây UI cache đạt `3.82 ms
 | `expect`: `change` \| `gone` \| `appeared` \| `package_change` | Điều kiện chờ sau thao tác (mặc định `change`) |
 | `expect_text` | Chuỗi mong đợi xuất hiện hoặc biến mất |
 | `timeout_ms`, `poll_ms` | Thời gian chờ tối đa (mặc định 1500 ms) và chu kỳ poll (mặc định 100 ms) |
+| `retries` | Đọc lại cây UI (`refresh=true`) và thao tác lại khi thất bại (`0..=5`, mặc định `0`) |
 | `include_snapshot` | Kèm lại snapshot đầy đủ (mặc định false) |
 
 Ví dụ:
@@ -238,7 +239,7 @@ Ví dụ:
 }
 ```
 
-Phản hồi gồm `action`, `expect`, `verified`, `polls`, `elapsed_ms`, `active_package`, `delta` (node thêm/xoá/đổi), `target` và `poll_error` nếu poll thất bại.
+Phản hồi gồm `action`, `expect`, `verified`, `polls`, `attempts`, `elapsed_ms`, `active_package`, `delta` (node thêm/xoá/đổi), `target` và `poll_error` nếu poll thất bại.
 
 ---
 
@@ -261,6 +262,7 @@ Phản hồi gồm `action`, `expect`, `verified`, `polls`, `elapsed_ms`, `activ
 | :--- | :--- | :--- |
 | Đọc toàn bộ cây UI | `box-adb -s <target> device dump-ui [--refresh]` | `box_ui_snapshot` (`refresh`, `delta`, `since`) |
 | Tìm node | `box-adb -s <target> device find-text '<selector>'` | `box_ui_find` (`query`) |
+| Cuộn tới khi thấy node | `box-adb -s <target> device scroll-to-find '<selector>' [--max-swipes N]` | `box_swipe` + `box_ui_find` |
 | Tìm + chạm giữa node | `box-adb -s <target> device tap-text '<selector>'` | `box_ui_act` (selector, action `tap`) hoặc `box_ui_tap` |
 | Chạy action trên node | `box-adb -s <target> device act-text '<selector>' <action> [text]` | `box_ui_act` (`action`, `duration_ms`, `expect`, ...) |
 | Tap / vuốt / nhấn giữ / phím / gõ chữ | `tap`, `swipe`, `long-press`, `key`, `type` | `box_ui_tap`, `box_swipe`, `box_long_press`, `box_key`, `box_text` |
