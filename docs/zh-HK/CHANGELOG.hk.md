@@ -4,7 +4,23 @@
 
 ---
 
-## v0.2.2 — 2026-12-25
+## Unreleased
+
+### 新功能
+- **進程內 USB ADB (`--direct-usb`)：** `box-mirror --direct-usb` 透過 `nusb` 在進程內直接運行 USB ADB，支援 RSA 交握簽章、並行串流多工、`shell,v2`、sync push 與 `localabstract:` 連接埠轉發，並在 USB 介面被佔用時自動回退至主機 ADB 伺服器。
+- **拆分 APK 安裝 (`install-multiple`)：** `box-adb device install-multiple` 在單次 `pm` 工作階段中安裝多個 APK，支援 `-r`、`-t`、`-d`、`-g`、`-l`。
+- **投屏顯示、相機、音訊與 OTG/UHID 模式：** 新增 `--list-displays`、`--display-id`、`--new-display`、`--video-source=camera`、`--audio-source=mic`、`--no-video`、`--otg` 與 `--keyboard`/`--mouse`/`--gamepad`（`sdk`/`uhid`/`aoa`）。
+- **投屏生命週期與無視窗模式：** 新增 `--start-app`、`--pause-on-exit`、`--power-off-on-close`、`--no-cleanup`、`--keep-active`、`--clipboard-autosync`、`--legacy-paste`、`--print-fps`、`--no-window` 與 Linux `--v4l2-sink`。
+- **捲動尋找、重試與分支：** 新增 `scroll-to-find`、`box_ui_act` 的 `retries` 參數以及 `box-adb replay` 的 `when`/`else` 分支。
+- **原生 mDNS 探索：** 新增 `box-adb mdns services` 與 `box-adb mdns check`。
+
+### 改進
+- 重寫並規範化倉庫文件與各語言 README（更新為 9 個 crate、31 個 MCP 工具與 v0.2.2 範例，提升 SEO 與排版一致性）。
+- `test(compat)`: 將 `otool` 檢查限定於 macOS，Linux 改用 `ldd`/`readelf`。
+
+---
+
+## v0.2.2 (2026-12-25)
 
 ### 新功能
 - **Rust 裝置端 agent 與客戶端：** UI 自動化現在由 Rust 的 `box-agent`（`crates/box-device-agent`）與 `box-client`/`box-proto` 驅動；Java 層僅保留 `app_process` 啟動器、`UiAutomation` 與無障礙節點介面。`box-adb device upgrade-agent` 部署內建 agent，`upgrade-agent --rollback` 還原上一版本；內建套件同時包含 ARM64 與 x86_64 函式庫，並依 `ro.product.cpu.abi` 選擇。
@@ -30,7 +46,7 @@
 
 ---
 
-## v0.2.1 — 2026-12-21
+## v0.2.1 (2026-12-21)
 
 ### 新功能
 - **裝置端即時 UI 搜尋：** `box-adb device find-text <query>` 現在透過 `findUiNodeJson` 讀取目前的無障礙樹，而不再使用快取快照；`tap-text <query>` 在一次 agent 連線中完成尋找並點擊節點中心。
@@ -49,12 +65,12 @@
 
 ---
 
-## v0.2.0 — 2026-12-21
+## v0.2.0 (2026-12-21)
 
 ### 新功能
 - **更輕量的統一工具集：** CLI 體積減少 40%（`2.7 MB`），安裝更快、開箱即用。
 - **可直接取代 `adb` 和 `scrcpy`：** 保留現有指令與工作流程，並自動支援友善的裝置別名，無需再記長 serial。
-- **跨平台螢幕鏡像：** 在 **macOS、Windows 和 Linux** 上完整鏡像並支援音訊——無需另裝 FFmpeg。
+- **跨平台螢幕鏡像：** 在 **macOS、Windows 和 Linux** 上完整鏡像並支援音訊，無需另裝 FFmpeg。
 - **單機與多機控制更快：** 日常操作和多台手機並行執行都有明顯提升。
 - **擴充 AI Agent 工具集：** MCP 工具由 25 個增至 **30 個**，新增無線配對、剪貼簿與裝置日誌。
 - **新文件與遷移指南：** 新增 `adb` / `scrcpy` / `box-adb` 指令對照表（[`CLI_MATRIX.md`](../CLI_MATRIX.md)）與雙語 benchmark 表（[`BENCHMARK.md`](../BENCHMARK.md)）。
@@ -66,7 +82,7 @@
 
 ---
 
-## v0.1.0 — 2026-12-20
+## v0.1.0 (2026-12-20)
 
 ### 新功能
 - **`box-adb` 首個預覽版：** 在 CLI、AI Agent（MCP）與螢幕鏡像中快速控制 Android。

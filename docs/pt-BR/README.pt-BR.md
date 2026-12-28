@@ -4,31 +4,29 @@
 
 > Sim, o benchmark é injusto. Assim como esperar 2.4 segundos por um dump de UI.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× melhor caso`
+`Rust edition 2024` · `macOS · Linux · Windows + Android` · `9 crates` · `31 MCP tools` · `Até 823x mais rápido`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Español](../es/README.es.md) · **Português** · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · [ภาษาไทย](../th/README.th.md) · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
-![box-adb — Reescrevemos o ADB em Rust. Até 823× mais rápido.](../../pr-images/box-adb-pr-1-benchmark_pt.png)
+![box-adb: Reescrevemos o ADB em Rust. Até 823x mais rápido.](../../pr-images/box-adb-pr-1-benchmark_pt.png)
 
 ## O que é o box-adb?
 
-`box-adb` é um cliente ADB e kit de automação de dispositivos em Rust puro. Ele fala o protocolo ADB padrão através do servidor ADB já em execução na máquina (`127.0.0.1:5037`) — sem substituir o daemon — e vem em quatro formatos: biblioteca Rust, CLI, servidor MCP para agentes de IA e espelho de tela.
-
-Feito para equipes que controlam celulares Android reais a partir de um Mac: Pixel 5 (`redfin`, Android 14) e Galaxy Z Fold 3 (`q2q`, Android 15).
+`box-adb` é um cliente ADB e kit de automação de dispositivos Android em Rust. Ele se comunica pelo protocolo ADB padrão através do servidor ADB local (`127.0.0.1:5037`) e do agente BoxLens no aparelho, sendo distribuído como biblioteca Rust, CLI, servidor MCP para agentes de IA (31 ferramentas) e espelho de tela (`box-mirror`).
 
 ## Destaques
 
-- **Um núcleo, três interfaces** — biblioteca, CLI e servidor MCP compartilham exatamente o mesmo comportamento.
-- **Apelidos de dispositivos** — use `pixel5` / `zfold3` em vez de seriais longos.
-- **UI estruturada** — faça snapshot da árvore de UI, encontre um nó e toque / deslize / segure sem adivinhar coordenadas.
-- **Entrada direta de texto** — texto com acentuação, emojis e múltiplos idiomas entra em UTF-8 puro.
-- **Captura ultrarrápida** — 1.51 ms em cache (14.97–67.78 ms ao vivo) para 720p.
-- **Transferência bidirecional** — push, pull e listagem de diretórios.
-- **Gestão de apps** — instalar, desinstalar, abrir e forçar parada.
-- **Sessões ADB limpas** — forwards e reverses são limpos automaticamente ao encerrar.
-- **Logcat e pareamento Wi-Fi** direto no CLI e MCP.
-- **Espelho de tela** com entrada no `box-mirror`.
-- **Observador de dispositivos** — a lista atualiza automaticamente ao conectar ou remover aparelhos.
+- **Um núcleo, três interfaces**: biblioteca, CLI e servidor MCP compartilham exatamente o mesmo comportamento.
+- **Apelidos de dispositivos**: use `pixel5` / `zfold3` em vez de seriais longos.
+- **UI estruturada (BoxLens)**: faça snapshot da árvore de UI multi-janela, encontre um nó e toque / deslize / segure sem adivinhar coordenadas.
+- **Entrada direta de texto**: texto com acentuação, emojis e múltiplos idiomas entra em UTF-8 puro.
+- **Captura ultrarrápida**: 1.51 ms em cache (14.97-67.78 ms ao vivo) para 720p.
+- **Transferência bidirecional**: push, pull e listagem de diretórios.
+- **Gestão de apps**: instalar, desinstalar, abrir e forçar parada.
+- **Sessões ADB limpas**: forwards e reverses são limpos automaticamente ao encerrar.
+- **Logcat e pareamento Wi-Fi**: direto no CLI e MCP.
+- **Espelho de tela**: com entrada no `box-mirror`.
+- **Observador de dispositivos**: a lista atualiza automaticamente ao conectar ou remover aparelhos.
 
 ## Benchmark
 
@@ -45,11 +43,11 @@ Medido ao vivo via USB no **Galaxy Z Fold 3 (Android 15)** e **Pixel 5 (Android 
 
 **Até 823× mais rápido** em um aparelho e **94× mais rápido** operando os dois simultaneamente (`4.18 s → 44.5 ms`).
 
-![Controvérsia e detalhes — O usuário sente o lag.](../../pr-images/box-adb-pr-2-controversy_pt.png)
+![Controvérsia e detalhes: o usuário sente o lag.](../../pr-images/box-adb-pr-2-controversy_pt.png)
 
 ## Comparação de recursos
 
-![Comparação — adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_pt.png)
+![Comparação: adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_pt.png)
 
 | Recurso | adb | scrcpy | box-adb |
 | :--- | :---: | :---: | :---: |
@@ -97,7 +95,7 @@ box-adb mcp
 ## Servidor MCP (31 ferramentas)
 
 - **Dispositivos** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
-- **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
+- **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
 - **Tela** (2): `box_screenshot`, `box_screen`
 - **Apps** (5): `box_device_apps`, `box_device_launch`, `box_device_force_stop`, `box_app_install`, `box_app_uninstall`
 - **Arquivos** (3): `box_fs_list`, `box_fs_pull`, `box_fs_push`
@@ -106,6 +104,6 @@ box-adb mcp
 
 ## Documentação e Licença
 
-- [`CHANGELOG.md`](../CHANGELOG.md) · [`CLI_MATRIX.md`](../CLI_MATRIX.md) · [`BENCHMARK.md`](../BENCHMARK.md) · [NOTICE](../../NOTICE)
+- [`BOXLENS.md`](../BOXLENS.md) · [`USAGE.md`](../USAGE.md) · [`MCP_TOOLS.md`](../MCP_TOOLS.md) · [`CLI_MATRIX.md`](../CLI_MATRIX.md) · [`BENCHMARK.md`](../BENCHMARK.md) · [`CHANGELOG.md`](../CHANGELOG.md) · [NOTICE](../../NOTICE)
 
 `box-adb` é copyright © Bizbox.asia.

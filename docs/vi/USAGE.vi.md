@@ -5,12 +5,12 @@
 Hướng dẫn đầy đủ để dùng `box-adb`, `box-mirror` và MCP server của box-adb: cài đặt, chọn thiết bị, toàn bộ lệnh `box-adb device`, chiếu màn hình, ghi/phát lại thao tác và kết nối AI agent.
 
 Tài liệu liên quan:
-- [`BOXLENS.vi.md`](BOXLENS.vi.md) — giới thiệu & tính năng chi tiết BoxLens UI ([English](../BOXLENS.md))
-- [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md) — bảng đối chiếu `adb` / `scrcpy` / `box-adb`
-- [`../MCP_TOOLS.md`](../MCP_TOOLS.md) — tham chiếu 31 công cụ MCP (tự sinh từ source)
-- [`FEATURES.vi.md`](FEATURES.vi.md) — bảng tính năng & trạng thái
-- [`CHANGELOG.vi.md`](CHANGELOG.vi.md) — nhật ký thay đổi
-- [`README.vi.md`](README.vi.md) — giới thiệu & benchmark
+- [`BOXLENS.vi.md`](BOXLENS.vi.md): giới thiệu & tính năng chi tiết BoxLens UI ([English](../BOXLENS.md))
+- [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md): bảng đối chiếu `adb` / `scrcpy` / `box-adb`
+- [`MCP_TOOLS.md`](../MCP_TOOLS.md): tham chiếu 31 công cụ MCP (tự sinh từ source)
+- [`FEATURES.vi.md`](FEATURES.vi.md): bảng tính năng & trạng thái
+- [`CHANGELOG.vi.md`](CHANGELOG.vi.md): nhật ký thay đổi
+- [`README.vi.md`](README.vi.md): giới thiệu & benchmark
 
 ---
 
@@ -229,7 +229,7 @@ box-adb [-s <target>] device <lệnh> [tham số...] [target]
 
 ### 5.2. Đọc và thao tác cây UI
 
-#### `dump-ui` — đọc cây UI có cấu trúc
+#### `dump-ui`: đọc cây UI có cấu trúc
 ```sh
 box-adb -s pixel5 device dump-ui
 box-adb -s pixel5 device dump-ui --refresh
@@ -252,7 +252,7 @@ clickable=true center=(943, 1901) id= desc="Chrome" text="Chrome" class=android.
 - Node có `password=true` luôn hiển thị `text="<password>"` (và hint bị che) trong `dump-ui`; cờ password vẫn còn nguyên để nhận diện field.
 - Toạ độ `center`/`bounds` là pixel vật lý của màn hình hiện tại (thay đổi theo xoay màn hình).
 
-#### `find-text` — tìm node trực tiếp trên máy
+#### `find-text`: tìm node trực tiếp trên máy
 ```sh
 box-adb -s pixel5 device find-text 'text_contains=Settings'
 box-adb -s pixel5 device find-text 'id_contains=search_action_bar'
@@ -289,7 +289,7 @@ Selector interface:
 
 > Lưu ý: không có khoá `id=` chính xác; dùng `id_suffix=` hoặc `id_contains=`. Khoá không nhận diện được sẽ không match (ví dụ `act-text 'id=com.android.systemui:id/key8' click` trả `ok=false node=-`; dùng `id_suffix=:id/key8`).
 
-#### `scroll-to-find` — tìm node ngoài màn hình bằng cách cuộn
+#### `scroll-to-find`: tìm node ngoài màn hình bằng cách cuộn
 ```sh
 box-adb -s pixel5 device scroll-to-find 'text_contains=About phone'
 box-adb -s pixel5 device scroll-to-find 'id_suffix=save' --max-swipes 3 --direction up
@@ -302,14 +302,14 @@ box-adb -s pixel5 device scroll-to-find 'text_contains=Comment' --direction=righ
 - Khi tìm thấy: `tap=(x, y) id="..." desc="..." text="..." clickable=true swipes=N on <serial>`.
 - Không tìm thấy: thoát mã lỗi khác 0 với `no UI node matches "..." after N swipe(s)` (hoặc `(reached end after N swipe(s))` khi cây UI ngừng thay đổi).
 
-#### `tap-text` — tìm và chạm giữa node trong một lệnh
+#### `tap-text`: tìm và chạm giữa node trong một lệnh
 ```sh
 box-adb -s pixel5 device tap-text 'id_contains=search_action_bar'
 box-adb -s pixel5 device tap-text 'text_contains=Chrome'
 ```
 Output: `Tapped text="Chrome" at (943, 1901) on 08101FDD4000BP`.
 
-#### `act-text` — chạy action ngữ nghĩa (`uiPerform`)
+#### `act-text`: chạy action ngữ nghĩa (`uiPerform`)
 Cú pháp:
 ```sh
 box-adb -s pixel5 device act-text <selector> <action> [text] [target]
@@ -381,7 +381,7 @@ scripts/check-keyguard.py --serial 08101FDD4000BP --pin <PIN>
 ```
 Checks: `keyguard-dump` (bouncer + `pinEntry` `text="<password>"` + keypad), `pin-redaction`, `keypad-unlock`, `keycode-unlock`.
 
-#### `screenshot` / `screencap` — chụp màn hình
+#### `screenshot` / `screencap`: chụp màn hình
 ```sh
 box-adb -s pixel5 device screenshot out.jpg        # full, 1080x2340
 box-adb -s pixel5 device screenshot preview.jpg 720 # warm 720p, 332x720
@@ -647,18 +647,18 @@ box-mirror -s pixel5 -m 1024
 | Tham số | Ý nghĩa | Mặc định |
 | :--- | :--- | :--- |
 | `-s`, `--serial <target>` | Chọn thiết bị (serial/alias) | `ANDROID_SERIAL` / thiết bị duy nhất |
-| `<target>` (cuối lệnh) | Chọn thiết bị không cần `-s` | — |
+| `<target>` (cuối lệnh) | Chọn thiết bị không cần `-s` | - |
 | `-d`, `--select-usb` | Chỉ chọn thiết bị USB | tắt |
 | `-e`, `--select-tcpip` | Chỉ chọn thiết bị TCP/IP | tắt |
 | `-S`, `--screen-off`, `--turn-screen-off` | Tắt màn hình khi bắt đầu chiếu | tắt |
 | `-w`, `--stay-awake` | Giữ máy thức (đặt `stay_on_while_plugged_in=7`, tự restore khi thoát) | tắt |
 | `-t`, `--show-touches` | Hiện chấm chạm (đặt `show_touches=1`, tự restore) | tắt |
 | `--always-on-top` | Cửa sổ luôn nổi trên cùng | tắt |
-| `--window-title <title>` | Tiêu đề cửa sổ | — |
+| `--window-title <title>` | Tiêu đề cửa sổ | - |
 | `--audio` | Bật thu âm thanh | tắt (audio **off** mặc định) |
 | `--audio-source mic\|output` | Chọn nguồn thu audio; `mic` thu micro thiết bị (đồng thời bật audio), `output`/`playback` chưa hỗ trợ | `mic` |
 | `--no-video` | Phiên chỉ audio: không có luồng video, cửa sổ điều khiển nhỏ (cần `--audio`) | tắt |
-| `--start-app <name>` | Mở app khi phiên bắt đầu: tên package, hoặc `?name` để khớp tên app; tiền tố `+` force-stop app trước | — |
+| `--start-app <name>` | Mở app khi phiên bắt đầu: tên package, hoặc `?name` để khớp tên app; tiền tố `+` force-stop app trước | - |
 | `--pause-on-exit[=true\|false\|if-error]` | Chờ Enter sau khi phiên kết thúc (cờ trần = `true`) | `false` |
 | `--power-off-on-close` | Tắt màn hình thiết bị khi đóng cửa sổ | tắt |
 | `--no-cleanup` | Không khôi phục cài đặt thiết bị (stay-awake, show-touches, trạng thái màn hình) khi thoát | tắt |
@@ -667,16 +667,16 @@ box-mirror -s pixel5 -m 1024
 | `--legacy-paste` | Gõ nội dung clipboard host thành key event khi paste thay vì ghi clipboard thiết bị | tắt |
 | `--print-fps` | In fps video đo được mỗi giây một lần | tắt |
 | `--no-window` | Chạy không có cửa sổ (chỉ ghi hình / audio); kết thúc khi thiết bị mất kết nối hoặc Ctrl+C | tắt |
-| `--v4l2-sink <path>` | Ghi màn hình mirror vào V4L2 loopback device (Linux) dạng YUYV cho video call / streaming | — |
+| `--v4l2-sink <path>` | Ghi màn hình mirror vào V4L2 loopback device (Linux) dạng YUYV cho video call / streaming | - |
 | `--direct-usb` | Nói chuyện với thiết bị qua USB trực tiếp (ADB server in-process trên USB ADB interface); fallback về ADB server khi USB không dùng được | tắt |
 | `--no-audio`, `--no-audio-playback` | Giữ tắt audio (ghi đè `--audio` trước đó) | tắt |
 | `-m`, `--max-size <px>` | Kích thước cạnh dài tối đa của video | `1280` |
-| `--max-fps <fps>` | Giới hạn FPS | — |
-| `-r`, `--record <path>` | Ghi luồng video | — |
-| `--keymap <path>` | Nạp file keymap tuỳ chỉnh | — |
-| `--list-displays` | Liệt kê display của thiết bị (`List of displays:` + dòng `--display-id`) rồi thoát | — |
+| `--max-fps <fps>` | Giới hạn FPS | - |
+| `-r`, `--record <path>` | Ghi luồng video | - |
+| `--keymap <path>` | Nạp file keymap tuỳ chỉnh | - |
+| `--list-displays` | Liệt kê display của thiết bị (`List of displays:` + dòng `--display-id`) rồi thoát | - |
 | `--display-id <id>` | Chiếu một display có sẵn theo id | `0` |
-| `--new-display[=WIDTHxHEIGHT[/DPI]]` | Tạo và chiếu một virtual display riêng; bỏ trống kích thước/dpi để dùng kích thước/density của màn hình chính | — |
+| `--new-display[=WIDTHxHEIGHT[/DPI]]` | Tạo và chiếu một virtual display riêng; bỏ trống kích thước/dpi để dùng kích thước/density của màn hình chính | - |
 | `--video-source display\|camera` | Nguồn video: màn hình hoặc camera | `display` |
 | `--camera-facing front\|back\|external` | Mặt camera khi dùng `--video-source=camera` | camera đầu tiên |
 | `--camera-size <WIDTHxHEIGHT>` | Kích thước camera capture cố định | kích thước tốt nhất trong `--max-size` |
@@ -737,7 +737,7 @@ File keymap dạng dòng `khoá=giá trị` (phân cách bằng `,`):
 ```text
 # toggle=phím bật/tắt keymap (mặc định `)
 toggle=`
-# tap=phím,nx,ny  — toạ độ chuẩn hoá 0..1 theo màn hình
+# tap=phím,nx,ny (toạ độ chuẩn hoá 0..1 theo màn hình)
 tap=space,0.85,0.75
 tap=e,0.5,0.9
 # dpad=up,down,left,right,cx,cy,radius
@@ -848,7 +848,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0"
 #### Devices (5)
 | Tool | Tham số chính | Ví dụ `arguments` |
 | :--- | :--- | :--- |
-| `box_device_list` | — | `{}` |
+| `box_device_list` | - | `{}` |
 | `box_device_status` | `serial` | `{"serial":"pixel5"}` |
 | `box_device_pair` | `addr`*, `pairing_code`* | `{"addr":"192.168.1.5:37123","pairing_code":"123456"}` |
 | `box_device_connect` | `addr`* | `{"addr":"192.168.1.5:5555"}` |

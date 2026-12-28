@@ -2,7 +2,7 @@
 
 [English](../CONTRIBUTING.md) · **Tiếng Việt**
 
-Cảm ơn bạn đã thử nghiệm **box-adb** và giúp công cụ chạy nhanh, ổn định hơn trên macOS, Linux, Windows và các thiết bị Android. Chúng tôi rất hoan nghênh các báo lỗi, phản hồi tương thích thiết bị, đề xuất tính năng, kết quả benchmark và Pull Request cho mã nguồn, tài liệu, trình cài đặt cũng như bản dịch.
+Cảm ơn bạn đã thử nghiệm **box-adb** và góp phần giúp công cụ nhanh và ổn định hơn trên macOS, Linux, Windows và các thiết bị Android. Chúng tôi hoan nghênh báo lỗi, phản hồi tương thích thiết bị, đề xuất tính năng, kết quả benchmark và Pull Request cho mã nguồn, tài liệu, trình cài đặt cũng như bản dịch.
 
 ---
 
@@ -21,8 +21,9 @@ Nếu gặp lỗi crash, treo hoặc kết quả sai lệch, vui lòng mở issu
 
 ### 3. Tài liệu, Trình cài đặt & Bản dịch
 Chào đón các Pull Request cho:
-- Sửa lỗi chính tả, bổ sung ví dụ hoặc cải thiện [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md) / [`install.sh`](../../install.sh) / [`install.ps1`](../../install.ps1).
-- Cập nhật hoặc bổ sung các file `README.<lang>.md`, đảm bảo giữ nguyên cờ lệnh, số phiên bản (`v0.2.0`) và số liệu benchmark đồng nhất với [`README.md`](../../README.md).
+- Sửa lỗi chính tả, bổ sung ví dụ hoặc cải thiện [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md), [`install.sh`](../../install.sh) hoặc [`install.ps1`](../../install.ps1).
+- Cập nhật hoặc bổ sung các file `README.<lang>.md`, đảm bảo giữ nguyên cờ lệnh, số phiên bản (`v0.2.2`), số lượng crate (`9 crate`) và số liệu benchmark đồng nhất với [`README.md`](../../README.md).
+- Chạy lại `python3 scripts/gen-mcp-tools-doc.py` để đồng bộ [`MCP_TOOLS.md`](../MCP_TOOLS.md) mỗi khi thay đổi định nghĩa tool trong `crates/box-device-mcp/src/tool_definitions.rs`.
 
 ---
 
@@ -31,7 +32,7 @@ Chào đón các Pull Request cho:
 Clone kho mã nguồn và đảm bảo đã cài đặt Rust toolchain:
 
 - **Toolchain:** Rust `1.88+` (`edition = "2024"`).
-- **8 Crate trong workspace:** `box-device-proto`, `box-adb`, `box-device-client`, `box-ui-tree`, `box-device-agent`, `box-device-cli`, `box-mirror`, `box-device-mcp`.
+- **9 Crate trong workspace:** `box-adb` (`crates/box-adb`), `box-proto` (`crates/box-device-proto`), `box-client` (`crates/box-device-client`), `box-ui` (`crates/box-ui-tree`), `box-agent` (`crates/box-device-agent`), `box-cli` (`crates/box-device-cli`), `box-mirror` (`crates/box-mirror`), `box-mcp` (`crates/box-device-mcp`) và `box-media-probe` (`crates/box-media-probe`).
 - **Lints:** `unsafe_op_in_unsafe_fn = "deny"` và `clippy::all = "warn"` (cấu hình trong [`Cargo.toml`](../../Cargo.toml)).
 
 Chạy các bước kiểm tra sau trước khi mở PR:
@@ -48,5 +49,5 @@ Giữ mỗi PR tập trung vào một mục tiêu rõ ràng, cập nhật [`CHAN
 
 ## Bảo mật & Giấy phép
 
-- **Bảo mật:** Vui lòng báo cáo lỗ hổng bảo mật riêng tư qua email `security@bizbox.asia`, không mở issue công khai.
+- **Bảo mật:** Báo cáo lỗ hổng bảo mật riêng tư qua email `security@bizbox.asia`, không mở issue công khai.
 - **Giấy phép:** Xem [`LICENSE`](../../LICENSE), [`LICENSE-LGPL-2.1`](../../LICENSE-LGPL-2.1) và [`NOTICE`](../../NOTICE) để biết chi tiết ghi nhận các thành phần.

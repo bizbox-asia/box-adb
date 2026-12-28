@@ -21,39 +21,39 @@
 | **Kết nối lại phiên** (Pixel 5) | `783.75 ms` | **`2.05 ms`** | **382.3×** |
 | **Chạm màn hình** (Z Fold 3) | `173.45 ms` | **`1.17 ms`** | **148.2×** |
 | **Gửi phím điều khiển** (Z Fold 3) | `172.32 ms` | **`1.18 ms`** | **146.0×** |
-| **Chạy song song 2 máy — Chuỗi 10 lệnh** | `4,179.16 ms` | **`44.48 ms`** | **94.0×** |
+| **Chạy song song 2 máy: Chuỗi 10 lệnh** | `4,179.16 ms` | **`44.48 ms`** | **94.0×** |
 
 ---
 
-## 1. Đo đơn máy — Samsung Galaxy Z Fold 3 (Android 15)
+## 1. Đo đơn máy: Samsung Galaxy Z Fold 3 (Android 15)
 
 | Thao tác | `adb` / `scrcpy 5.1` | `box-adb` CLI | `box-adb` AI / MCP | Tăng tốc tối đa |
 | :--- | ---: | ---: | ---: | ---: |
-| **Chụp màn hình 720p (khung hình sẵn)** | `1,243.35 ms` | **`1.51 ms`** | — | **823.4×** |
+| **Chụp màn hình 720p (khung hình sẵn)** | `1,243.35 ms` | **`1.51 ms`** | - | **823.4×** |
 | **Đọc cây UI** | `2,418.38 ms` | **`12.65 ms`** | **`3.82 ms`** | **633.1×** |
-| **Kết nối lại phiên** | `978.55 ms` *(scrcpy 5.1)* | **`3.55 ms`** | — | **275.6×** |
+| **Kết nối lại phiên** | `978.55 ms` *(scrcpy 5.1)* | **`3.55 ms`** | - | **275.6×** |
 | **Chạm màn hình** | `173.45 ms` | **`1.17 ms`** | `2.85 ms` | **148.2×** |
 | **Gửi phím điều khiển** | `172.32 ms` | **`1.18 ms`** | `5.92 ms` | **146.0×** |
 | **Liệt kê thiết bị** | `71.50 ms` | **`1.37 ms`** | **`0.67 ms`** | **106.7×** |
-| **Chạy lệnh shell `getprop`** | `119.23 ms` | — | **`2.08 ms`** | **57.3×** |
+| **Chạy lệnh shell `getprop`** | `119.23 ms` | - | **`2.08 ms`** | **57.3×** |
 | **Chụp màn hình 720p (chụp trực tiếp)** | `1,243.35 ms` | **`67.78 ms`** | **`60.07 ms`** | **20.7×** |
-| **Đọc clipboard** | Không hỗ trợ | **`4.96 ms`** | — | — |
+| **Đọc clipboard** | Không hỗ trợ | **`4.96 ms`** | - | - |
 
 ---
 
-## 2. Đo đơn máy — Google Pixel 5 (Android 14)
+## 2. Đo đơn máy: Google Pixel 5 (Android 14)
 
 | Thao tác | `adb` / `scrcpy 5.1` | `box-adb` CLI | `box-adb` AI / MCP | Tăng tốc tối đa |
 | :--- | ---: | ---: | ---: | ---: |
 | **Đọc cây UI** | `2,185.26 ms` | **`8.20 ms`** | **`4.91 ms`** | **445.1×** |
-| **Kết nối lại phiên** | `783.75 ms` *(scrcpy 5.1)* | **`2.05 ms`** | — | **382.3×** |
-| **Chụp màn hình 720p (khung hình sẵn)** | `546.07 ms` | **`1.52 ms`** | — | **359.3×** |
+| **Kết nối lại phiên** | `783.75 ms` *(scrcpy 5.1)* | **`2.05 ms`** | - | **382.3×** |
+| **Chụp màn hình 720p (khung hình sẵn)** | `546.07 ms` | **`1.52 ms`** | - | **359.3×** |
 | **Liệt kê thiết bị** | `62.09 ms` | **`1.42 ms`** | **`0.67 ms`** | **92.7×** |
 | **Gửi phím điều khiển** | `104.81 ms` | **`1.20 ms`** | `4.21 ms` | **87.3×** |
 | **Chạm màn hình** | `96.51 ms` | **`1.21 ms`** | `3.38 ms` | **79.8×** |
-| **Chạy lệnh shell `getprop`** | `86.52 ms` | — | **`1.43 ms`** | **60.5×** |
+| **Chạy lệnh shell `getprop`** | `86.52 ms` | - | **`1.43 ms`** | **60.5×** |
 | **Chụp màn hình 720p (chụp trực tiếp)** | `546.07 ms` | **`16.77 ms`** | **`14.97 ms`** | **36.5×** |
-| **Đọc clipboard** | Không hỗ trợ | **`3.78 ms`** | — | — |
+| **Đọc clipboard** | Không hỗ trợ | **`3.78 ms`** | - | - |
 
 ---
 

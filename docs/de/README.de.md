@@ -4,27 +4,27 @@
 
 > Ja, der Benchmark ist unfair. Genau wie 2,4 Sekunden auf einen UI-Dump zu warten.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× Bestwert`
+`Rust edition 2024` · `macOS · Linux · Windows + Android` · `9 crates` · `31 MCP tools` · `Bis zu 823x schneller`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · **Deutsch** · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · [ภาษาไทย](../th/README.th.md) · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
-![box-adb — Wir haben ADB in Rust neu gebaut. Bis zu 823× schneller.](../../pr-images/box-adb-pr-1-benchmark_de.png)
+![box-adb: Wir haben ADB in Rust neu gebaut. Bis zu 823x schneller.](../../pr-images/box-adb-pr-1-benchmark_de.png)
 
 ## Was ist box-adb?
 
-`box-adb` ist ein reiner Rust-ADB-Client und ein Toolkit für Geräteautomatisierung. Es spricht das Standard-ADB-Protokoll über den bereits laufenden ADB-Server (`127.0.0.1:5037`) — ohne den Daemon zu ersetzen — und erscheint in vier Formen: Rust-Bibliothek, Host-CLI, MCP-Server für KI-Agenten (31 Tools) und Screen-Mirror (`box-mirror`).
+`box-adb` ist ein Rust-ADB-Client und Geräte-Automatisierungs-Toolkit. Es nutzt das Standard-ADB-Protokoll über den lokalen ADB-Server (`127.0.0.1:5037`) und den BoxLens-Agenten auf dem Gerät und steht als Rust-Bibliothek, Host-CLI, MCP-Server für KI-Agenten (31 Tools) sowie Screen-Mirror (`box-mirror`) bereit.
 
 ## Highlights
 
-- **Ein Kern, drei Frontends** — Bibliothek, CLI und MCP-Server teilen exakt dasselbe Verhalten.
-- **Geräte-Aliase** — `pixel5` / `zfold3` statt langer Seriennummern.
-- **Strukturierte UI** — UI-Baum erfassen, Knoten finden und ohne Koordinatenraten tippen/wischen.
-- **Direkte UTF-8-Eingabe** — Umlaute, Akzente, Emojis und Mehrsprachigkeit ohne Tastaturfehler.
-- **Schnelle Screenshots** — 1.51 ms aus dem Cache (14.97–67.78 ms live) bei 720p.
+- **Ein Kern, drei Frontends**: Bibliothek, CLI und MCP-Server teilen exakt dasselbe Verhalten.
+- **Geräte-Aliase**: `pixel5` / `zfold3` statt langer Seriennummern.
+- **Strukturierte UI (BoxLens)**: Multi-Window-UI-Baum erfassen, Knoten finden und ohne Koordinatenraten tippen/wischen.
+- **Direkte UTF-8-Eingabe**: Umlaute, Akzente, Emojis und Mehrsprachigkeit ohne Tastaturfehler.
+- **Schnelle Screenshots**: 1.51 ms aus dem Cache (14.97-67.78 ms live) bei 720p.
 
 ## Benchmark
 
-Live über USB auf **Galaxy Z Fold 3 (Android 15)** & **Pixel 5 (Android 14)** am 2026-12-21 gemessen. Vollständige Tabellen: [`BENCHMARK.md`](../BENCHMARK.md) · [`BENCHMARK.vi.md`](../vi/BENCHMARK.vi.md).
+Live über USB auf **Galaxy Z Fold 3 (Android 15)** und **Pixel 5 (Android 14)** am 2026-12-21 gemessen. Vollständige Tabellen: [`BENCHMARK.md`](../BENCHMARK.md) · [`BENCHMARK.vi.md`](../vi/BENCHMARK.vi.md).
 
 | Aufgabe | adb / scrcpy 5.1 | box-adb v0.2.0 | Faktor |
 | :--- | ---: | ---: | ---: |
@@ -35,11 +35,11 @@ Live über USB auf **Galaxy Z Fold 3 (Android 15)** & **Pixel 5 (Android 14)** a
 | 2 Geräte parallel: Screenshot | 1,187.30 ms | **10.53 ms** | **112.8×** |
 | 2 Geräte parallel: 10-Op-Flow | 4,179.16 ms | **44.48 ms** | **94.0×** |
 
-![Kontroverse & Kleingedrucktes — Nutzer spüren die Latenz.](../../pr-images/box-adb-pr-2-controversy_de.png)
+![Kontroverse & Kleingedrucktes: Nutzer spüren die Latenz.](../../pr-images/box-adb-pr-2-controversy_de.png)
 
 ## Funktionsvergleich
 
-![Funktionsvergleich — adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_de.png)
+![Funktionsvergleich: adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_de.png)
 
 ## Schnellstart
 
@@ -55,6 +55,6 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 ## Dokumentation & Lizenz
 
-- [`CHANGELOG.md`](../CHANGELOG.md) · [`CLI_MATRIX.md`](../CLI_MATRIX.md) · [`BENCHMARK.md`](../BENCHMARK.md) · [NOTICE](../../NOTICE)
+- [`BOXLENS.md`](../BOXLENS.md) · [`USAGE.md`](../USAGE.md) · [`MCP_TOOLS.md`](../MCP_TOOLS.md) · [`CLI_MATRIX.md`](../CLI_MATRIX.md) · [`BENCHMARK.md`](../BENCHMARK.md) · [`CHANGELOG.md`](../CHANGELOG.md) · [NOTICE](../../NOTICE)
 
 `box-adb` ist Copyright © Bizbox.asia.

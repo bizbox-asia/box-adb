@@ -4,31 +4,29 @@
 
 > 맞습니다, 이 벤치마크는 불공정합니다. UI 덤프를 2.4초씩 기다리는 것도 마찬가지죠.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× best case`
+`Rust edition 2024` · `macOS · Linux · Windows + Android` · `9 crates` · `31 MCP tools` · `최대 823x 더 빠르게`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · **한국어** · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [Русский](../ru/README.ru.md) · [हिन्दी](../hi/README.hi.md) · [ภาษาไทย](../th/README.th.md) · [العربية](../ar/README.ar.md) · [Changelog](../CHANGELOG.md)
 
-![box-adb — ADB를 Rust로 재작성했습니다. 최대 823× 더 빠르게.](../../pr-images/box-adb-pr-1-benchmark_ko.png)
+![box-adb: ADB를 Rust로 재작성했습니다. 최대 823x 더 빠르게.](../../pr-images/box-adb-pr-1-benchmark_ko.png)
 
 ## box-adb란?
 
-`box-adb`는 순수 Rust로 구현된 ADB 클라이언트 및 디바이스 자동화 툴킷입니다. 머신에서 이미 실행 중인 ADB 서버(`127.0.0.1:5037`)를 통해 표준 ADB 프로토콜로 통신하며(기존 데몬을 대체하지 않음), Rust 라이브러리, 호스트 CLI, AI 에이전트용 MCP 서버, 화면 미러링의 4가지 형태로 제공됩니다.
-
-Mac에서 실제 Android 스마트폰(Pixel 5 `redfin` Android 14 / Galaxy Z Fold 3 `q2q` Android 15)을 제어하는 팀을 위해 설계되었습니다.
+`box-adb`는 Rust로 구현된 ADB 클라이언트 및 Android 디바이스 자동화 툴킷입니다. 로컬에서 실행 중인 ADB 서버(`127.0.0.1:5037`)와 온디바이스 BoxLens 에이전트를 통해 통신하며, Rust 라이브러리, 호스트 CLI, AI 에이전트용 MCP 서버(31개 도구), 화면 미러링(`box-mirror`)의 4가지 형태로 제공됩니다.
 
 ## 주요 특징
 
-- **하나의 코어, 세 가지 프런트엔드** — 라이브러리, CLI, MCP 서버가 동일한 동작을 공유하여 명령어 파편화를 방지합니다.
-- **디바이스 별칭** — 긴 시리얼 번호 대신 `pixel5` / `zfold3`를 사용할 수 있으며, 멀티 디바이스 환경에서는 시리얼 번호도 그대로 동작합니다.
-- **구조화된 UI** — UI 트리를 스냅샷하고 노드를 검색해 좌표 추측 없이 해당 노드를 탭 / 스와이프 / 길게 누를 수 있습니다.
-- **직접 텍스트 입력** — 성조가 있는 베트남어, 이모지, 다국어 혼합 텍스트도 키보드 깨짐 없이 UTF-8로 직접 입력합니다.
-- **초고속 스크린샷** — 720p 프레임 기준 캐시 1.51 ms(실시간 14.97–67.78 ms).
-- **양방향 파일 전송** — push, pull 및 디렉터리 목록 조회.
-- **앱 관리** — 설치, 제거, 실행, 강제 종료.
-- **깔끔한 ADB 세션** — 세션 종료 시 forward / reverse 포트 포워딩을 자동 정리합니다.
-- **Logcat 및 Wi-Fi 페어링** — CLI와 MCP 서버에서 바로 지원.
-- **화면 미러링** — `box-mirror`를 통한 입력 지원 화면 미러링.
-- **디바이스 워처** — 스마트폰 연결/해제 시 디바이스 목록을 자동 갱신합니다.
+- **하나의 코어, 세 가지 프런트엔드**: 라이브러리, CLI, MCP 서버가 동일한 동작을 공유하여 명령어 파편화를 방지합니다.
+- **디바이스 별칭**: 긴 시리얼 번호 대신 `pixel5` / `zfold3`를 사용할 수 있으며, 멀티 디바이스 환경에서는 시리얼 번호도 그대로 동작합니다.
+- **구조화된 UI (BoxLens)**: 멀티 윈도우 UI 트리를 스냅샷하고 노드를 검색해 좌표 추측 없이 탭 / 스와이프 / 길게 누르기를 실행할 수 있습니다.
+- **직접 텍스트 입력**: 성조가 있는 베트남어, 이모지, 다국어 혼합 텍스트도 키보드 깨짐 없이 UTF-8로 직접 입력합니다.
+- **초고속 스크린샷**: 720p 프레임 기준 캐시 1.51 ms(실시간 14.97-67.78 ms).
+- **양방향 파일 전송**: push, pull 및 디렉터리 목록 조회.
+- **앱 관리**: 설치(split APK 포함), 제거, 실행, 강제 종료.
+- **깔끔한 ADB 세션**: 세션 종료 시 forward / reverse 포트 포워딩을 자동 정리합니다.
+- **Logcat 및 Wi-Fi 페어링**: CLI와 MCP 서버에서 바로 지원.
+- **화면 미러링**: `box-mirror`를 통한 입력·오디오·가상 디스플레이·OTG/UHID 지원 화면 미러링.
+- **디바이스 워처**: 스마트폰 연결/해제 시 디바이스 목록을 자동 갱신합니다.
 
 ## 벤치마크
 
@@ -45,13 +43,13 @@ Mac에서 실제 Android 스마트폰(Pixel 5 `redfin` Android 14 / Galaxy Z Fol
 
 단일 기기 작업 **최대 823× 더 빠르게**, 2대 동시 제어 **94× 더 빠르게** (`4.18 s → 44.5 ms`).
 
-참고: `adb`는 매 명령마다 프로세스 시작 비용을 지불하는 반면 `box-adb`는 웜 세션을 유지합니다. 바로 그 점이 '불공정한' 부분이자 사용자가 실제로 체감하는 차이입니다.
+참고: `adb`는 매 명령마다 프로세스 시작 비용을 지불하는 반면 `box-adb`는 웜 세션을 유지합니다. 바로 그 점이 사용자가 실제로 체감하는 지연 차이입니다.
 
-![논쟁과 세부 사항 — 하지만 사용자는 랙만 느낍니다.](../../pr-images/box-adb-pr-2-controversy_ko.png)
+![논쟁과 세부 사항: 사용자는 랙만 느낍니다.](../../pr-images/box-adb-pr-2-controversy_ko.png)
 
 ## 기능 비교
 
-![기능 비교 — adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_ko.png)
+![기능 비교: adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_ko.png)
 
 | 기능 | adb | scrcpy | box-adb |
 | :--- | :---: | :---: | :---: |
@@ -76,13 +74,14 @@ Mac에서 실제 Android 스마트폰(Pixel 5 `redfin` Android 14 / Galaxy Z Fol
 | Crate | 역할 |
 | :--- | :--- |
 | `box-adb` | ADB 서버 기반 ADB 클라이언트: shell, 파일 동기화, forward/reverse, logcat, 무선 페어링, 앱 설치, 디바이스 워처, 별칭 |
-| `box-device-proto` | 호스트와 디바이스 에이전트 간 공유 제어 프로토콜 |
-| `box-device-client` | 디바이스 에이전트용 호스트 클라이언트 |
-| `box-ui-tree` | UI 계층 모델, 셀렉터 및 ADB UI 덤프 파싱 |
-| `box-device-agent` | Android 디바이스 에이전트 (JNI, cdylib) |
-| `box-device-cli` | 디바이스, 앱, 파일, 텍스트 입력 및 UI 검사용 호스트 CLI |
-| `box-mirror` | 입력, 오디오 및 macOS VideoToolbox 디코딩 지원 화면 미러링 |
-| `box-device-mcp` | AI 에이전트에 31개 도구를 제공하는 MCP 서버 |
+| `box-proto` | 호스트와 디바이스 에이전트 간 공유 제어 및 BoxLens 프로토콜 |
+| `box-client` | 디바이스 에이전트용 호스트 클라이언트 |
+| `box-ui` | BoxLens UI 계층 모델, 셀렉터 및 ADB UI 덤프 파싱 |
+| `box-agent` | Android 디바이스 에이전트 (JNI, cdylib) |
+| `box-cli` | 디바이스, 앱, 파일, 텍스트 입력 및 UI 검사용 호스트 CLI |
+| `box-mirror` | 입력·오디오·VideoToolbox / OpenH264 디코딩 지원 화면 미러링 |
+| `box-mcp` | AI 에이전트에 31개 도구를 제공하는 MCP 서버 |
+| `box-media-probe` | Android NDK 미디어 진단 바이너리 (`AAudio` / `AMediaCodec`) |
 
 ## 빠른 시작
 
@@ -105,10 +104,10 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 ```sh
 # 버전 고정 또는 adb/scrcpy 별칭 추가 건너뛰기
-curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.0 --no-aliases
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.2 --no-aliases
 
 # 다운로드한 릴리스 아카이브에서 오프라인 설치
-sh install.sh --from-file ./box-adb-0.2.0-macos-universal.tar.gz
+sh install.sh --from-file ./box-adb-0.2.2-macos-universal.tar.gz
 
 # 깔끔하게 제거
 curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --uninstall
@@ -155,7 +154,7 @@ box-adb device find-text "Threads" pixel5
 
 ### 릴리스 아카이브에서 수동 설치
 
-[GitHub Releases](https://github.com/bizbox-asia/box-adb/releases)에서 OS에 맞는 아카이브를 다운로드하세요. 각 아카이브에는 Android ARM64 에이전트가 내장된 `box-adb`(Windows는 `box-adb.exe`, macOS는 `box-mirror` 포함)가 들어 있습니다. 라이선스 파일과 함께 압축을 해제하세요. ADB 서버는 Platform Tools가 제공합니다.
+[GitHub Releases](https://github.com/bizbox-asia/box-adb/releases)에서 OS에 맞는 아카이브를 다운로드하세요. 각 아카이브에는 Android ARM64 및 x86_64 에이전트가 내장된 `box-adb`(Windows는 `box-adb.exe`)와 `box-mirror`(Windows는 `box-mirror.exe`)가 들어 있습니다. 라이선스 파일과 함께 압축을 해제하세요. ADB 서버는 Platform Tools가 제공합니다.
 
 ```sh
 ./box-adb devices -l
@@ -174,7 +173,7 @@ Windows에서는 `box-adb.exe`를 사용합니다. 화면 미러링은 macOS (Vi
 MCP 서버는 **31개 도구**를 제공합니다:
 
 - **디바이스** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
-- **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
+- **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
 - **화면** (2): `box_screenshot`, `box_screen`
 - **앱** (5): `box_device_apps`, `box_device_launch`, `box_device_force_stop`, `box_app_install`, `box_app_uninstall`
 - **파일** (3): `box_fs_list`, `box_fs_pull`, `box_fs_push`
@@ -207,9 +206,13 @@ a2a send pixel5-mac "snapshot the UI and tap the Like button"
 
 ## 문서
 
-- [`CHANGELOG.md`](../CHANGELOG.md) — 릴리스 기록 ([Tiếng Việt](../vi/CHANGELOG.vi.md))
-- [`CLI_MATRIX.md`](../CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI 매트릭스, OS 지원 및 마이그레이션 가이드 ([Tiếng Việt](../vi/CLI_MATRIX.vi.md))
-- [`BENCHMARK.md`](../BENCHMARK.md) — 이중 언어 벤치마크 수치 ([Tiếng Việt](../vi/BENCHMARK.vi.md))
+- [`BOXLENS.md`](../BOXLENS.md): BoxLens UI 소개 및 상세 기능 ([Tiếng Việt](../vi/BOXLENS.vi.md))
+- [`USAGE.md`](../USAGE.md): `box-adb`, `box-mirror`, MCP 전체 사용 가이드 ([Tiếng Việt](../vi/USAGE.vi.md))
+- [`MCP_TOOLS.md`](../MCP_TOOLS.md): 31개 MCP 도구 레퍼런스
+- [`FEATURES.md`](../FEATURES.md): 기능 체크리스트 및 현황 ([Tiếng Việt](../vi/FEATURES.vi.md))
+- [`CHANGELOG.md`](../CHANGELOG.md): 릴리스 기록 ([Tiếng Việt](../vi/CHANGELOG.vi.md))
+- [`CLI_MATRIX.md`](../CLI_MATRIX.md): `adb` | `scrcpy` | `box-adb` CLI 매트릭스, OS 지원 및 마이그레이션 가이드 ([Tiếng Việt](../vi/CLI_MATRIX.vi.md))
+- [`BENCHMARK.md`](../BENCHMARK.md): 이중 언어 벤치마크 수치 ([Tiếng Việt](../vi/BENCHMARK.vi.md))
 
 ## 라이선스
 

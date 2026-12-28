@@ -1,55 +1,62 @@
-# Danh sách Thiết bị & Quản lý Kênh (`box-adb`)
+# Device Aliases & Multi-Device Configuration
 
-> [!WARNING]
-> `pixel5-remote.sh` và feature `legacy-shim` đã bị xoá. Dùng `box-adb device ...` hoặc `box-mirror` thay thế.
+Aliases let you target Android devices with memorable short names (such as `pixel5` or `zfold3`) instead of long hardware serials or dynamic Wi-Fi `host:port` endpoints.
 
-Aliases được lưu tại `~/.config/box-adb/devices.conf` (quản lý qua `box-device-cli alias` / `box-device-cli devices`).
+Aliases are stored in `~/.config/box-adb/devices.conf` (`%USERPROFILE%\.config\box-adb\devices.conf` on Windows).
 
 ---
 
-## 1. Samsung Galaxy Z Fold 3 (`zfold3`)
+## Managing Aliases
 
-- **Alias**: `zfold3`
-- **Serial**: `RFCRA0MGGGT`
-- **Model / Codename**: `SM-F926B` (`q2q`)
-- **OS**: Android 15
-- **Màn hình (cover)**: Physical `832x2268` (Override `840x2289`)
-- **Wi-Fi IP (đã ghi nhận)**: `192.168.1.4`
-- **Vai trò quản lý**:
-  - **Workspace nội dung**: `/Users/vongthai/workspace/bizbox-studio`
-  - **Brand / Kênh âm nhạc**: **BizBox Studio** (`@bizboxasia`) — nghệ sĩ **Tiểu Vương (小王子 · Xiǎo Wángzǐ)** (`music-channel/`)
-  - *(Lưu ý: `BizBox Studio` là kênh âm nhạc; không nhầm với `BizBox Creator Studio` là nền tảng video ở repo `fframes`.)*
-- **Các app Social & Creator đã cài**:
-  - **YouTube**: `com.google.android.youtube` *(app hệ thống)*
-  - **YouTube Studio**: `com.google.android.apps.youtube.creator`
-  - **TikTok**: `com.ss.android.ugc.trill`
-  - **Facebook**: `com.facebook.katana`
-  - **Instagram**: `com.instagram.android`
-  - **Instagram Lite**: `com.instagram.lite`
-  - **Threads**: `com.instagram.barcelona`
-  - *(Audio/Podcast liên quan: `com.soundcloud.android`, `com.spotify.music`, `com.apple.android.music`, `fm.anchor.android`)*
+```sh
+# List connected devices
+box-adb device devices
 
-### Lệnh nhanh cho `zfold3`
-```zsh
-box-device-cli status zfold3
-box-device-cli launch com.google.android.apps.youtube.creator zfold3
-box-device-cli launch com.google.android.youtube zfold3
-box-device-cli type "Nội dung UTF-8" zfold3
+# Add or update an alias
+box-adb device alias set pixel5 <DEVICE_SERIAL>
+box-adb device alias set zfold3 <DEVICE_SERIAL>
+
+# List saved aliases
+box-adb device alias list
+
+# Remove an alias
+box-adb device alias remove pixel5
+```
+
+Once configured, an alias can be used in place of a serial across `box-adb`, `box-adb device`, `box-adb mirror`, and all `box_*` MCP tools (`serial` argument):
+
+```sh
+box-adb -s pixel5 device status
+box-adb device launch com.android.settings pixel5
+box-adb -s zfold3 shell getprop ro.product.model
+box-adb mirror -s pixel5
 ```
 
 ---
 
-## 2. Google Pixel 5 (`pixel5`)
+## Target Resolution Rules
 
-- **Alias**: `pixel5`
-- **Serial**: `08101FDD4000BP`
-- **Model / Codename**: `Pixel_5` (`redfin`)
-- **OS**: Android 14
-- **Vai trò quản lý**: Tương tác Threads (`com.instagram.barcelona`) & giới thiệu **BizBox Creator Studio**, chạy test/benchmark `box-*`.
+When multiple devices are connected, `box-adb` resolves the target in this order:
 
-### Lệnh nhanh cho `pixel5`
-```zsh
-box-device-cli status pixel5
-box-device-cli launch com.instagram.barcelona pixel5
-box-device-cli type "Nội dung UTF-8" pixel5
+1. Explicit `-s <target>`, `--serial <target>`, or `--serial=<target>` (accepts either a raw serial or a saved alias).
+2. `ANDROID_SERIAL=<target>` environment variable.
+3. Trailing target argument on `box-adb device <cmd> ... [target]`.
+4. Transport selectors: `-d` (single USB device) or `-e` (single TCP/IP device).
+5. Automatic selection when exactly **one** online device is attached.
+
+> [!NOTE]
+> Mode-switching commands (`box-adb tcpip`, `box-adb usb`) require an explicit `-s <target>` when more than one device is connected so `adbd` is never restarted on the wrong device.
+
+---
+
+## Transport-Unstable Serials (USB, mDNS, Wi-Fi)
+
+If a saved alias points to a serial whose transport changes between USB, mDNS, and `host:port`, `box-adb` prefers online entries, respects `-d` and `-e`, and warns on `stderr` when falling back to a matching transport-unstable entry.
+
+For Wi-Fi debugging setup (Android 11+):
+
+```sh
+box-adb device pair 192.168.1.5:37123 123456
+box-adb device connect 192.168.1.5:5555
+box-adb device alias set pixel5-wifi 192.168.1.5:5555
 ```

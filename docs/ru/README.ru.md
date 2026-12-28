@@ -4,35 +4,33 @@
 
 > Да, бенчмарк «нечестный». Как и ожидание 2.4 секунды ради одного дампа UI.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× в пике`
+`Rust edition 2024` · `macOS · Linux · Windows + Android` · `9 crates` · `31 MCP tools` · `До 823x быстрее`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · [简体中文](../zh-CN/README.zh-CN.md) · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · **Русский** · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [हिन्दी](../hi/README.hi.md) · [العربية](../ar/README.ar.md) · [ไทย](../th/README.th.md) · [Changelog](../CHANGELOG.md)
 
-![box-adb — Мы переписали ADB на Rust. До 823× быстрее.](../../pr-images/box-adb-pr-1-benchmark_ru.png)
+![box-adb: Мы переписали ADB на Rust. До 823x быстрее.](../../pr-images/box-adb-pr-1-benchmark_ru.png)
 
 ## Что такое box-adb?
 
-`box-adb` — это чистый Rust-клиент ADB и набор инструментов для автоматизации устройств. Он работает по стандартному протоколу ADB через уже запущенный на машине ADB-сервер (`127.0.0.1:5037`) — не заменяя системный демон — и поставляется в четырёх форматах: Rust-библиотека, CLI, MCP-сервер для AI-агентов и зеркало экрана.
-
-Создан для команд, которые управляют реальными Android-смартфонами с Mac: Pixel 5 (`redfin`, Android 14) и Galaxy Z Fold 3 (`q2q`, Android 15).
+`box-adb` представляет собой Rust-клиент ADB и набор инструментов для автоматизации Android. Он работает по стандартному протоколу ADB через запущенный ADB-сервер (`127.0.0.1:5037`) и встроенный агент BoxLens, и поставляется как Rust-библиотека, CLI, MCP-сервер для AI-агентов (31 инструмент) и зеркало экрана (`box-mirror`).
 
 ## Ключевые особенности
 
-- **Одно ядро, три интерфейса** — библиотека, CLI и MCP-сервер разделяют единую логику вместо расходящихся команд.
-- **Алиасы устройств** — используйте `pixel5` / `zfold3` вместо длинных серийных номеров (серийники также поддерживаются).
-- **Структурированный UI** — снимок дерева UI, поиск узла и точный тап / свайп / долгое нажатие без угадывания координат.
-- **Прямой ввод текста** — вьетнамский с диакритикой, эмодзи и смешанный текст передаются напрямую в UTF-8 без искажений клавиатурой.
-- **Мгновенные скриншоты** — 1.51 ms из кэша (14.97–67.78 ms вживую) для кадра 720p.
-- **Двусторонний обмен файлами** — push, pull и просмотр каталогов.
-- **Управление приложениями** — установка, удаление, запуск и принудительная остановка.
-- **Аккуратные ADB-сессии** — `forward` и `reverse` пробросы автоматически очищаются при завершении сессии.
-- **Logcat и Wi-Fi-сопряжение** — прямо из CLI и MCP-сервера.
-- **Зеркало экрана** — с передачей ввода в `box-mirror`.
-- **Мониторинг устройств** — список устройств обновляется автоматически при подключении и отключении телефонов.
+- **Одно ядро, три интерфейса**: библиотека, CLI и MCP-сервер разделяют единую логику вместо расходящихся команд.
+- **Алиасы устройств**: используйте `pixel5` / `zfold3` вместо длинных серийных номеров (серийники также поддерживаются).
+- **Структурированный UI (BoxLens)**: снимок многооконного дерева UI, поиск узла и точный тап / свайп / долгое нажатие без угадывания координат.
+- **Прямой ввод текста**: вьетнамский с диакритикой, эмодзи и смешанный текст передаются напрямую в UTF-8 без искажений клавиатурой.
+- **Мгновенные скриншоты**: 1.51 ms из кэша (14.97-67.78 ms вживую) для кадра 720p.
+- **Двусторонний обмен файлами**: push, pull и просмотр каталогов.
+- **Управление приложениями**: установка (включая split APK), удаление, запуск и принудительная остановка.
+- **Аккуратные ADB-сессии**: `forward` и `reverse` пробросы автоматически очищаются при завершении сессии.
+- **Logcat и Wi-Fi-сопряжение**: прямо из CLI и MCP-сервера.
+- **Зеркало экрана**: с вводом, аудио, виртуальными дисплеями и OTG/UHID в `box-mirror`.
+- **Мониторинг устройств**: список устройств обновляется автоматически при подключении и отключении телефонов.
 
 ## Бенчмарки
 
-Замеры выполнены по USB на **Galaxy Z Fold 3 (Android 15)** и **Pixel 5 (Android 14)** 2026-12-21. Меньше — лучше. Полные таблицы для одного и двух устройств: [`BENCHMARK.md`](../BENCHMARK.md) · [`BENCHMARK.vi.md`](../vi/BENCHMARK.vi.md).
+Замеры выполнены по USB на **Galaxy Z Fold 3 (Android 15)** и **Pixel 5 (Android 14)** 2026-12-21 (меньше значит лучше). Полные таблицы для одного и двух устройств: [`BENCHMARK.md`](../BENCHMARK.md) · [`BENCHMARK.vi.md`](../vi/BENCHMARK.vi.md).
 
 | Задача | adb / scrcpy 5.1 | box-adb v0.2.0 | Ускорение |
 | :--- | ---: | ---: | ---: |
@@ -45,13 +43,13 @@
 
 **До 823× быстрее** на одиночных операциях и **в 94× быстрее** при параллельной работе с двумя смартфонами (`4.18 s → 44.5 ms`).
 
-Честная оговорка: `adb` каждый раз тратит время на холодный старт процесса, а `box-adb` держит тёплую сессию. В этом и заключается «нечестность» — и именно это ощущает пользователь.
+Примечание: `adb` каждый раз тратит время на холодный старт процесса, а `box-adb` держит тёплую сессию. Именно эту разницу ощущает пользователь.
 
-![Споры и детали — но юзер видит только лаги.](../../pr-images/box-adb-pr-2-controversy_ru.png)
+![Споры и детали: пользователь видит лаги.](../../pr-images/box-adb-pr-2-controversy_ru.png)
 
 ## Сравнение возможностей
 
-![Сравнение возможностей — adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_ru.png)
+![Сравнение возможностей: adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_ru.png)
 
 | Возможность | adb | scrcpy | box-adb |
 | :--- | :---: | :---: | :---: |
@@ -76,13 +74,14 @@
 | Crate | Назначение |
 | :--- | :--- |
 | `box-adb` | ADB-клиент поверх ADB-сервера: shell, файлы, forward/reverse, logcat, Wi-Fi-сопряжение, установка приложений, мониторинг, алиасы |
-| `box-device-proto` | Протокол управления между хостом и агентом на устройстве |
-| `box-device-client` | Хост-клиент для агента на устройстве |
-| `box-ui-tree` | Модель иерархии UI, селекторы и парсинг дампов ADB UI |
-| `box-device-agent` | Агент на Android-устройстве (JNI, cdylib) |
-| `box-device-cli` | Хост-CLI для устройств, приложений, файлов, ввода текста и инспекции UI |
-| `box-mirror` | Зеркало экрана с вводом, звуком и аппаратным декодированием macOS VideoToolbox |
-| `box-device-mcp` | MCP-сервер с 31 инструментами для AI-агентов |
+| `box-proto` | Протокол управления и BoxLens между хостом и агентом на устройстве |
+| `box-client` | Хост-клиент для агента на устройстве |
+| `box-ui` | Модель иерархии BoxLens UI, селекторы и парсинг дампов ADB UI |
+| `box-agent` | Агент на Android-устройстве (JNI, cdylib) |
+| `box-cli` | Хост-CLI для устройств, приложений, файлов, ввода текста и инспекции UI |
+| `box-mirror` | Зеркало экрана с вводом, звуком и декодированием VideoToolbox / OpenH264 |
+| `box-mcp` | MCP-сервер с 31 инструментом для AI-агентов |
+| `box-media-probe` | Инструмент диагностики NDK-медиа на Android (`AAudio` / `AMediaCodec`) |
 
 ## Быстрый старт
 
@@ -105,10 +104,10 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 ```sh
 # Зафиксировать версию или пропустить создание алиасов adb/scrcpy
-curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.0 --no-aliases
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.2 --no-aliases
 
 # Офлайн-установка из скачанного архива
-sh install.sh --from-file ./box-adb-0.2.0-macos-universal.tar.gz
+sh install.sh --from-file ./box-adb-0.2.2-macos-universal.tar.gz
 
 # Полное удаление
 curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --uninstall
@@ -155,7 +154,7 @@ box-adb device find-text "Threads" pixel5
 
 ### Ручная установка из архива
 
-Скачайте архив для вашей ОС с [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases). Каждый архив содержит `box-adb` (`box-adb.exe` для Windows) со встроенным Android ARM64-агентом (плюс `box-mirror` на macOS). Распакуйте его вместе с файлами лицензий. ADB-сервер предоставляется Platform Tools.
+Скачайте архив для вашей ОС с [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases). Каждый архив содержит `box-adb` (`box-adb.exe` для Windows) со встроенными Android ARM64 и x86_64 агентами, а также `box-mirror` (`box-mirror.exe` для Windows). Распакуйте их вместе с файлами лицензий. ADB-сервер предоставляется Platform Tools.
 
 ```sh
 ./box-adb devices -l
@@ -167,14 +166,14 @@ box-adb device find-text "Threads" pixel5
 
 На Windows используйте `box-adb.exe`. Зеркало экрана работает на macOS (VideoToolbox), Windows и Linux (статический OpenH264). Команды ADB сохраняют синтаксис, вывод и коды возврата Platform Tools, а `-s <alias>` / `ANDROID_SERIAL=<alias>` автоматически разрешают сохранённые алиасы. Для бесшовного перехода добавьте `alias adb="box-adb"` и `alias scrcpy="box-adb mirror"` (или создайте симлинки). Если официальный `adb` находится вне `PATH`, задайте `BOX_ADB_ADB_PATH`. Сохранённые алиасы хранятся в `~/.config/box-adb/devices.conf`.
 
-При обновлении устройства со старым Box-агентом закройте окно старого зеркала и выполните `box-adb device upgrade-agent SERIAL_OR_ALIAS` — это передаст сессию автоматизации Android UI на выбранном устройстве.
+При обновлении устройства со старым Box-агентом закройте окно старого зеркала и выполните `box-adb device upgrade-agent SERIAL_OR_ALIAS`, чтобы передать сессию автоматизации Android UI на выбранном устройстве.
 
 ## MCP-сервер
 
-MCP-сервер предоставляет **31 инструментов**:
+MCP-сервер предоставляет **31 инструмент**:
 
 - **Устройства** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
-- **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
+- **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
 - **Экран** (2): `box_screenshot`, `box_screen`
 - **Приложения** (5): `box_device_apps`, `box_device_launch`, `box_device_force_stop`, `box_app_install`, `box_app_uninstall`
 - **Файлы** (3): `box_fs_list`, `box_fs_pull`, `box_fs_push`
@@ -207,9 +206,13 @@ a2a send pixel5-mac "snapshot the UI and tap the Like button"
 
 ## Документация
 
-- [`CHANGELOG.md`](../CHANGELOG.md) — история релизов ([Tiếng Việt](../vi/CHANGELOG.vi.md))
-- [`CLI_MATRIX.md`](../CLI_MATRIX.md) — матрица CLI `adb` | `scrcpy` | `box-adb`, поддержка ОС и руководство по миграции ([Tiếng Việt](../vi/CLI_MATRIX.vi.md))
-- [`BENCHMARK.md`](../BENCHMARK.md) — двуязычные результаты бенчмарков ([Tiếng Việt](../vi/BENCHMARK.vi.md))
+- [`BOXLENS.md`](../BOXLENS.md): введение и подробный разбор BoxLens UI ([Tiếng Việt](../vi/BOXLENS.vi.md))
+- [`USAGE.md`](../USAGE.md): полное руководство по `box-adb`, `box-mirror` и MCP ([Tiếng Việt](../vi/USAGE.vi.md))
+- [`MCP_TOOLS.md`](../MCP_TOOLS.md): справочник по 31 инструменту MCP
+- [`FEATURES.md`](../FEATURES.md): список возможностей и статус ([Tiếng Việt](../vi/FEATURES.vi.md))
+- [`CHANGELOG.md`](../CHANGELOG.md): история релизов ([Tiếng Việt](../vi/CHANGELOG.vi.md))
+- [`CLI_MATRIX.md`](../CLI_MATRIX.md): матрица CLI `adb` | `scrcpy` | `box-adb`, поддержка ОС и руководство по миграции ([Tiếng Việt](../vi/CLI_MATRIX.vi.md))
+- [`BENCHMARK.md`](../BENCHMARK.md): двуязычные результаты бенчмарков ([Tiếng Việt](../vi/BENCHMARK.vi.md))
 
 ## Лицензия
 

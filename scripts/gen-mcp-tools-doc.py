@@ -82,7 +82,7 @@ def parameters(tool):
         if name in required:
             label += " **(required)**"
         parts.append(label)
-    return "<br>".join(parts) if parts else "—"
+    return "<br>".join(parts) if parts else "-"
 
 
 def main():
@@ -102,7 +102,7 @@ def main():
         "Every device tool accepts an optional `serial` argument (device serial or saved alias)",
         "for multi-device routing. This page is generated from",
         "[`crates/box-device-mcp/src/tool_definitions.rs`](../crates/box-device-mcp/src/tool_definitions.rs)",
-        "by [`scripts/gen-mcp-tools-doc.py`](../scripts/gen-mcp-tools-doc.py) — do not edit it by hand.",
+        "by [`scripts/gen-mcp-tools-doc.py`](../scripts/gen-mcp-tools-doc.py) (do not edit it by hand).",
         "",
         "> Read-only mode (`BOX_REMOTE_READ_ONLY_SHELL`) removes `box_shell` and `box_reverse_add`.",
         "",

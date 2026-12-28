@@ -4,7 +4,23 @@
 
 ---
 
-## v0.2.2 — 2026-12-25
+## Chưa phát hành (Unreleased)
+
+### Tính năng mới
+- **ADB in-process qua USB (`--direct-usb`):** `box-mirror --direct-usb` chạy ADB server ngay trong tiến trình qua USB (`nusb`) với bắt tay RSA/ký token, ghép luồng đồng thời, `shell,v2`, sync push và forward `localabstract:`, tự động fallback về ADB server trên host nếu cổng USB đang bận.
+- **Cài nhiều APK cùng lúc (`install-multiple`):** `box-adb device install-multiple` cài bộ split APK trong một phiên `pm` (`install-create`, `install-write`, `install-commit`) với đầy đủ cờ `-r`, `-t`, `-d`, `-g`, `-l`.
+- **Chế độ màn hình, camera, âm thanh và OTG/UHID cho `box-mirror`:** Thêm `--list-displays`, `--display-id`, `--new-display`, `--video-source=camera` (`--camera-facing`, `--camera-size`), `--audio-source=mic`, `--no-video`, `--otg` (AOA HID) và `--keyboard`/`--mouse`/`--gamepad` (`sdk`, `uhid`, `aoa`, `disabled`).
+- **Quản lý vòng đời & streaming không cửa sổ:** Thêm `--start-app` (tên package hoặc tìm theo tên `?name`, tiền tố `+` force-stop trước), `--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`, `--clipboard-autosync` / `--no-clipboard-autosync`, `--legacy-paste`, `--print-fps`, `--no-window` và `--v4l2-sink` trên Linux.
+- **Cuộn tìm UI, retry và rẽ nhánh:** Thêm `box-adb device scroll-to-find`, tuỳ chọn `retries` đọc lại cây UI cho `box_ui_act` và nhánh `when`/`else`/đọc lại UI mỗi lần retry trong `box-adb replay`.
+- **Dò mDNS native:** Thêm `box-adb mdns services` và `box-adb mdns check`.
+
+### Cải thiện
+- Viết lại và chuẩn hoá toàn bộ tài liệu SEO & hướng dẫn trên [README.md](../../README.md), [README.vi.md](README.vi.md), [npm/box-adb/README.md](../../npm/box-adb/README.md), [BOXLENS.vi.md](BOXLENS.vi.md), [USAGE.vi.md](USAGE.vi.md), [CLI_MATRIX.vi.md](CLI_MATRIX.vi.md), [FEATURES.vi.md](FEATURES.vi.md), [DEVICES.md](../DEVICES.md), [CONTRIBUTING.vi.md](CONTRIBUTING.vi.md), [MCP_TOOLS.md](../MCP_TOOLS.md) và các bản README đa ngôn ngữ (`9 crate`, đồng bộ `v0.2.2`, đủ `31` công cụ MCP, loại bỏ các lỗi trình bày nhỏ).
+- `test(compat)`: giới hạn bước kiểm tra `otool` trên macOS và dùng `ldd`/`readelf` trên Linux.
+
+---
+
+## v0.2.2 (2026-12-25)
 
 ### Tính năng mới
 - **Agent thiết bị và client bằng Rust:** tự động hoá UI nay chạy qua `box-agent` bằng Rust (`crates/box-device-agent`) cùng `box-client`/`box-proto`; lớp Java chỉ còn bootstrap `app_process` mỏng cho `UiAutomation` và node accessibility. `box-adb device upgrade-agent` triển khai agent đóng gói sẵn và `upgrade-agent --rollback` khôi phục bản trước; gói chứa cả thư viện ARM64 và x86_64, tự chọn theo `ro.product.cpu.abi`.
@@ -30,7 +46,7 @@
 
 ---
 
-## v0.2.1 — 2026-12-21
+## v0.2.1 (2026-12-21)
 
 ### Tính năng mới
 - **Tìm UI trực tiếp trên máy:** `box-adb device find-text <query>` đọc cây accessibility hiện tại qua `findUiNodeJson` thay vì snapshot cache; `tap-text <query>` tìm node và tap tâm trong cùng một kết nối agent.
@@ -49,12 +65,12 @@
 
 ---
 
-## v0.2.0 — 2026-12-21
+## v0.2.0 (2026-12-21)
 
 ### Tính năng mới
 - **Một bộ công cụ hợp nhất, gọn nhẹ hơn:** Giảm 40% dung lượng CLI (`2.7 MB`), dễ cài đặt và chạy ngay không cần cấu hình rườm rà.
 - **Thay thế trực tiếp `adb` và `scrcpy`:** Giữ nguyên thói quen gõ lệnh quen thuộc, hỗ trợ dùng tên ngắn (alias) cho thiết bị thay vì nhớ mã serial dài.
-- **Chiếu màn hình đa nền tảng:** Hỗ trợ đầy đủ **macOS, Windows và Linux** kèm âm thanh — không cần cài thêm FFmpeg ngoài.
+- **Chiếu màn hình đa nền tảng:** Hỗ trợ đầy đủ **macOS, Windows và Linux** kèm âm thanh, không cần cài thêm FFmpeg ngoài.
 - **Điều khiển song song nhiều máy mượt hơn:** Tối ưu tốc độ phản hồi cho cả thao tác đơn máy lẫn chạy đồng thời nhiều điện thoại cùng lúc.
 - **Mở rộng bộ công cụ cho AI Agent:** Nâng từ 25 lên **30 công cụ MCP**, bổ sung kết nối Wi-Fi, đọc clipboard và xem log thiết bị.
 - **Bổ sung tài liệu & bảng so sánh:** Thêm bảng đối chiếu lệnh `adb` / `scrcpy` / `box-adb` ([`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md)) và bảng kết quả benchmark song ngữ ([`BENCHMARK.vi.md`](BENCHMARK.vi.md)).
@@ -66,11 +82,11 @@
 
 ---
 
-## v0.1.0 — 2026-12-20
+## v0.1.0 (2026-12-20)
 
 ### Tính năng mới
 - **Phiên bản thử nghiệm đầu tiên của `box-adb`:** Bộ công cụ điều khiển Android nhanh hơn qua CLI, MCP cho AI Agent và chiếu màn hình.
 - **Điều khiển giao diện & nhập chữ thông minh:** Đọc cây UI có cấu trúc, tìm và thao tác theo nút, gõ trực tiếp tiếng Việt có dấu / Unicode không bị lỗi dấu và chụp màn hình nhanh.
 - **Quản lý thiết bị, ứng dụng và tệp tin:** Đặt tên ngắn cho thiết bị, theo dõi cắm/rút máy tự động, truyền file hai chiều, cài/gỡ/mở/dừng ứng dụng và quản lý cổng kết nối.
 - **Tích hợp AI Agent:** Hỗ trợ sẵn **25 công cụ MCP**.
-- **Phát hành bản dựng đầu tiên** cho macOS, Linux, Windows và tài liệu song ngữ Anh – Việt.
+- **Phát hành bản dựng đầu tiên** cho macOS, Linux, Windows và tài liệu song ngữ Anh / Việt.

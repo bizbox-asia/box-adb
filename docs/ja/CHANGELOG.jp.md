@@ -4,7 +4,23 @@
 
 ---
 
-## v0.2.2 — 2026-12-25
+## Unreleased
+
+### 新機能
+- **インプロセス USB ADB (`--direct-usb`)：** `box-mirror --direct-usb` が `nusb` 経由の RSA ハンドシェイク、ストリーム多重化、`shell,v2`、sync push、`localabstract:` フォワードを直接処理し、USB が使用中の場合はホスト ADB サーバーへフォールバックします。
+- **分割 APK インストール (`install-multiple`)：** `box-adb device install-multiple` で複数 APK を 1 つの `pm` セッションにまとめてインストールします（`-r`, `-t`, `-d`, `-g`, `-l` 対応）。
+- **ミラー表示・カメラ・音声・OTG/UHID：** `--list-displays`、`--display-id`、`--new-display`、`--video-source=camera`、`--audio-source=mic`、`--no-video`、`--otg`、`--keyboard`/`--mouse`/`--gamepad`（`sdk`/`uhid`/`aoa`）を追加。
+- **ライフサイクル・ヘッドレスオプション：** `--start-app`、`--pause-on-exit`、`--power-off-on-close`、`--no-cleanup`、`--keep-active`、`--clipboard-autosync`、`--legacy-paste`、`--print-fps`、`--no-window`、Linux 向け `--v4l2-sink` を追加。
+- **スクロール検索・リトライ・分岐：** `scroll-to-find`、`box_ui_act` の `retries`、`replay` の `when`/`else` 分岐を追加。
+- **ネイティブ mDNS 検出：** `box-adb mdns services` と `box-adb mdns check` を追加。
+
+### 改善
+- 全ドキュメントおよび多言語 README を最新化・SEO 最適化し（9 crate、31 MCP ツール、v0.2.2 準拠）、書式のばらつきを整理。
+- `test(compat)`: `otool` チェックを macOS 限定にし、Linux では `ldd`/`readelf` を使用するよう更新。
+
+---
+
+## v0.2.2 (2026-12-25)
 
 ### 新機能
 - **Rust 製デバイスエージェントとクライアント：** UI 自動化は Rust の `box-agent`（`crates/box-device-agent`）と `box-client`/`box-proto` で実行され、Java 層は `app_process` ブートストラップ、`UiAutomation`、アクセシビリティノードのファサードのみを担当します。`box-adb device upgrade-agent` で同梱エージェントを配備し、`upgrade-agent --rollback` で前のバージョンを復元できます。同梱バンドルは ARM64 と x86_64 のライブラリを含み、`ro.product.cpu.abi` に応じて選択します。
@@ -30,7 +46,7 @@
 
 ---
 
-## v0.2.1 — 2026-12-21
+## v0.2.1 (2026-12-21)
 
 ### 新機能
 - **端末上のライブ UI 検索：** `box-adb device find-text <query>` はキャッシュされたスナップショットではなく、`findUiNodeJson` で現在のアクセシビリティツリーを読み取ります。`tap-text <query>` は 1 回の agent 接続でノードを探して中央をタップします。
@@ -49,7 +65,7 @@
 
 ---
 
-## v0.2.0 — 2026-12-21
+## v0.2.0 (2026-12-21)
 
 ### 新機能
 - **より軽量で統一されたツールキット：** CLI サイズを 40% 削減（`2.7 MB`）。セットアップが速く、すぐ使えます。
@@ -66,7 +82,7 @@
 
 ---
 
-## v0.1.0 — 2026-12-20
+## v0.1.0 (2026-12-20)
 
 ### 新機能
 - **`box-adb` 初のプレビュー版：** CLI、AI Agent（MCP）、画面ミラーリングで Android を高速操作。

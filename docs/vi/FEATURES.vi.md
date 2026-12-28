@@ -1,10 +1,10 @@
 # Tính năng & Trạng thái
 
-[English](../FEATURES.md) · [Tiếng Việt](FEATURES.vi.md)
+[English](../FEATURES.md) · **Tiếng Việt**
 
-Checklist sống về những gì `box-adb` đã có và những gì đang dự kiến trong bản mở.
+Checklist các tính năng đã có và đang dự kiến trong `box-adb`.
 
-Nguồn cho phần hệ sinh thái: [adb manual](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
+Nguồn đối chiếu hệ sinh thái: [adb manual](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
 và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 
 ## Chú giải
@@ -19,12 +19,12 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 
 | Nhóm | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
-| Thiết bị & kết nối | 8 | 2 | 0 |
+| Thiết bị & kết nối | 10 | 0 | 0 |
 | Tự động hoá UI | 11 | 0 | 0 |
 | Ghi & phát lại | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
-| Chiếu màn hình | 12 | 9 | 0 |
-| File & ứng dụng | 5 | 1 | 1 |
+| Chiếu màn hình | 21 | 1 | 0 |
+| File & ứng dụng | 6 | 0 | 1 |
 | Build, tài liệu & test | 7 | 0 | 0 |
 
 ---
@@ -52,7 +52,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Đọc/ghi clipboard
 - [x] ✅ Bật/tắt/đánh thức màn hình
 - [x] ✅ Chụp màn hình nhanh (agent + shared memory)
-- [x] ✅ Đường dự phòng chậm (uiautomator / ADB shell) khi agent không khả dụng
+- [x] ✅ Đường dự phòng chậm (`uiautomator` / ADB shell) khi agent không khả dụng
 - [x] ✅ Snapshot / find / tap-theo-selector có cấu trúc trong MCP
 - [x] ✅ Retry có kiểm tra lại điều kiện, scroll-to-find, rẽ nhánh
 
@@ -61,17 +61,17 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ `record start|stop|status|show|clear`
 - [x] ✅ `replay` với phân giải lại target theo ngữ nghĩa
 - [x] ✅ Guard `wait` / `expect` + số liệu replay
-- [x] ✅ Danh tính target tổ hợp (id + text/desc)
+- [x] ✅ Danh tính target tổ hợp (`id` + `text`/`desc`)
 - [x] ✅ Giữ nguyên text UTF-8 trong bản ghi
 - [x] ✅ File ghi 0600 (file mới chỉ chủ sở hữu đọc được; `record start` cũng sửa file đã có)
 
 ## 4. MCP / agent
 
-- [x] ✅ MCP server stdio JSON-RPC
+- [x] ✅ MCP server stdio JSON-RPC (`31` công cụ)
 - [x] ✅ Nhiều thiết bị qua `serial`
 - [x] ✅ Chế độ chỉ đọc (`BOX_REMOTE_READ_ONLY_SHELL` bỏ `box_shell` và `box_reverse_add`)
 - [x] ✅ Tool shell / UI / input / apps / files / logs / wireless
-- [ ] ⬜ Thêm tool cấp ứng dụng (`facebook_create_post`, `youtube_upload`, …)
+- [ ] ⬜ Thêm tool cấp ứng dụng (`facebook_create_post`, `youtube_upload`, ...)
 
 ## 5. Chiếu màn hình (`box-mirror`)
 
@@ -96,6 +96,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Headless / `--no-window`
 - [x] ✅ V4L2 webcam sink (Linux)
 - [x] ✅ USB trực tiếp cho mirror (`--direct-usb`: ADB server in-process qua USB)
+- [ ] ⬜ Tuỳ chọn codec, bitrate, crop & xoay (`--video-bit-rate`, `--crop`, `--orientation`)
 
 ## 6. File & ứng dụng
 
@@ -109,9 +110,9 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 
 ## 7. Build, tài liệu & test
 
-- [x] ✅ Rust workspace 8 crate
+- [x] ✅ Rust workspace 9 crate
 - [x] ✅ Script release đa nền tảng
-- [x] ✅ Tài liệu song ngữ (EN / VI) cùng 14 ngôn ngữ README public
+- [x] ✅ Tài liệu song ngữ (EN / VI) cùng 13 ngôn ngữ README public khác
 - [x] ✅ Changelog 6 ngôn ngữ
 - [x] ✅ Bảng đối chiếu lệnh (CLI matrix)
 - [x] ✅ Benchmark (Rust benches + số liệu đã đo)
@@ -128,20 +129,20 @@ Xếp theo giá trị với dự án này, không theo độ phổ biến upstre
 | ---: | :--- | :---: | :--- | :---: | :---: | :---: | :---: |
 | 1 | `wait-for-*` (device/recovery/usb/local/any) + `get-state`/`get-serialno`/`get-devpath` | adb | Nền tảng cho scripting/CI; kết hợp tự nhiên với `--direct-usb` và cache thiết bị của daemon | ✅ | **P1** | S | Thấp |
 | 2 | `tcpip <port>` / `usb` toggle + `mdns services` | adb | Wireless đã xong một nửa (pair/connect); cần thêm discovery và chuyển ngược lại | ✅ | **P1** | S | Thấp |
-| 3 | `exec-out` + cờ pty cho shell (`-t`, `-T`, `-n`) | adb | Output an toàn cho dữ liệu nhị phân, tránh PTY chèn newline; hữu ích cho screenshot/tar/forensics | ✅ | **P1** | S–M | Thấp |
+| 3 | `exec-out` + cờ pty cho shell (`-t`, `-T`, `-n`) | adb | Output an toàn cho dữ liệu nhị phân, tránh PTY chèn newline; hữu ích cho screenshot/tar/forensics | ✅ | **P1** | S-M | Thấp |
 | 4 | `reboot [bootloader\|recovery\|sideload]` + wait-for-reboot | adb | Tự động hoá vòng đời thiết bị; cần cho nâng cấp agent/CI | ⬜ | **P2** | S | Trung bình |
 | 5 | `--otg` + input UHID (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Điều khiển không cần adb/debugging; dùng được trên máy bị khoá | ✅ | **P2** | M | Thấp |
 | 6 | Màn hình ảo / phụ (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Rất hợp cho Fold/tablet và tự động hoá headless | ✅ | **P2** | M | Trung bình |
 | 7 | Chiếu camera (`--video-source=camera`, `--camera-facing`, `--camera-size`) | scrcpy | Thu nội dung cho creator; tái dùng pipeline GetFrame | ✅ | **P2** | M | Thấp |
 | 8 | Nguồn audio (`--audio-source=mic`, `--no-video`) | scrcpy | Thu giọng nói và phiên chỉ audio | ✅ | **P3** | M | Thấp |
 | 9 | `--start-app` | scrcpy | Làm phiên mirror tất định khi chạy script | ✅ | **P3** | S | Thấp |
-| 10 | Headless / streaming: `--no-window`, `--print-fps`, `--v4l2-sink` (Linux), tuỳ chọn codec/bitrate | scrcpy | Ghi hình và dùng webcam không cần GUI | ⬜ | **P3** | M | Thấp |
+| 10 | Headless / streaming: `--no-window`, `--print-fps`, `--v4l2-sink` (Linux), tuỳ chọn codec/bitrate | scrcpy | Ghi hình và dùng webcam không cần GUI (`--no-window`, `--print-fps`, `--v4l2-sink` đã có; codec/bitrate đang chờ) | ⬜ | **P3** | M | Thấp |
 
 ### Watchlist (chưa vào top 10)
 
 `root` / `unroot` / `remount` / `disable-verity` (mạnh nhưng rủi ro; chỉ userdebug),
 `adb sideload`, `bugreport`, `jdwp`, `emu`, `keygen`, `attach`/`detach` USB,
-`install-multiple`, `ppp`, `sync`, `server-status`.
+`ppp`, `sync`, `server-status`.
 
 ## Cách cập nhật
 

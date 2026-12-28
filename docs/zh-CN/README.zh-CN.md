@@ -4,31 +4,29 @@
 
 > 是的，这个基准测试“不公平”。就像每次导出 UI 树都要等 2.4 秒一样不公平。
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `31 MCP tools` · `2 devices` · `128 tests` · `823× 最佳提速`
+`Rust edition 2024` · `macOS · Linux · Windows + Android` · `9 crates` · `31 MCP tools` · `最高提速 823x`
 
 [English](../../README.md) · [Tiếng Việt](../vi/README.vi.md) · **简体中文** · [繁體中文 (香港)](../zh-HK/README.zh-HK.md) · [日本語](../ja/README.ja.md) · [한국어](../ko/README.ko.md) · [Русский](../ru/README.ru.md) · [Español](../es/README.es.md) · [Português](../pt-BR/README.pt-BR.md) · [Bahasa Indonesia](../id/README.id.md) · [Français](../fr/README.fr.md) · [Deutsch](../de/README.de.md) · [हिन्दी](../hi/README.hi.md) · [العربية](../ar/README.ar.md) · [ไทย](../th/README.th.md) · [Changelog](../CHANGELOG.md)
 
-![box-adb — 我们用 Rust 重写了 ADB。最高提速 823×。](../../pr-images/box-adb-pr-1-benchmark_cn.png)
+![box-adb: 我们用 Rust 重写了 ADB，最高提速 823x。](../../pr-images/box-adb-pr-1-benchmark_cn.png)
 
 ## 什么是 box-adb？
 
-`box-adb` 是一个纯 Rust 实现的 ADB 客户端与设备自动化工具包。它通过本机已在运行的 ADB 服务器（`127.0.0.1:5037`）使用标准 ADB 协议通信——不会替换原有守护进程——并以四种形态提供：Rust 库、主机 CLI、面向 AI Agent 的 MCP 服务器，以及屏幕镜像工具。
-
-专为在 Mac 上驱动真实 Android 手机的团队打造：Pixel 5（`redfin`，Android 14）和 Galaxy Z Fold 3（`q2q`，Android 15）。
+`box-adb` 是一个纯 Rust 实现的 ADB 客户端与 Android 设备自动化工具包。它通过本机 ADB 服务器（`127.0.0.1:5037`）与设备端 BoxLens 代理通信，并以四种形态提供：Rust 库、主机 CLI、面向 AI Agent 的 MCP 服务器（31 个工具），以及跨平台屏幕镜像（`box-mirror`）。
 
 ## 核心亮点
 
-- **一套核心，三种前端** — 库、CLI 与 MCP 服务器共享完全一致的行为，避免各自演化出割裂的命令。
-- **设备别名** — 使用 `pixel5` / `zfold3` 替代冗长的序列号；多设备场景下仍支持序列号。
-- **结构化 UI** — 快照 UI 树、按节点查找，然后直接对该节点执行点击 / 滑动 / 长按，无需猜测坐标。
-- **直接文本输入** — 带声调的越南语、Emoji 及中英越混排均以 UTF-8 直接注入，彻底告别输入法乱码。
-- **极速截图** — 720p 画面缓存仅 1.51 ms（实时抓帧 14.97–67.78 ms）。
-- **双向文件传输** — 推送、拉取及目录浏览。
-- **应用管理** — 安装、卸载、启动与强制停止。
-- **整洁的 ADB 会话** — 会话结束时自动清理 `forward` 与 `reverse` 端口映射。
-- **Logcat 与 Wi-Fi 配对** — 直接集成在 CLI 与 MCP 服务器中。
-- **屏幕镜像** — 通过 `box-mirror` 支持带输入控制的投屏。
-- **设备监听器** — 插拔手机时自动更新设备列表。
+- **一套核心，三种前端**: 库、CLI 与 MCP 服务器共享完全一致的行为，避免各自演化出割裂的命令。
+- **设备别名**: 使用 `pixel5` / `zfold3` 替代冗长的序列号；多设备场景下仍支持序列号。
+- **结构化 UI (BoxLens)**: 快照多窗口 UI 树、按节点查找，然后直接对该节点执行点击 / 滑动 / 长按，无需猜测坐标。
+- **直接文本输入**: 带声调的越南语、Emoji 及多语言混排均以 UTF-8 直接注入，彻底告别输入法乱码。
+- **极速截图**: 720p 画面缓存仅 1.51 ms（实时抓帧 14.97-67.78 ms）。
+- **双向文件传输**: 推送、拉取及目录浏览。
+- **应用管理**: 安装（含 split APK）、卸载、启动与强制停止。
+- **整洁的 ADB 会话**: 会话结束时自动清理 `forward` 与 `reverse` 端口映射。
+- **Logcat 与 Wi-Fi 配对**: 直接集成在 CLI 与 MCP 服务器中。
+- **屏幕镜像**: 通过 `box-mirror` 支持键鼠控制、音频、虚拟屏与 OTG/UHID 投屏。
+- **设备监听器**: 插拔手机时自动更新设备列表。
 
 ## 基准测试
 
@@ -45,13 +43,13 @@
 
 单设备操作**最高提速 823×**，双机并行控制**提速 94×**（`4.18 s → 44.5 ms`）。
 
-补充说明：`adb` 每条命令都需要冷启动进程，而 `box-adb` 维持长连接热会话。这就是“不公平”的地方——也是用户最直观感受到的流畅度差异。
+补充说明：`adb` 每条命令都需要冷启动进程，而 `box-adb` 维持长连接热会话。这正是用户直观感受到的延迟差异。
 
-![争议与细节 — 但用户只关心卡不卡。](../../pr-images/box-adb-pr-2-controversy_cn.png)
+![争议与细节: 用户只关心卡不卡。](../../pr-images/box-adb-pr-2-controversy_cn.png)
 
 ## 功能对比
 
-![功能对比 — adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_cn.png)
+![功能对比: adb vs scrcpy vs box-adb](../../pr-images/box-adb-pr-3-comparison_cn.png)
 
 | 功能 | adb | scrcpy | box-adb |
 | :--- | :---: | :---: | :---: |
@@ -76,13 +74,14 @@
 | Crate | 职责 |
 | :--- | :--- |
 | `box-adb` | 基于 ADB 服务器的客户端：Shell、文件同步、端口转发/反向代理、Logcat、无线配对、应用安装、设备监听、别名管理 |
-| `box-device-proto` | 主机端与设备端代理共享的控制协议 |
-| `box-device-client` | 设备端代理的主机客户端 |
-| `box-ui-tree` | UI 层级模型、选择器及 ADB UI 导出解析 |
-| `box-device-agent` | Android 设备端代理 (JNI, cdylib) |
-| `box-device-cli` | 主机 CLI：设备、应用、文件、文本输入与 UI 检查 |
-| `box-mirror` | 支持输入、音频与 macOS VideoToolbox 硬件解码的屏幕镜像 |
-| `box-device-mcp` | 向 AI Agent 暴露 31 个工具的 MCP 服务器 |
+| `box-proto` | 主机端与设备端代理共享的控制及 BoxLens 协议 |
+| `box-client` | 设备端代理的主机客户端 |
+| `box-ui` | BoxLens UI 层级模型、选择器及 ADB UI 导出解析 |
+| `box-agent` | Android 设备端代理 (JNI, cdylib) |
+| `box-cli` | 主机 CLI：设备、应用、文件、文本输入与 UI 检查 |
+| `box-mirror` | 支持输入、音频与 VideoToolbox / OpenH264 解码的屏幕镜像 |
+| `box-mcp` | 向 AI Agent 暴露 31 个工具的 MCP 服务器 |
+| `box-media-probe` | Android NDK 媒体诊断工具 (`AAudio` / `AMediaCodec`) |
 
 ## 快速开始
 
@@ -105,10 +104,10 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 ```sh
 # 指定版本或跳过添加 adb/scrcpy 别名
-curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.0 --no-aliases
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.2 --no-aliases
 
 # 从已下载的发布归档离线安装
-sh install.sh --from-file ./box-adb-0.2.0-macos-universal.tar.gz
+sh install.sh --from-file ./box-adb-0.2.2-macos-universal.tar.gz
 
 # 彻底卸载
 curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --uninstall
@@ -155,7 +154,7 @@ box-adb device find-text "Threads" pixel5
 
 ### 从发布归档手动安装
 
-从 [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases) 下载对应操作系统的归档包。每个归档包均内嵌 Android ARM64 代理并包含 `box-adb`（Windows 为 `box-adb.exe`，macOS 另含 `box-mirror`）。解压时请保留其许可文件。ADB 服务器由 Platform Tools 提供。
+从 [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases) 下载对应操作系统的归档包。每个归档包均内嵌 Android ARM64 与 x86_64 代理，包含 `box-adb`（Windows 为 `box-adb.exe`）与 `box-mirror`（Windows 为 `box-mirror.exe`）。解压时请保留其许可文件。ADB 服务器由 Platform Tools 提供。
 
 ```sh
 ./box-adb devices -l
@@ -174,7 +173,7 @@ Windows 下请使用 `box-adb.exe`。屏幕镜像支持 macOS (VideoToolbox)、W
 MCP 服务器提供 **31 个工具**：
 
 - **设备** (5): `box_device_list`, `box_device_status`, `box_device_pair`, `box_device_connect`, `box_device_disconnect`
-- **UI** (7): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
+- **UI** (8): `box_ui_snapshot`, `box_ui_find`, `box_ui_tap`, `box_ui_act`, `box_key`, `box_text`, `box_swipe`, `box_long_press`
 - **屏幕** (2): `box_screenshot`, `box_screen`
 - **应用** (5): `box_device_apps`, `box_device_launch`, `box_device_force_stop`, `box_app_install`, `box_app_uninstall`
 - **文件** (3): `box_fs_list`, `box_fs_pull`, `box_fs_push`
@@ -207,9 +206,13 @@ a2a send pixel5-mac "snapshot the UI and tap the Like button"
 
 ## 文档
 
-- [`CHANGELOG.md`](../CHANGELOG.md) — 发布历史（[Tiếng Việt](../vi/CHANGELOG.vi.md)）
-- [`CLI_MATRIX.md`](../CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI 对照表、系统支持与迁移指南（[Tiếng Việt](../vi/CLI_MATRIX.vi.md)）
-- [`BENCHMARK.md`](../BENCHMARK.md) — 双语基准测试数据（[Tiếng Việt](../vi/BENCHMARK.vi.md)）
+- [`BOXLENS.md`](../BOXLENS.md): BoxLens UI 介绍与功能详解（[Tiếng Việt](../vi/BOXLENS.vi.md)）
+- [`USAGE.md`](../USAGE.md): `box-adb`、`box-mirror` 与 MCP 完整使用指南（[Tiếng Việt](../vi/USAGE.vi.md)）
+- [`MCP_TOOLS.md`](../MCP_TOOLS.md): 31 个 MCP 工具参考手册
+- [`FEATURES.md`](../FEATURES.md): 功能清单与状态（[Tiếng Việt](../vi/FEATURES.vi.md)）
+- [`CHANGELOG.md`](../CHANGELOG.md): 发布历史（[Tiếng Việt](../vi/CHANGELOG.vi.md)）
+- [`CLI_MATRIX.md`](../CLI_MATRIX.md): `adb` | `scrcpy` | `box-adb` CLI 对照表、系统支持与迁移指南（[Tiếng Việt](../vi/CLI_MATRIX.vi.md)）
+- [`BENCHMARK.md`](../BENCHMARK.md): 双语基准测试数据（[Tiếng Việt](../vi/BENCHMARK.vi.md)）
 
 ## 许可证
 

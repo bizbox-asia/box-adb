@@ -4,7 +4,23 @@
 
 ---
 
-## v0.2.2 — 2026-12-25
+## Unreleased
+
+### What's New
+- **In-process USB ADB (`--direct-usb`):** `box-mirror --direct-usb` runs an in-process ADB server over USB (`nusb`) with RSA handshake/token signing, concurrent stream multiplexing, `shell,v2`, sync push, and `localabstract:` forwarding, falling back to the host ADB server when the USB interface is busy.
+- **Split APK installs (`install-multiple`):** `box-adb device install-multiple` installs multiple APKs in a single `pm` session (`install-create`, `install-write`, `install-commit`) with `-r`, `-t`, `-d`, `-g`, `-l`.
+- **Mirror display, camera, audio, and OTG/UHID modes:** Added `--list-displays`, `--display-id`, `--new-display`, `--video-source=camera` (`--camera-facing`, `--camera-size`), `--audio-source=mic`, `--no-video`, `--otg` (AOA HID), and `--keyboard`/`--mouse`/`--gamepad` (`sdk`, `uhid`, `aoa`, `disabled`).
+- **Mirror session lifecycle & headless streaming:** Added `--start-app` (package or `?name` app lookup with `+` force-stop), `--pause-on-exit`, `--power-off-on-close`, `--no-cleanup`, `--keep-active`, `--clipboard-autosync` / `--no-clipboard-autosync`, `--legacy-paste`, `--print-fps`, `--no-window`, and Linux `--v4l2-sink`.
+- **UI scroll, retries, and branching:** Added `box-adb device scroll-to-find`, retry-with-reread in `box_ui_act` (`retries`), and `when`/`else`/per-retry UI re-read in `box-adb replay`.
+- **Native mDNS discovery:** Added native `box-adb mdns services` and `box-adb mdns check`.
+
+### Improvements
+- Rewrote and standardized repository documentation across [README.md](../README.md), [npm/box-adb/README.md](../npm/box-adb/README.md), [BOXLENS.md](BOXLENS.md), [USAGE.md](USAGE.md), [CLI_MATRIX.md](CLI_MATRIX.md), [FEATURES.md](FEATURES.md), [DEVICES.md](DEVICES.md), [CONTRIBUTING.md](CONTRIBUTING.md), [MCP_TOOLS.md](MCP_TOOLS.md), and localized READMEs (`9` workspace crates, `v0.2.2` alignment, consistent `31` MCP tools, and cleaner formatting).
+- `test(compat)`: gated `otool` checks to macOS and added `ldd`/`readelf` checks on Linux.
+
+---
+
+## v0.2.2 (2026-12-25)
 
 ### What's New
 - **Rust device agent and client:** UI automation now runs through the Rust `box-agent` (`crates/box-device-agent`) and `box-client`/`box-proto`; the Java layer is a thin `app_process` bootstrap for `UiAutomation` and the accessibility node facade. `box-adb device upgrade-agent` deploys the bundled agent and `upgrade-agent --rollback` restores the previous one; the bundle carries ARM64 and x86_64 libraries and picks one from `ro.product.cpu.abi`.
@@ -30,7 +46,7 @@
 
 ---
 
-## v0.2.1 — 2026-12-21
+## v0.2.1 (2026-12-21)
 
 ### What's New
 - **Live on-device UI search:** `box-adb device find-text <query>` now reads the current accessibility tree through `findUiNodeJson` instead of a cached snapshot, and `tap-text <query>` finds a node and taps its center in one agent connection.
@@ -49,12 +65,12 @@
 
 ---
 
-## v0.2.0 — 2026-12-21
+## v0.2.0 (2026-12-21)
 
 ### What's New
 - **Lighter, unified toolkit:** Reduced CLI footprint by 40% (`2.7 MB`) for faster setup and out-of-the-box use.
 - **Drop-in replacement for `adb` and `scrcpy`:** Keep your existing commands and workflow, with automatic support for friendly device aliases instead of long serial IDs.
-- **Cross-platform screen mirroring:** Full mirroring with audio across **macOS, Windows, and Linux** — no external FFmpeg installation required.
+- **Cross-platform screen mirroring:** Full mirroring with audio across **macOS, Windows, and Linux**, with no external FFmpeg installation required.
 - **Faster single- and multi-device control:** Major responsiveness gains for everyday actions as well as parallel runs across multiple phones.
 - **Expanded AI Agent toolkit:** Grew from 25 to **30 MCP tools**, adding wireless setup, clipboard access, and device logs.
 - **New docs & migration guides:** Added the `adb` / `scrcpy` / `box-adb` command matrix ([`CLI_MATRIX.md`](CLI_MATRIX.md)) and bilingual benchmark tables ([`BENCHMARK.md`](BENCHMARK.md)).
@@ -66,7 +82,7 @@
 
 ---
 
-## v0.1.0 — 2026-12-20
+## v0.1.0 (2026-12-20)
 
 ### What's New
 - **Initial preview release of `box-adb`:** Fast Android control across CLI, AI Agent (MCP), and screen mirroring.

@@ -1,10 +1,10 @@
 # Features & Status
 
-[English](FEATURES.md) · [Tiếng Việt](vi/FEATURES.vi.md)
+**English** · [Tiếng Việt](vi/FEATURES.vi.md)
 
-Living checklist of what `box-adb` has and what is planned in the open build.
+Checklist of implemented and planned capabilities in `box-adb`.
 
-Sources for the ecosystem section: the [adb manual](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
+Sources for the ecosystem comparison: the [adb manual](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
 and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrcpy).
 
 ## Legend
@@ -19,12 +19,12 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 
 | Area | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
-| Device & connection | 8 | 2 | 0 |
+| Device & connection | 10 | 0 | 0 |
 | UI automation | 11 | 0 | 0 |
 | Recording & replay | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
-| Mirroring | 12 | 9 | 0 |
-| Files & apps | 5 | 1 | 1 |
+| Mirroring | 21 | 1 | 0 |
+| Files & apps | 6 | 0 | 1 |
 | Build, docs & tests | 7 | 0 | 0 |
 
 ---
@@ -52,7 +52,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Clipboard read/write
 - [x] ✅ Screen on/off/wake
 - [x] ✅ Fast screenshots (agent + shared memory)
-- [x] ✅ Slow-path fallbacks (uiautomator / ADB shell) when the agent is unavailable
+- [x] ✅ Slow-path fallbacks (`uiautomator` / ADB shell) when the agent is unavailable
 - [x] ✅ Structured UI snapshot / find / tap-by-selector in MCP
 - [x] ✅ Retry with pre-condition re-check, scroll-to-find, branching
 
@@ -61,17 +61,17 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ `record start|stop|status|show|clear`
 - [x] ✅ `replay` with semantic target re-resolution
 - [x] ✅ `wait` / `expect` guards + replay metrics
-- [x] ✅ Composite target identity (id + text/desc)
+- [x] ✅ Composite target identity (`id` + `text`/`desc`)
 - [x] ✅ UTF-8 text preserved in recordings
 - [x] ✅ 0600 recording files (new files are created owner-only; `record start` also fixes an existing file)
 
 ## 4. MCP / agent
 
-- [x] ✅ stdio JSON-RPC MCP server
+- [x] ✅ stdio JSON-RPC MCP server (`31` tools)
 - [x] ✅ Multi-device via `serial`
 - [x] ✅ Read-only mode (`BOX_REMOTE_READ_ONLY_SHELL` removes `box_shell` and `box_reverse_add`)
 - [x] ✅ Shell / UI / input / apps / files / logs / wireless tools
-- [ ] ⬜ More app-level tools (`facebook_create_post`, `youtube_upload`, …)
+- [ ] ⬜ More app-level tools (`facebook_create_post`, `youtube_upload`, ...)
 
 ## 5. Mirroring (`box-mirror`)
 
@@ -96,6 +96,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Headless / `--no-window`
 - [x] ✅ V4L2 webcam sink (Linux)
 - [x] ✅ Direct USB fallback (`--direct-usb`: in-process ADB server over USB)
+- [ ] ⬜ Codec, bitrate, crop & orientation flags (`--video-bit-rate`, `--crop`, `--orientation`)
 
 ## 6. Files & apps
 
@@ -109,9 +110,9 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 
 ## 7. Build, docs & tests
 
-- [x] ✅ Rust workspace across 8 crates
+- [x] ✅ Rust workspace across 9 crates
 - [x] ✅ Cross-platform release script
-- [x] ✅ Bilingual docs (EN / VI) plus 14 public README languages
+- [x] ✅ Bilingual docs (EN / VI) plus 13 additional public README languages
 - [x] ✅ Changelog in 6 languages
 - [x] ✅ CLI migration matrix
 - [x] ✅ Benchmarks (Rust benches + recorded measurements)
@@ -128,20 +129,20 @@ Ranked by value for this project, not by upstream popularity. Priority:
 | ---: | :--- | :---: | :--- | :---: | :---: | :---: | :---: |
 | 1 | `wait-for-*` (device/recovery/usb/local/any) + `get-state`/`get-serialno`/`get-devpath` | adb | Scripting/CI primitives; pairs naturally with `--direct-usb` and the daemon device cache | ✅ | **P1** | S | Low |
 | 2 | `tcpip <port>` / `usb` toggle + `mdns services` | adb | Wireless is half done (pair/connect); this adds discovery and switching back | ✅ | **P1** | S | Low |
-| 3 | `exec-out` + shell pty flags (`-t`, `-T`, `-n`) | adb | Binary-safe output avoids PTY newline corruption; useful for screenshots/tar/forensics | ✅ | **P1** | S–M | Low |
+| 3 | `exec-out` + shell pty flags (`-t`, `-T`, `-n`) | adb | Binary-safe output avoids PTY newline corruption; useful for screenshots/tar/forensics | ✅ | **P1** | S-M | Low |
 | 4 | `reboot [bootloader\|recovery\|sideload]` + wait-for-reboot | adb | Device lifecycle automation; required for agent upgrade/CI flows | ⬜ | **P2** | S | Medium |
 | 5 | `--otg` + UHID input (`--keyboard=uhid`, `--mouse=uhid`, `--gamepad`) | scrcpy | Control without adb/debugging; works on locked-down devices | ✅ | **P2** | M | Low |
 | 6 | Virtual / secondary display (`--new-display`, `--display-id`, `--list-displays`) | scrcpy | Very relevant for Fold/tablet and headless app automation | ✅ | **P2** | M | Medium |
 | 7 | Camera mirroring (`--video-source=camera`, `--camera-facing`, `--camera-size`) | scrcpy | Content capture for creators; reuses the GetFrame pipeline | ✅ | **P2** | M | Low |
 | 8 | Audio sources (`--audio-source=mic`, `--no-video`) | scrcpy | Voice capture and audio-only sessions | ✅ | **P3** | M | Low |
 | 9 | `--start-app` | scrcpy | Makes mirror sessions deterministic in scripts | ✅ | **P3** | S | Low |
-| 10 | Headless / streaming: `--no-window`, `--print-fps`, `--v4l2-sink` (Linux), codec/bitrate options | scrcpy | Recording and webcam use cases without a GUI | ⬜ | **P3** | M | Low |
+| 10 | Headless / streaming: `--no-window`, `--print-fps`, `--v4l2-sink` (Linux), codec/bitrate options | scrcpy | Recording and webcam use cases without a GUI (`--no-window`, `--print-fps`, `--v4l2-sink` shipped; codec/bitrate pending) | ⬜ | **P3** | M | Low |
 
 ### Watchlist (not top 10 yet)
 
 `root` / `unroot` / `remount` / `disable-verity` (powerful but risky; only userdebug),
 `adb sideload`, `bugreport`, `jdwp`, `emu`, `keygen`, `attach`/`detach` USB,
-`install-multiple`, `ppp`, `sync`, `server-status`.
+`ppp`, `sync`, `server-status`.
 
 ## How to update
 

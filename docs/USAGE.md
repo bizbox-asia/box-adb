@@ -5,12 +5,12 @@
 A complete guide to `box-adb`, `box-mirror` and the box-adb MCP server: installation, device selection, every `box-adb device` command, screen mirroring, action recording/replay and AI-agent setup.
 
 Related docs:
-- [`BOXLENS.md`](BOXLENS.md) — BoxLens UI introduction & detailed features ([Tiếng Việt](vi/BOXLENS.vi.md))
-- [`CLI_MATRIX.md`](CLI_MATRIX.md) — `adb` / `scrcpy` / `box-adb` command matrix
-- [`MCP_TOOLS.md`](MCP_TOOLS.md) — full reference for the 31 MCP tools (generated from source)
-- [`FEATURES.md`](FEATURES.md) — feature checklist & status
-- [`CHANGELOG.md`](CHANGELOG.md) — release history
-- [`README.md`](../README.md) — overview & benchmarks
+- [`BOXLENS.md`](BOXLENS.md): BoxLens UI introduction & detailed features ([Tiếng Việt](vi/BOXLENS.vi.md))
+- [`CLI_MATRIX.md`](CLI_MATRIX.md): `adb` / `scrcpy` / `box-adb` command matrix
+- [`MCP_TOOLS.md`](MCP_TOOLS.md): full reference for the 31 MCP tools (generated from source)
+- [`FEATURES.md`](FEATURES.md): feature checklist & status
+- [`CHANGELOG.md`](CHANGELOG.md): release history
+- [`README.md`](../README.md): overview & benchmarks
 
 ---
 
@@ -229,7 +229,7 @@ box-adb [-s <target>] device <command> [arguments...] [target]
 
 ### 5.2. Reading and acting on the UI tree
 
-#### `dump-ui` — structured UI tree
+#### `dump-ui`: structured UI tree
 ```sh
 box-adb -s pixel5 device dump-ui
 box-adb -s pixel5 device dump-ui --refresh
@@ -252,7 +252,7 @@ Field meanings:
 - Password nodes always print `text="<password>"` (and hide the hint) in `dump-ui`; the password flag is still present so the field can be identified.
 - `center`/`bounds` are physical screen pixels and change when the screen rotates.
 
-#### `find-text` — live on-device node search
+#### `find-text`: live on-device node search
 ```sh
 box-adb -s pixel5 device find-text 'text_contains=Settings'
 box-adb -s pixel5 device find-text 'id_contains=search_action_bar'
@@ -289,7 +289,7 @@ Query interface:
 
 > Note: there is no exact `id=` clause; use `id_suffix=` or `id_contains=`. Unknown clauses never match (for example `act-text 'id=com.android.systemui:id/key8' click` returns `ok=false node=-`; use `id_suffix=:id/key8`).
 
-#### `scroll-to-find` — find an off-screen node by scrolling
+#### `scroll-to-find`: find an off-screen node by scrolling
 ```sh
 box-adb -s pixel5 device scroll-to-find 'text_contains=About phone'
 box-adb -s pixel5 device scroll-to-find 'id_suffix=save' --max-swipes 3 --direction up
@@ -302,14 +302,14 @@ box-adb -s pixel5 device scroll-to-find 'text_contains=Comment' --direction=righ
 - Found output: `tap=(x, y) id="..." desc="..." text="..." clickable=true swipes=N on <serial>`.
 - No match: exits non-zero with `no UI node matches "..." after N swipe(s)` (or `(reached end after N swipe(s))` when the tree stops changing).
 
-#### `tap-text` — find and tap a node in one command
+#### `tap-text`: find and tap a node in one command
 ```sh
 box-adb -s pixel5 device tap-text 'id_contains=search_action_bar'
 box-adb -s pixel5 device tap-text 'text_contains=Chrome'
 ```
 Output: `Tapped text="Chrome" at (943, 1901) on 08101FDD4000BP`.
 
-#### `act-text` — semantic action (`uiPerform`)
+#### `act-text`: semantic action (`uiPerform`)
 Syntax:
 ```sh
 box-adb -s pixel5 device act-text <selector> <action> [text] [target]
@@ -647,18 +647,18 @@ box-mirror -s pixel5 -m 1024
 | Option | Meaning | Default |
 | :--- | :--- | :--- |
 | `-s`, `--serial <target>` | Device serial/alias | `ANDROID_SERIAL` / the only device |
-| `<target>` (trailing) | Device without `-s` | — |
+| `<target>` (trailing) | Device without `-s` | - |
 | `-d`, `--select-usb` | Only select USB devices | off |
 | `-e`, `--select-tcpip` | Only select TCP/IP devices | off |
 | `-S`, `--screen-off`, `--turn-screen-off` | Turn the screen off when mirroring starts | off |
 | `-w`, `--stay-awake` | Keep the device awake (`stay_on_while_plugged_in=7`, restored on exit) | off |
 | `-t`, `--show-touches` | Show touch indicators (`show_touches=1`, restored on exit) | off |
 | `--always-on-top` | Keep the window on top | off |
-| `--window-title <title>` | Window title | — |
+| `--window-title <title>` | Window title | - |
 | `--audio` | Enable audio capture | off (audio is **off** by default) |
 | `--audio-source mic\|output` | Select the audio capture source; `mic` forwards the device microphone (also enables audio), `output`/`playback` is not supported yet | `mic` |
 | `--no-video` | Audio-only session: no video stream, small control window (requires `--audio`) | off |
-| `--start-app <name>` | Start an app when the session opens: a package name, or `?name` to match the app name; `+` prefix force-stops it first | — |
+| `--start-app <name>` | Start an app when the session opens: a package name, or `?name` to match the app name; `+` prefix force-stops it first | - |
 | `--pause-on-exit[=true\|false\|if-error]` | Wait for Enter after the session ends (bare flag = `true`) | `false` |
 | `--power-off-on-close` | Turn the device screen off when the window closes | off |
 | `--no-cleanup` | Do not restore device settings (stay-awake, show-touches, screen power) on exit | off |
@@ -667,16 +667,16 @@ box-mirror -s pixel5 -m 1024
 | `--legacy-paste` | Type the host clipboard as key events on paste instead of setting the device clipboard | off |
 | `--print-fps` | Log the measured video frame rate once per second | off |
 | `--no-window` | Run without a window (recording / audio only); ends when the device disconnects or on Ctrl+C | off |
-| `--v4l2-sink <path>` | Write the mirrored screen to a V4L2 loopback device (Linux) as YUYV for video calls / streaming | — |
+| `--v4l2-sink <path>` | Write the mirrored screen to a V4L2 loopback device (Linux) as YUYV for video calls / streaming | - |
 | `--direct-usb` | Talk to the device over USB directly (in-process ADB server over the USB ADB interface); falls back to the ADB server when USB is unavailable | off |
 | `--no-audio`, `--no-audio-playback` | Keep audio off (overrides an earlier `--audio`) | off |
 | `-m`, `--max-size <px>` | Maximum video dimension | `1280` |
-| `--max-fps <fps>` | FPS limit | — |
-| `-r`, `--record <path>` | Record the video stream | — |
-| `--keymap <path>` | Load a custom keymap file | — |
-| `--list-displays` | List the device displays (`List of displays:` + `--display-id` lines) and exit | — |
+| `--max-fps <fps>` | FPS limit | - |
+| `-r`, `--record <path>` | Record the video stream | - |
+| `--keymap <path>` | Load a custom keymap file | - |
+| `--list-displays` | List the device displays (`List of displays:` + `--display-id` lines) and exit | - |
 | `--display-id <id>` | Mirror an existing display by id | `0` |
-| `--new-display[=WIDTHxHEIGHT[/DPI]]` | Create and mirror a separate virtual display; bare flag uses the main display size/density | — |
+| `--new-display[=WIDTHxHEIGHT[/DPI]]` | Create and mirror a separate virtual display; bare flag uses the main display size/density | - |
 | `--video-source display\|camera` | Capture the screen or a camera | `display` |
 | `--camera-facing front\|back\|external` | Camera facing when using `--video-source=camera` | first camera |
 | `--camera-size <WIDTHxHEIGHT>` | Explicit camera capture size | best size within `--max-size` |
@@ -684,7 +684,7 @@ box-mirror -s pixel5 -m 1024
 | `--keyboard sdk\|uhid\|aoa\|disabled` | Keyboard input path (`uhid` uses on-device `/dev/uhid`, needs the embedded agent; `aoa` needs `--otg`) | `sdk`, or `aoa` with `--otg` |
 | `--mouse sdk\|uhid\|aoa\|disabled` | Mouse input path (same modes as keyboard) | `sdk`, or `aoa` with `--otg` |
 | `--gamepad[=sdk\|uhid\|aoa\|disabled]` | Gamepad input path; the bare flag or `-G` enables it (UHID, or AOA with `--otg`) | `disabled` |
-| `-K`, `-M`, `-G` | Short-turns for zero-argument `--keyboard`, `--mouse`, `--gamepad` | off |
+| `-K`, `-M`, `-G` | Shorthand flags for zero-argument `--keyboard`, `--mouse`, `--gamepad` | off |
 
 Short flags can be combined: `-Swt` = `-S -w -t`; `-s<target>`, `-m1280`, `-rout.h264` are also accepted.
 
@@ -737,7 +737,7 @@ Line-based `key=value` file (comma separated values):
 ```text
 # toggle=<key> enables/disables the keymap (default `)
 toggle=`
-# tap=<key>,nx,ny  — normalized 0..1 screen coordinates
+# tap=<key>,nx,ny (normalized 0..1 screen coordinates)
 tap=space,0.85,0.75
 tap=e,0.5,0.9
 # dpad=up,down,left,right,cx,cy,radius
@@ -848,7 +848,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0"
 #### Devices (5)
 | Tool | Main parameters | Example `arguments` |
 | :--- | :--- | :--- |
-| `box_device_list` | — | `{}` |
+| `box_device_list` | - | `{}` |
 | `box_device_status` | `serial` | `{"serial":"pixel5"}` |
 | `box_device_pair` | `addr`*, `pairing_code`* | `{"addr":"192.168.1.5:37123","pairing_code":"123456"}` |
 | `box_device_connect` | `addr`* | `{"addr":"192.168.1.5:5555"}` |
