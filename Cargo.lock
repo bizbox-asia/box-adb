@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "box-adb"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "nusb",
  "rsa",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "box-agent"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "box-proto",
  "image",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "box-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "box-adb",
  "box-client",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "box-client"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "box-adb",
  "box-proto",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "box-mcp"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "box-adb",
  "box-client",
@@ -302,11 +302,11 @@ dependencies = [
 
 [[package]]
 name = "box-media-probe"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "box-mirror"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "arboard",
  "box-adb",
@@ -326,11 +326,11 @@ dependencies = [
 
 [[package]]
 name = "box-proto"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "box-ui"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "box-adb",
  "box-proto",

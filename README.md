@@ -102,10 +102,10 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 ```sh
 # Pin a version or skip adding adb/scrcpy aliases
-curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.2 --no-aliases
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.3 --no-aliases
 
 # Offline install from a downloaded release archive
-sh install.sh --from-file ./box-adb-0.2.2-macos-universal.tar.gz
+sh install.sh --from-file ./box-adb-0.2.3-macos-universal.tar.gz
 
 # Uninstall cleanly
 curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --uninstall

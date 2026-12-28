@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v0.2.3 (2026-12-29)
 
 ### What's New
 - **In-process USB ADB (`--direct-usb`):** `box-mirror --direct-usb` runs an in-process ADB server over USB (`nusb`) with RSA handshake/token signing, concurrent stream multiplexing, `shell,v2`, sync push, and `localabstract:` forwarding, falling back to the host ADB server when the USB interface is busy.
@@ -15,8 +15,11 @@
 - **Native mDNS discovery:** Added native `box-adb mdns services` and `box-adb mdns check`.
 
 ### Improvements
-- Rewrote and standardized repository documentation across [README.md](../README.md), [npm/box-adb/README.md](../npm/box-adb/README.md), [BOXLENS.md](BOXLENS.md), [USAGE.md](USAGE.md), [CLI_MATRIX.md](CLI_MATRIX.md), [FEATURES.md](FEATURES.md), [DEVICES.md](DEVICES.md), [CONTRIBUTING.md](CONTRIBUTING.md), [MCP_TOOLS.md](MCP_TOOLS.md), and localized READMEs (`9` workspace crates, `v0.2.2` alignment, consistent `31` MCP tools, and cleaner formatting).
+- Rewrote and standardized repository documentation across [README.md](../README.md), [npm/box-adb/README.md](../npm/box-adb/README.md), [BOXLENS.md](BOXLENS.md), [USAGE.md](USAGE.md), [CLI_MATRIX.md](CLI_MATRIX.md), [FEATURES.md](FEATURES.md), [DEVICES.md](DEVICES.md), [CONTRIBUTING.md](CONTRIBUTING.md), [MCP_TOOLS.md](MCP_TOOLS.md), and localized READMEs (`9` workspace crates, `v0.2.3` alignment, consistent `31` MCP tools, and cleaner formatting).
 - `test(compat)`: gated `otool` checks to macOS and added `ldd`/`readelf` checks on Linux.
+
+### Fixes
+- `build(box-mirror)`: gated the VideoToolbox C shim compilation on `CARGO_CFG_TARGET_OS == "macos"` in `crates/box-mirror/build.rs` so cross-compiling from macOS to Windows and Linux targets succeeds cleanly.
 
 ---
 

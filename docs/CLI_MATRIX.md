@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](vi/CLI_MATRIX.vi.md)
 
-A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`box-adb v0.2.2`** across **macOS**, **Linux**, and **Windows**.
+A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`box-adb v0.2.3`** across **macOS**, **Linux**, and **Windows**.
 
 ---
 

@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v0.2.3 (2026-12-29)
 
 ### 新機能
 - **インプロセス USB ADB (`--direct-usb`)：** `box-mirror --direct-usb` が `nusb` 経由の RSA ハンドシェイク、ストリーム多重化、`shell,v2`、sync push、`localabstract:` フォワードを直接処理し、USB が使用中の場合はホスト ADB サーバーへフォールバックします。
@@ -15,8 +15,11 @@
 - **ネイティブ mDNS 検出：** `box-adb mdns services` と `box-adb mdns check` を追加。
 
 ### 改善
-- 全ドキュメントおよび多言語 README を最新化・SEO 最適化し（9 crate、31 MCP ツール、v0.2.2 準拠）、書式のばらつきを整理。
+- 全ドキュメントおよび多言語 README を最新化・SEO 最適化し（9 crate、31 MCP ツール、v0.2.3 準拠）、書式のばらつきを整理。
 - `test(compat)`: `otool` チェックを macOS 限定にし、Linux では `ldd`/`readelf` を使用するよう更新。
+
+### 修正
+- `build(box-mirror)`: `crates/box-mirror/build.rs` で VideoToolbox C シムのビルド条件を `CARGO_CFG_TARGET_OS == "macos"` に修正し、macOS から Windows・Linux へのクロスコンパイルに対応。
 
 ---
 

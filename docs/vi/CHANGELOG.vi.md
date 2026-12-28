@@ -4,7 +4,7 @@
 
 ---
 
-## Chưa phát hành (Unreleased)
+## v0.2.3 (2026-12-29)
 
 ### Tính năng mới
 - **ADB in-process qua USB (`--direct-usb`):** `box-mirror --direct-usb` chạy ADB server ngay trong tiến trình qua USB (`nusb`) với bắt tay RSA/ký token, ghép luồng đồng thời, `shell,v2`, sync push và forward `localabstract:`, tự động fallback về ADB server trên host nếu cổng USB đang bận.
@@ -15,8 +15,11 @@
 - **Dò mDNS native:** Thêm `box-adb mdns services` và `box-adb mdns check`.
 
 ### Cải thiện
-- Viết lại và chuẩn hoá toàn bộ tài liệu SEO & hướng dẫn trên [README.md](../../README.md), [README.vi.md](README.vi.md), [npm/box-adb/README.md](../../npm/box-adb/README.md), [BOXLENS.vi.md](BOXLENS.vi.md), [USAGE.vi.md](USAGE.vi.md), [CLI_MATRIX.vi.md](CLI_MATRIX.vi.md), [FEATURES.vi.md](FEATURES.vi.md), [DEVICES.md](../DEVICES.md), [CONTRIBUTING.vi.md](CONTRIBUTING.vi.md), [MCP_TOOLS.md](../MCP_TOOLS.md) và các bản README đa ngôn ngữ (`9 crate`, đồng bộ `v0.2.2`, đủ `31` công cụ MCP, loại bỏ các lỗi trình bày nhỏ).
+- Viết lại và chuẩn hoá toàn bộ tài liệu SEO & hướng dẫn trên [README.md](../../README.md), [README.vi.md](README.vi.md), [npm/box-adb/README.md](../../npm/box-adb/README.md), [BOXLENS.vi.md](BOXLENS.vi.md), [USAGE.vi.md](USAGE.vi.md), [CLI_MATRIX.vi.md](CLI_MATRIX.vi.md), [FEATURES.vi.md](FEATURES.vi.md), [DEVICES.md](../DEVICES.md), [CONTRIBUTING.vi.md](CONTRIBUTING.vi.md), [MCP_TOOLS.md](../MCP_TOOLS.md) và các bản README đa ngôn ngữ (`9 crate`, đồng bộ `v0.2.3`, đủ `31` công cụ MCP, loại bỏ các lỗi trình bày nhỏ).
 - `test(compat)`: giới hạn bước kiểm tra `otool` trên macOS và dùng `ldd`/`readelf` trên Linux.
+
+### Sửa lỗi
+- `build(box-mirror)`: kiểm tra `CARGO_CFG_TARGET_OS == "macos"` khi biên dịch VideoToolbox C shim trong `crates/box-mirror/build.rs`, giúp cross-compile từ macOS sang Windows và Linux không bị lỗi target.
 
 ---
 

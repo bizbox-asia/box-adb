@@ -104,10 +104,10 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 ```sh
 # 버전 고정 또는 adb/scrcpy 별칭 추가 건너뛰기
-curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.2 --no-aliases
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.3 --no-aliases
 
 # 다운로드한 릴리스 아카이브에서 오프라인 설치
-sh install.sh --from-file ./box-adb-0.2.2-macos-universal.tar.gz
+sh install.sh --from-file ./box-adb-0.2.3-macos-universal.tar.gz
 
 # 깔끔하게 제거
 curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --uninstall

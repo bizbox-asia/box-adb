@@ -22,7 +22,7 @@ Nếu gặp lỗi crash, treo hoặc kết quả sai lệch, vui lòng mở issu
 ### 3. Tài liệu, Trình cài đặt & Bản dịch
 Chào đón các Pull Request cho:
 - Sửa lỗi chính tả, bổ sung ví dụ hoặc cải thiện [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md), [`install.sh`](../../install.sh) hoặc [`install.ps1`](../../install.ps1).
-- Cập nhật hoặc bổ sung các file `README.<lang>.md`, đảm bảo giữ nguyên cờ lệnh, số phiên bản (`v0.2.2`), số lượng crate (`9 crate`) và số liệu benchmark đồng nhất với [`README.md`](../../README.md).
+- Cập nhật hoặc bổ sung các file `README.<lang>.md`, đảm bảo giữ nguyên cờ lệnh, số phiên bản (`v0.2.3`), số lượng crate (`9 crate`) và số liệu benchmark đồng nhất với [`README.md`](../../README.md).
 - Chạy lại `python3 scripts/gen-mcp-tools-doc.py` để đồng bộ [`MCP_TOOLS.md`](../MCP_TOOLS.md) mỗi khi thay đổi định nghĩa tool trong `crates/box-device-mcp/src/tool_definitions.rs`.
 
 ---

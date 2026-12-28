@@ -1,6 +1,6 @@
 {
   "name": "@bizbox/box-adb",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "High-speed Rust Android automation core and 31-tool MCP server built directly on the ADB protocol and the on-device BoxLens agent.",
   "license": "Apache-2.0",
   "repository": {
@@ -36,10 +36,10 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@bizbox/box-adb-darwin-arm64": "0.2.2",
-    "@bizbox/box-adb-darwin-x64": "0.2.2",
-    "@bizbox/box-adb-linux-x64": "0.2.2",
-    "@bizbox/box-adb-win32-x64": "0.2.2"
+    "@bizbox/box-adb-darwin-arm64": "0.2.3",
+    "@bizbox/box-adb-darwin-x64": "0.2.3",
+    "@bizbox/box-adb-linux-x64": "0.2.3",
+    "@bizbox/box-adb-win32-x64": "0.2.3"
   },
   "publishConfig": {
     "access": "public"

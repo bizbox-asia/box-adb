@@ -104,10 +104,10 @@ irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
 
 ```sh
 # 指定版本或跳過加入 adb/scrcpy 別名
-curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.2 --no-aliases
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.3 --no-aliases
 
 # 從已下載的發佈封存檔離線安裝
-sh install.sh --from-file ./box-adb-0.2.2-macos-universal.tar.gz
+sh install.sh --from-file ./box-adb-0.2.3-macos-universal.tar.gz
 
 # 徹底解除安裝
 curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --uninstall

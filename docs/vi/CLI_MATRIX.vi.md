@@ -2,7 +2,7 @@
 
 [English](../CLI_MATRIX.md) · **Tiếng Việt**
 
-Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`box-adb v0.2.2`** trên **macOS**, **Linux** và **Windows**.
+Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`box-adb v0.2.3`** trên **macOS**, **Linux** và **Windows**.
 
 ---
 

@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v0.2.3 (2026-12-29)
 
 ### 新功能
 - **進程內 USB ADB (`--direct-usb`)：** `box-mirror --direct-usb` 透過 `nusb` 在進程內直接運行 USB ADB，支援 RSA 交握簽章、並行串流多工、`shell,v2`、sync push 與 `localabstract:` 連接埠轉發，並在 USB 介面被佔用時自動回退至主機 ADB 伺服器。
@@ -15,8 +15,11 @@
 - **原生 mDNS 探索：** 新增 `box-adb mdns services` 與 `box-adb mdns check`。
 
 ### 改進
-- 重寫並規範化倉庫文件與各語言 README（更新為 9 個 crate、31 個 MCP 工具與 v0.2.2 範例，提升 SEO 與排版一致性）。
+- 重寫並規範化倉庫文件與各語言 README（更新為 9 個 crate、31 個 MCP 工具與 v0.2.3 範例，提升 SEO 與排版一致性）。
 - `test(compat)`: 將 `otool` 檢查限定於 macOS，Linux 改用 `ldd`/`readelf`。
+
+### 修正
+- `build(box-mirror)`: 在 `crates/box-mirror/build.rs` 中將 VideoToolbox C shim 的編譯條件改為檢查 `CARGO_CFG_TARGET_OS == "macos"`，修復從 macOS 交叉編譯 Windows 與 Linux 目標時的錯誤。
 
 ---
 

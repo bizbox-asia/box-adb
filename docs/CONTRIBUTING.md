@@ -22,7 +22,7 @@ If you run into a crash, hang, or unexpected output, please open an issue with:
 ### 3. Documentation, Installers & Translations
 Pull requests are welcome for:
 - Fixing typos, clarifying examples, or improving [`CLI_MATRIX.md`](CLI_MATRIX.md), [`install.sh`](../install.sh), or [`install.ps1`](../install.ps1).
-- Updating or adding localized `README.<lang>.md` files while keeping command flags, version numbers (`v0.2.2`), crate counts (`9 crates`), and benchmark numbers consistent with [`README.md`](../README.md).
+- Updating or adding localized `README.<lang>.md` files while keeping command flags, version numbers (`v0.2.3`), crate counts (`9 crates`), and benchmark numbers consistent with [`README.md`](../README.md).
 - Regenerating [`MCP_TOOLS.md`](MCP_TOOLS.md) with `python3 scripts/gen-mcp-tools-doc.py` whenever MCP tool definitions change in `crates/box-device-mcp/src/tool_definitions.rs`.
 
 ---
