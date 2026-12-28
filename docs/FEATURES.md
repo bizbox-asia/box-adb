@@ -104,7 +104,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ `launch` / `force-stop`
 - [x] ✅ `upgrade-agent`
 - [x] ✅ APK install options (`-r -t -d -g -l`)
-- [ ] ⬜ `install-multiple` / `install-multi-package`
+- [x] ✅ `install-multiple` / `install-multi-package`
 - [ ] 🚫 `backup` / `restore` (deprecated by Android)
 
 ## 7. Build, docs & tests

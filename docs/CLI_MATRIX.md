@@ -109,6 +109,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | Launch app | `adb shell monkey -p <pkg> ...` | `scrcpy --start-app=<pkg>` | `box-adb -s <target> device launch <pkg>` |
 | Force-stop app | `adb shell am force-stop <pkg>` | — | `box-adb -s <target> device force-stop <pkg>` (or `stop`) |
 | Install APK (with flags) | `adb install -r -d -g app.apk` | Drag & drop APK | `box-adb -s <target> device install [-r\|-t\|-d\|-g\|-l] <apk>` |
+| Install split APKs | `adb install-multiple -r -d -g base.apk split.apk` | ❌ | `box-adb -s <target> device install-multiple [-r\|-t\|-d\|-g\|-l] <apk>...` |
 | Uninstall package | `adb uninstall [-k] <pkg>` | ❌ | `box-adb -s <target> device uninstall [-k] <pkg> --yes` |
 | Run shell command | `adb shell "<cmd>"` | ❌ | `box-adb -s pixel5 shell "<cmd>"` or `box-adb -s pixel5 device shell "<cmd>"` |
 | Recent logcat | `adb logcat -d -t 50` | ❌ | `box-adb -s <target> device logcat [filter] [-d] [-t N\|--lines N]` |

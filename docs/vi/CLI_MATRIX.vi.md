@@ -109,6 +109,7 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | Mở ứng dụng | `adb shell monkey -p <pkg> ...` | `scrcpy --start-app=<pkg>` | `box-adb -s <target> device launch <pkg>` |
 | Dừng hẳn ứng dụng | `adb shell am force-stop <pkg>` | — | `box-adb -s <target> device force-stop <pkg>` (hoặc `stop`) |
 | Cài APK (kèm cờ) | `adb install -r -d -g app.apk` | Kéo thả APK | `box-adb -s <target> device install [-r\|-t\|-d\|-g\|-l] <apk>` |
+| Cài split APK | `adb install-multiple -r -d -g base.apk split.apk` | ❌ | `box-adb -s <target> device install-multiple [-r\|-t\|-d\|-g\|-l] <apk>...` |
 | Gỡ ứng dụng | `adb uninstall [-k] <pkg>` | ❌ | `box-adb -s <target> device uninstall [-k] <pkg> --yes` |
 | Chạy lệnh shell | `adb shell "<cmd>"` | ❌ | `box-adb -s pixel5 shell "<cmd>"` hoặc `box-adb -s pixel5 device shell "<cmd>"` |
 | Xem logcat gần nhất | `adb logcat -d -t 50` | ❌ | `box-adb -s <target> device logcat [filter] [-d] [-t N\|--lines N]` |

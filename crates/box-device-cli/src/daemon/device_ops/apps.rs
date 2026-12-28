@@ -75,6 +75,38 @@ pub(crate) fn run(
             out.push_str(res.stdout_lossy().trim());
             out.push('\n');
         }
+        "install-multiple" | "install-multi-package" => {
+            let mut pos: Vec<&str> = Vec::new();
+            let mut opts = InstallOptions {
+                replace: true,
+                ..InstallOptions::default()
+            };
+            for a in args.iter().skip(1) {
+                match a.as_str() {
+                    "-r" => opts.replace = true,
+                    "-t" => opts.allow_test = true,
+                    "-d" => opts.allow_downgrade = true,
+                    "-g" => opts.grant_permissions = true,
+                    "-l" => opts.forward_lock = true,
+                    _ => pos.push(a.as_str()),
+                }
+            }
+            if pos.is_empty() {
+                return Err(format!(
+                    "usage: {prog} install-multiple [-r|-t|-d|-g|-l] <apk_path>..."
+                ));
+            }
+            let serial = state.pick_serial(global_target, aliases)?;
+            let apks: Vec<std::path::PathBuf> =
+                pos.iter().map(|apk| resolve_path(cwd, apk)).collect();
+            let refs: Vec<&Path> = apks.iter().map(std::path::PathBuf::as_path).collect();
+            let res = state
+                .adb
+                .install_apks_with_options(&serial, &refs, opts)
+                .map_err(|e| e.to_string())?;
+            out.push_str(res.stdout_lossy().trim());
+            out.push('\n');
+        }
         "uninstall" => {
             let mut confirmed = false;
             let mut keep_data = false;

@@ -363,6 +363,36 @@ fn issue_install_uninstall_logcat_accept_standard_adb_flags() {
         "install -r <apk> should not treat -r as APK path, got: {install_err}"
     );
 
+    let multi_apk = env::temp_dir().join("box_cli_dummy_multi.apk");
+    let _ = fs::write(&multi_apk, b"PK\x03\x04");
+    let multi_err = run_with_prog(
+        "box-adb device",
+        &[
+            "-s".to_owned(),
+            "__nonexistent_serial__".to_owned(),
+            "install-multiple".to_owned(),
+            "-r".to_owned(),
+            multi_apk.display().to_string(),
+            multi_apk.display().to_string(),
+        ],
+    )
+    .unwrap_err();
+    let _ = fs::remove_file(&multi_apk);
+    assert!(
+        !multi_err.contains("APK not found: -r") && !multi_err.starts_with("usage:"),
+        "install-multiple -r <apk>... should not treat -r as APK path, got: {multi_err}"
+    );
+
+    let no_apk_err = run_with_prog(
+        "box-adb device",
+        &["install-multiple".to_owned()],
+    )
+    .unwrap_err();
+    assert!(
+        no_apk_err.contains("install-multiple"),
+        "install-multiple without APKs should explain its usage, got: {no_apk_err}"
+    );
+
     let uninstall_err = run_with_prog(
         "box-adb device",
         &[

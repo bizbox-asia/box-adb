@@ -182,3 +182,135 @@ fn pkg1_install_options_wire_pm_install_flags() {
         cmds[1]
     );
 }
+
+fn ok_shell(stdout: &str) -> crate::shell::ShellResult {
+    crate::shell::ShellResult {
+        stdout: stdout.as_bytes().to_vec(),
+        stderr: Vec::new(),
+        exit_code: Some(0),
+    }
+}
+
+#[test]
+fn issue_20_parses_install_session_ids() {
+    use crate::apps::parse_install_session_id;
+    assert_eq!(
+        parse_install_session_id("Success: created install session [1234]"),
+        Some(1234)
+    );
+    assert_eq!(
+        parse_install_session_id("noise\nSuccess: created install session [42]\n"),
+        Some(42)
+    );
+    assert_eq!(
+        parse_install_session_id("Failure [INSTALL_FAILED_INVALID_APK]"),
+        None
+    );
+    assert_eq!(
+        parse_install_session_id("Success: created install session [abc]"),
+        None
+    );
+    assert_eq!(parse_install_session_id(""), None);
+}
+
+#[test]
+fn issue_20_install_create_command_keeps_install_flags() {
+    use crate::apps::install_create_command;
+    let options = InstallOptions {
+        replace: true,
+        allow_test: true,
+        allow_downgrade: true,
+        grant_permissions: true,
+        forward_lock: true,
+    };
+    assert_eq!(
+        install_create_command(options, 4096),
+        "pm install-create -r -t -d -g -l -S 4096"
+    );
+    assert_eq!(
+        install_create_command(InstallOptions::default(), 10),
+        "pm install-create -S 10"
+    );
+}
+
+#[test]
+fn issue_20_install_session_writes_every_apk_and_commits() {
+    use crate::apps::run_install_session;
+
+    let mut commands = Vec::new();
+    let mut shell = |cmd: &str| -> Result<crate::shell::ShellResult, crate::AdbError> {
+        commands.push(cmd.to_owned());
+        Ok(if cmd.starts_with("pm install-create") {
+            ok_shell("Success: created install session [77]")
+        } else if cmd.starts_with("pm install-write") {
+            ok_shell("Success: streamed")
+        } else {
+            ok_shell("Success")
+        })
+    };
+    let apks = [("remote0".to_owned(), 10u64), ("remote1".to_owned(), 20u64)];
+    let options = InstallOptions {
+        replace: true,
+        ..InstallOptions::default()
+    };
+    let out = run_install_session(&mut shell, &apks, options, 30).unwrap();
+    assert_eq!(out.stdout_lossy(), "Success");
+    assert_eq!(
+        commands,
+        vec![
+            "pm install-create -r -S 30",
+            "pm install-write -S 10 77 split0 'remote0'",
+            "pm install-write -S 20 77 split1 'remote1'",
+            "pm install-commit 77",
+        ]
+    );
+}
+
+#[test]
+fn issue_20_install_session_abandons_on_write_failure() {
+    use crate::apps::run_install_session;
+
+    let mut commands = Vec::new();
+    let mut shell = |cmd: &str| -> Result<crate::shell::ShellResult, crate::AdbError> {
+        commands.push(cmd.to_owned());
+        Ok(if cmd.starts_with("pm install-create") {
+            ok_shell("Success: created install session [5]")
+        } else if cmd.starts_with("pm install-write") {
+            crate::shell::ShellResult {
+                stdout: b"Failure [INSTALL_FAILED_INVALID_APK]".to_vec(),
+                stderr: Vec::new(),
+                exit_code: Some(1),
+            }
+        } else {
+            ok_shell("")
+        })
+    };
+    let apks = [("remote0".to_owned(), 10u64), ("remote1".to_owned(), 20u64)];
+    let error = run_install_session(&mut shell, &apks, InstallOptions::default(), 30).unwrap_err();
+    assert!(error.to_string().contains("install-write"), "{error}");
+    assert_eq!(
+        commands,
+        vec![
+            "pm install-create -S 30",
+            "pm install-write -S 10 5 split0 'remote0'",
+            "pm install-abandon 5",
+        ]
+    );
+}
+
+#[test]
+fn issue_20_install_session_reports_missing_session_id() {
+    use crate::apps::run_install_session;
+
+    let mut shell = |_: &str| -> Result<crate::shell::ShellResult, crate::AdbError> {
+        Ok(ok_shell("Failure [INSTALL_FAILED_INVALID_APK]"))
+    };
+    let error = run_install_session(
+        &mut shell,
+        &[("remote0".to_owned(), 1)],
+        InstallOptions::default(),
+        1,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("install session"), "{error}");
+}

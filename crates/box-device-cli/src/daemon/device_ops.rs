@@ -133,8 +133,9 @@ pub(crate) fn run_device_in_daemon(
         "forwards" | "forward" | "reverses" | "reverse" => {
             ports::run(state, cwd, args, global_target, &aliases, &mut out)?
         }
-        "launch" | "force-stop" | "stop" | "install" | "uninstall" | "pair" | "connect"
-        | "disconnect" | "kill-forward" | "kill-reverse" | "upgrade-agent" => {
+        "launch" | "force-stop" | "stop" | "install" | "install-multiple"
+        | "install-multi-package" | "uninstall" | "pair" | "connect" | "disconnect"
+        | "kill-forward" | "kill-reverse" | "upgrade-agent" => {
             apps::run(state, cwd, args, global_target, &aliases, &mut out)?
         }
         _ => {

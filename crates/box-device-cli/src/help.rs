@@ -1,7 +1,7 @@
 //! Usage text and per-subcommand help.
 
 pub fn usage() -> &'static str {
-    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [-d|-e] [--direct-usb] [--transport <native|legacy-cli>] <devices|alias|pair|connect|disconnect|tcpip|usb|mdns|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|scroll-to-find|upgrade-agent|get-state|get-serialno|get-devpath|exec-out|wait-for-*>"
+    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [-d|-e] [--direct-usb] [--transport <native|legacy-cli>] <devices|alias|pair|connect|disconnect|tcpip|usb|mdns|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|install-multiple|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|scroll-to-find|upgrade-agent|get-state|get-serialno|get-devpath|exec-out|wait-for-*>"
 }
 
 pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
@@ -34,6 +34,7 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "shell" => format!("Usage: {prog} [-s <serial_or_alias>] shell [-t|-T|-n] <command...>\nRun a shell command on the device. -t forces a PTY (twice forces it without a terminal), -T disables it, -n closes stdin."),
         "logcat" => format!("Usage: {prog} logcat [filter] [-d] [-t N|--lines N] [serial_or_alias]\nPrint recent logcat lines (default 50)."),
         "install" => format!("Usage: {prog} install [-r|-t|-d|-g|-l] <apk_path> [serial_or_alias]\nInstall an APK onto the device."),
+        "install-multiple" | "install-multi-package" => format!("Usage: {prog} install-multiple [-r|-t|-d|-g|-l] <apk_path>...\nInstall several APKs (split APKs) in one install session (device via -s/--serial)."),
         "uninstall" => format!("Usage: {prog} uninstall [-k] <package> --yes [serial_or_alias]\nUninstall a package (requires --yes)."),
         "forwards" => format!("Usage: {prog} forwards\nList active ADB port forwards."),
         "forward" => format!("Usage: {prog} forward [--no-rebind] <local> <remote> [serial_or_alias] | --list | --remove <local> | --remove-all\nCreate, list, or remove ADB port forwards."),

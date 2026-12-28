@@ -104,7 +104,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ `launch` / `force-stop`
 - [x] ✅ `upgrade-agent`
 - [x] ✅ Tuỳ chọn cài APK (`-r -t -d -g -l`)
-- [ ] ⬜ `install-multiple` / `install-multi-package`
+- [x] ✅ `install-multiple` / `install-multi-package`
 - [ ] 🚫 `backup` / `restore` (Android đã bỏ khuyến nghị)
 
 ## 7. Build, tài liệu & test

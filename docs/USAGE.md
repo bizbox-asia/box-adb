@@ -401,6 +401,7 @@ box-adb -s pixel5 device screenshot preview.jpg 720 # warm 720p, 332x720
 | Launch app | `box-adb -s <target> device launch <package>` | Prints `Launched <pkg> on <serial>` |
 | Force-stop | `box-adb -s <target> device force-stop <package>` (alias `stop`) | Validates the package name |
 | Install APK | `box-adb -s <target> device install [-r\|-t\|-d\|-g\|-l] <apk_path>` | `-r` (replace) is the default; `-g` grants permissions, `-d` allows downgrade |
+| Install split APKs | `box-adb -s <target> device install-multiple [-r\|-t\|-d\|-g\|-l] <apk_path>...` | All APKs go into one `pm` install session (`install-create`/`install-write`/`install-commit`); same flags as `install` |
 | Uninstall | `box-adb -s <target> device uninstall [-k] <package> --yes` | `--yes` is required; `-k` keeps data |
 | Shell | `box-adb -s <target> device shell [-t\|-T\|-n] <command...>` | `-t` PTY, `-T` disable PTY, `-n` close stdin |
 | Logcat | `box-adb -s <target> device logcat [filter] [-d] [-t N\|--lines N]` | Default 50 lines |
@@ -412,6 +413,7 @@ box-adb -s pixel5 device apps browser
 box-adb -s pixel5 device launch com.android.settings
 box-adb -s pixel5 device force-stop com.android.settings
 box-adb -s pixel5 device install -r -g app.apk
+box-adb -s pixel5 device install-multiple base.apk split_config.arm64.apk
 box-adb -s pixel5 device uninstall com.example.app --yes
 box-adb -s pixel5 device shell -T -n 'getprop ro.product.model'
 box-adb -s pixel5 device shell -n 'id'

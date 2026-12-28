@@ -401,6 +401,7 @@ box-adb -s pixel5 device screenshot preview.jpg 720 # warm 720p, 332x720
 | Mở app | `box-adb -s <target> device launch <package>` | In `Launched <pkg> on <serial>` |
 | Dừng app | `box-adb -s <target> device force-stop <package>` (alias `stop`) | Validate tên package |
 | Cài APK | `box-adb -s <target> device install [-r\|-t\|-d\|-g\|-l] <apk_path>` | Mặc định `-r` (replace); `-g` cấp quyền, `-d` cho downgrade |
+| Cài split APK | `box-adb -s <target> device install-multiple [-r\|-t\|-d\|-g\|-l] <apk_path>...` | Tất cả APK vào một `pm` install session (`install-create`/`install-write`/`install-commit`); cờ giống `install` |
 | Gỡ app | `box-adb -s <target> device uninstall [-k] <package> --yes` | Bắt buộc `--yes`; `-k` giữ dữ liệu |
 | Shell | `box-adb -s <target> device shell [-t\|-T\|-n] <command...>` | `-t` PTY, `-T` tắt PTY, `-n` đóng stdin |
 | Logcat | `box-adb -s <target> device logcat [filter] [-d] [-t N\|--lines N]` | Mặc định 50 dòng |
@@ -412,6 +413,7 @@ box-adb -s pixel5 device apps browser
 box-adb -s pixel5 device launch com.android.settings
 box-adb -s pixel5 device force-stop com.android.settings
 box-adb -s pixel5 device install -r -g app.apk
+box-adb -s pixel5 device install-multiple base.apk split_config.arm64.apk
 box-adb -s pixel5 device uninstall com.example.app --yes
 box-adb -s pixel5 device shell -T -n 'getprop ro.product.model'
 box-adb -s pixel5 device shell -n 'id'

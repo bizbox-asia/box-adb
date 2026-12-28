@@ -135,6 +135,34 @@ pub(crate) fn run(
                 .map_err(|e| e.to_string())?;
             println!("{}", res.stdout_lossy().trim());
         }
+        "install-multiple" | "install-multi-package" => {
+            let mut pos: Vec<&str> = Vec::new();
+            let mut opts = InstallOptions {
+                replace: true,
+                ..InstallOptions::default()
+            };
+            for a in args.iter().skip(1) {
+                match a.as_str() {
+                    "-r" => opts.replace = true,
+                    "-t" => opts.allow_test = true,
+                    "-d" => opts.allow_downgrade = true,
+                    "-g" => opts.grant_permissions = true,
+                    "-l" => opts.forward_lock = true,
+                    _ => pos.push(a.as_str()),
+                }
+            }
+            if pos.is_empty() {
+                return Err(format!(
+                    "usage: {prog} install-multiple [-r|-t|-d|-g|-l] <apk_path>... (device via -s/--serial)"
+                ));
+            }
+            let serial = pick_serial(client, global_target, aliases)?;
+            let apks: Vec<&Path> = pos.iter().map(|apk| Path::new(apk)).collect();
+            let res = client
+                .install_apks_with_options(&serial, &apks, opts)
+                .map_err(|e| e.to_string())?;
+            println!("{}", res.stdout_lossy().trim());
+        }
         "uninstall" => {
             let mut confirmed = false;
             let mut keep_data = false;
